@@ -18,7 +18,7 @@ import { authorModel, type Turn } from "../model.ts";
 import type { Workflow } from "./sets.ts";
 import { exercise, failures, patch, type Check, type Task } from "./project.ts";
 
-const probeInstructions = `Write a JavaScript function body in probe. Adapt the public examples' calls to the imported app namespace.
+const probeInstructions = `For a new probe, write a JavaScript function body. Adapt the public examples' calls to the imported app namespace.
 Throw an Error with actual and expected results on failure. Return JSON data on success. No host APIs.`;
 
 const instructions = `Finish the request in this small JavaScript repository. Read all relevant files and contracts.

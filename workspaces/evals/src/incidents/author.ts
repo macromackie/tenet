@@ -17,16 +17,15 @@ import {
 } from "../turn.ts";
 import { execute } from "./environment.ts";
 
-const probeInstructions = `Write a Python script in probe. The public example already passes on the original package.
+const probeInstructions = `For a new probe, write a Python script. The public example already passes on the original package.
 Adapt its imports and calls to reproduce the reported problem. Use assert and include the actual result on failure.`;
 
-const language = `Implement the request in this Python package. Check any review independently.
+const editing = `Implement the request in this Python package. Check any review independently.
 "changes" shows the diff from the original code. Lines starting with + are already applied.
-Search for up to four literal strings. Read up to four excerpts by path, e.g. "package/file.py:12" starts at line 12.
-Replace nonempty text in existing .py and .pyi files outside tests. Read the current text before editing.
-${probeInstructions}`;
-export const instructions = editingInstructions(language);
-
+Search for up to four literal strings, one line at a time. Read up to four excerpts by path, e.g. "package/file.py:12" starts at line 12.
+Replace nonempty text in existing .py and .pyi files outside tests. Read the current text before editing.`;
+const language = (firstEdit = false) => (firstEdit ? editing : editing + "\n" + probeInstructions);
+export const instructions = (firstEdit: boolean) => editingInstructions(language(firstEdit), firstEdit);
 export const authorBudget = { turns: 7, cost: 0.18 };
 type Task = {
   files: Files;
@@ -62,6 +61,7 @@ function page(range: string) {
 type Context = Pick<Task, "request" | "contracts" | "example" | "review"> &
   Partial<ReturnType<ReviewSession["context"]>> & {
     independent?: boolean;
+    firstEdit?: boolean;
     changes: Files;
     paths: string[];
     excerpts: { path: string; from: number; text: string }[];
@@ -77,7 +77,7 @@ async function submit(input: Context, timeout: number): Promise<Turn<Action>> {
     if (!turn.answer) return turn;
     return { ...turn, answer: { ...turn.answer, search: [], read: [], edits: [] } };
   }
-  return askEditor(language, fields, input, timeout);
+  return askEditor(language(input.firstEdit), fields, input, timeout);
 }
 
 function search(files: Files, paths: string[], term: string) {
@@ -152,7 +152,7 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
       let progress = "No edits yet. Find the implementation and change it.";
       if (edited.length)
         progress = last?.probe
-          ? "These changes are applied. Reuse last.probe for these files. Test again if a question remains."
+          ? "The diff is applied. last.probe is current even if last.applied is empty. Reuse it unless a specific question remains."
           : "These changes are already applied. Check them before editing.";
       else if (inherited || last?.applied.length)
         progress = "The changes were undone. The files match the original code.";
@@ -170,6 +170,7 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
         progress,
         turnsLeft,
       };
+      if (task.firstEdit) input.firstEdit = true;
       if (independent) {
         input.independent = true;
         input.progress = "Test this draft before seeing any review.";

@@ -18,6 +18,9 @@ If a trial throws an error, the runner stops starting new trials and saves compl
 work, including trials already in flight. Check the list of cases before comparing
 a partial run.
 
+- Try [rules written from earlier releases](#rules-from-repository-history) on later changes.
+- See [what stopped the repeated replies](#shorter-reviews-and-repeated-replies).
+- See [what changed when tests ran alongside review](#testing-during-review).
 - Read [the 2.8 release comparison](#review-sessions-in-28) and its limits.
 - See how [the earlier candidate](#can-the-author-finish-the-repair) did on 60 new package tasks.
 - Compare [the first experiment at the first edit](#starting-at-the-first-edit).
@@ -62,10 +65,13 @@ still work. Printing a wrong result can look like success. The first review runs
 while the author tests the unchanged draft. Each assisted author keeps a
 separate Git checkout and review history. All authors see their current
 changes and the latest probe and output for that version, even after a read.
-After an edit the author can reuse the script. Its old result expires.
+The editor offers `@rerun` once the author has a script. After an edit
+the author can reuse that script. Its old result expires.
 Change an expectation only when the request or prior behavior disproves
-it. A pass clears the earlier advice from the author's next turn.
-The saved trace retains the full session.
+it. On a failed test, ask which promise it checks. If it assumes an
+internal detail, test the caller's result. All three authors look for the
+existing owner of a shared decision before editing. A pass clears the
+earlier advice from the author's next turn. The trace retains the session.
 
 An unaided author gets no review actions. An assisted author can request
 a review after a batch of edits, reply to a question or explain an exception
@@ -79,17 +85,27 @@ agree. Every author must submit explicitly with an empty turn.
 An attempt to submit with an open review uses a turn. The author can try
 again within the original budget. Leave one turn after review to submit.
 
+The editor shows the current report and the author's latest reply. When
+the report asks for an owner and invites no more replies, the author can
+edit and verify, ask the owner, or check evidence before replying again.
+A read, search or different test reopens replies. Rerunning the same test
+doesn't. This limit applies to the eval author. The CLI still takes new
+evidence and questions, including alongside edits.
+
 Allow 18 turns and 300 seconds per author. Stop starting work when reported
 costs reach $1. The last turn can exceed that amount. Count tests, model
 requests and waits. Count overlapping work once in elapsed time.
 
-If a reply hits the output limit, nothing runs. The next turn offers one
-short action. An author can replace one unique snippet, inspect code where
-available, run a test or make a decision. Each string in that turn can
-contain up to 1,024 characters. The usual batch editor returns on the next
-turn unless that answer also gets cut off. Everyone keeps the same budget.
-The trace records the stop reason and sizes of any recognized fields
-available at the cutoff.
+When a probe fails on changed files during capture or a session, run
+the same script on the original if time remains. Use the request to
+decide which differences matter. A read keeps both results available.
+An edit retires both results and leaves the script available to rerun.
+
+Put `@rerun` in the probe field to execute the last script on the current
+files. If an answer hits the output limit, nothing runs. The next turn
+allows at most one edit and one lookup per kind, with up to 1,024
+characters per field. A check and review can accompany that edit. A saved script
+can still run at its original length. The budget stays the same.
 
 **One run means one invocation of `tenet` or `tenet reply`.** Count an
 interrupted run and its retry separately. A deadline reached before launch
@@ -106,11 +122,20 @@ authors also need a complete live pass on that exact tree.
   Inspect every fourth run. Charge unsuccessful attempts the full time window.
   Separate broken code, working but unsubmitted changes, invalid answers,
   unfinished reviews and disputes handed to the owner.
+- Compare review duration with the author's remaining wait on runs one
+  and two. Only include waits when every review has a matching measurement.
+  A reply or retry can be the second run.
+- Sum author time and remaining waits through the first turn with a correct
+  pass. Report later turns separately for verified submissions. These turn
+  times omit setup and final grading. Elapsed time still includes both.
 - Audit earlier trees after the clock stops. Did Tenet pass a faulty draft?
   Did it clear the first working repair immediately?
 - Give each remaining follow-up to a fresh unaided author on the verified
   submission. Rerun the original checks. Compare pairs where both authors
   needed the follow-up. Report already solved requests separately.
+  Within a trial, identical files and the same request share one result.
+  The runner marks copies with `reusedFrom` and charges the cost once.
+  A zero cost on a copy says nothing about the effort of the next change.
 
 Use the [decision criteria](../../.context/evaluation.md#decide-what-to-keep)
 to compare the candidate with each alternative.
@@ -144,7 +169,7 @@ Repeated readings share the same incident.
 ## Incidents
 
 Use the 12 development [cases](incidents) (`tune`, the default) while changing
-Tenet. Each set from `first` through `tenth` has three incidents from each of
+Tenet. Each set from `first` through `sixteenth` has three incidents from each of
 ten public Python packages. Older sets include `hold` (36 cases from 2.4) and
 `fresh` (30 from 2.5). Select a set with `--set` or supply case names instead.
 Once a case guides a change, it is no longer unseen.
@@ -164,6 +189,38 @@ follow-up must still fail on that fix.
 These checks use a pinned Python image. They skip project installation and the
 rest of the upstream test suite. The experiment supplies its own contracts.
 
+### Rules from repository history
+
+Could a rule you wrote last year help with today's change? For Click,
+Humanize, more-itertools, Packaging, Rich and TOML Kit, a separate author
+read the docs or tests from a 2022 release and wrote one rule **before**
+looking at later fixes. See the pinned sources in each
+[`*-history.yaml`](incidents) file. We supplied the rules ourselves.
+
+We chose 15 later changes that touch those rules. Each has a public example,
+a private reproduction and a check for behavior that must stay the same.
+Eight follow-ups test a further change. All three authors get the same
+package rule and the same rule about callers in place of the starter set.
+Only the two assisted authors see review feedback.
+
+    incidents=workspaces/evals/src/incidents/run.ts
+    sessions=workspaces/evals/src/incidents/sessions.ts
+    runs=workspaces/evals/results
+    bun "$incidents" --certify --set history
+    bun "$sessions" --capture --set history --save "$runs/history-drafts.json"
+    bun "$sessions" --set history --drafts "$runs/history-drafts.json" --author-led \
+      --baseline "$baseline" --candidate bin/tenet --save "$runs/history.json"
+    bun "$sessions" --set history --partial --baseline "$baseline" --candidate bin/tenet \
+      --save "$runs/history-partial.json"
+
+The last command starts from [six deliberately incomplete fixes](partials/history.yaml),
+one per package. Each passes the public example and preservation checks but
+fails the private reproduction. In TOML Kit, deleting a slice can leave one
+list on screen and save a different list to disk. Use `--accepted` instead
+of `--partial` to start from all 15 upstream fixes. Keep the three groups
+separate. The [results](#shorter-reports-on-real-diffs) measure behavior
+on selected changes. They cannot tell us how often a package rule will help.
+
 ### Package sessions
 
 **Start at the first edit.** Give a coding agent the source at `before`,
@@ -173,33 +230,40 @@ ready, freeze both batches before scoring either one.
 
     sessions=workspaces/evals/src/incidents/sessions.ts
     runs=workspaces/evals/results
-    for batch in ninth tenth; do
+    for batch in fifteenth sixteenth; do
       bun "$sessions" --capture --set "$batch" --save "$runs/$batch-drafts.json"
     done
-    for batch in ninth tenth; do
+    for batch in fifteenth sixteenth; do
       bun "$sessions" --baseline "$baseline" --candidate bin/tenet \
-        --drafts "$runs/$batch-drafts.json" --set "$batch" --save "$runs/$batch.json"
+        --drafts "$runs/$batch-drafts.json" --author-led --set "$batch" --save "$runs/$batch.json"
     done
 
 Capture ends after the first turn that changes a file, including that
 turn's tests, or when the author stops. Keep empty starts. All three
-continuations inherit the same files, recent reads, search results and
-test history visible to the author. The editor makes a fresh model request
+continuations inherit the same plan, files, recent reads, search results
+and test history. The editor makes a fresh model request
 each turn. Capture and each continuation have separate budgets of 18 turns,
 300 seconds and $1. Measure from handoff and report drafting separately.
 Keep the captured files intact. The runner checks the saved inputs against
 the selected tasks, author settings and rules before comparing versions.
 
-**Let the author choose when to start.** Add `--author-led` to a run
-with `--drafts`. This skips the compulsory opening test and simultaneous
-review. An author can reuse the last test on those files, make another
-edit or run a new test. An unaided author can submit immediately. An
-assisted author chooses when to request review and still needs a complete
-pass on the submitted tree. Keep this timing comparison separate from
-the default experiment.
+**Let the author choose when to start.** With `--author-led`, wait if
+more edits remain, no edit applied or a check failed. Otherwise start
+review on the ready batch. An author choosing `test` leaves the script
+empty and writes the planned check while review runs. With `finish`,
+reuse any supplied check and count the full wait as `openingWaitSeconds`.
+Both paths require an explicit submission. An unaided author can submit
+on the first turn if no check remains.
 
-    bun "$sessions" --drafts "$runs/ninth-drafts.json" --author-led \
-      --baseline "$baseline" --candidate bin/tenet --save "$runs/ninth-author-led.json"
+Compare both time from handoff and total time including shared drafting.
+The report groups first trials by what the author knew at handoff. A
+hidden failure passes the author's own check on a ready draft but fails
+independent verification. A draft still waiting for its test is untested.
+Never pool supplied partial repairs with natural mistakes.
+
+On a saved draft without a plan, the author chooses what to do next.
+Omit `--author-led` to require an independent test on every nonempty
+draft alongside the opening review. Report the two experiments separately.
 
 **Bring a patch from another editor.** Supply `--drafts` with a JSON array.
 Each entry needs `name`, `repo`, `before`, the exact `request` and `changes`,
@@ -219,8 +283,8 @@ Use the [same scoring](#scoring) as for workflows. Count paired wins, losses
 and ties for each batch. With `--repeat 3`, all three trials share a draft.
 Use only the first trial per incident for the pooled comparison.
 
-To test recovery, replace `--drafts` and `--set` with `--partial` for 12 deliberately
-incomplete [patches](partials). Use `--accepted` for the upstream fixes.
+For the 12 deliberately incomplete [development patches](partials), use
+`--partial` with no set or draft file. Use `--accepted` for the upstream fixes.
 Choose a new output file for each run. Score these controls separately.
 
 ### Change one requirement
@@ -263,8 +327,8 @@ separate from ordinary drafts. Times start at the handoff.
     bun "$incidents" --partial --save "$runs/partial.json"
 
 **Try a revision.** After changing Tenet, `--from` reuses the draft and unaided result.
-Only the assisted attempt runs again. Keep the case, contracts, author model and budgets
-the same. Save to a new file.
+Only the assisted attempt runs again. Keep the case, contracts, author model, editor and
+budgets the same. Save to a new file.
 
     bun "$incidents" --from "$runs/first.json" --save "$runs/revised.json"
 
@@ -336,6 +400,856 @@ The [wording test](src/wording.ts) checks our own contract on two similar edits.
 change “review” to “check”. Only one tells the author to merge unchecked changes.
 
     bun workspaces/evals/src/wording.ts
+
+## Shorter reviews and repeated replies
+
+We compared each build with the public 2.8 binary. We reused failures to
+check specific changes. These cases cannot establish a general advantage
+over unaided work.
+
+**What changed for the author?** We replayed the last issue from the
+15-run Rich session through both formatters. The same open finding took
+16,247 characters with 13 refusals and 1,485 with the latest decision.
+The evidence, current check, owner warning and all 13 saved replies
+survive. No extra model call is needed.
+
+In Catalog, a finding in two groups used to disappear from one of them.
+The regression test sends overlapping groups and checks that the corrected
+report keeps the owner's choice visible. Valid groupings take the same
+number of calls. We also tried opposite instructions for an empty label.
+Both versions flagged each wrong implementation and cleared the corresponding
+fix on the second run.
+
+### Final build
+
+We kept the 2.8 reviewer and checker instructions. The changes affect
+grouping, replies and what the author reads. The same ten working diffs
+cleared on the first review in both versions. Both authors stopped on
+one of them. Their test incorrectly assumed that excluding 1.5 from
+`>=1.0` also excluded 2.0 and later.
+
+| Verified submissions | Unaided | 2.8 | 2.9 |
+| --- | ---: | ---: | ---: |
+| Working package diffs | 10/10 | 9/10 | 9/10 |
+| Faulty package diffs | 1/9 | 2/9 | 1/9 |
+| Partial repairs | 6/6 | 4/6 | 5/6 |
+| Selected workflows | 6/6 | 6/6 | 6/6 |
+
+The final package comparison used 19 of the 22 drafts below. We left
+three long cases in the earlier runs only (Rich literal brackets, attrs
+editable imports and Boltons repeated hour). The candidate passed eight
+faulty drafts and 2.8 passed seven. Click registered `ship` under the
+alias `send`. Neither report identified the wrong name in the child's
+environment prefix. The 2.8 author fixed it while handling another
+finding. Both missed it on a repeat. Both also missed the Rich widget
+failure.
+
+In the partial repairs both versions passed a Click change that lost
+a default. On two saved variants of that change 2.8 caught one and
+the candidate missed both. Both cleared the working fix twice. We
+repeated the whole Click session. The unaided author finished correctly
+again. Both assisted authors again submitted faulty code.
+
+On the nine working submissions both finished, the median time difference
+from 2.8 was under 0.1 seconds. The slowest added 21 seconds. An author
+answer hit its length limit after review passed. Against unaided work
+the median delay was 1.0 second and the 90th percentile was 28.4 seconds.
+We repeated the two largest delays and the disputed Packaging test.
+All three authors finished each task. The candidate took 3.8 seconds
+longer than 2.8 on relative seek and 1.1 seconds less on packet routes.
+On Packaging the difference was 20.1 seconds. The candidate author
+took three extra turns after a clean review. Neither build consistently
+finished faster.
+
+All six workflow follow-ups passed for each author. Catalog and rollback
+each took two reviews with the clarified requests. Five workflows finished
+by review three with the candidate and six with 2.8. The fourth review
+in `review-window` followed a change to where the visibility rule lived.
+Median completion took 20.6 seconds unaided, 40.6 with 2.8 and 37.5 with
+the candidate. The slowest took 36.2, 56.4 and 92.8 seconds respectively.
+
+### What the earlier builds taught us
+
+**Whole sessions.** With shorter checker instructions, all three authors
+finished 52 of 53 workflows within three reviews or the unaided deadline.
+The candidate cleared 35 of 43 first working repairs immediately. Version
+2.8 cleared 42. On 46 ordinary workflows, the median and 90th percentile
+were 17.8 and 28.0 seconds unaided, 34.8 and 51.8 with 2.8, and 35.3
+and 66.4 with the candidate. Some second reviews caught real failures,
+including a guest seeing an event without a sequence number.
+On eight slower workflows we reran, both builds finished all eight by
+review three. In six simulated choices after a previous experience,
+authors chose the candidate four times and 2.8 three times. Both sets
+of choices scored five of six using the saved outcomes. This measures
+stated preferences on these examples. Actual use remains unmeasured.
+
+**Follow-ups.** The three authors handed off 156 tasks on 115 distinct
+inputs. On 52 matched tasks the candidate's successor finished 46 and
+2.8's finished 45. Four losses involved no edits at all. The editor
+advertised `@rerun` before the author had a script to run. It rejected
+452 turns on 97 inputs. We moved the hint to turns with a saved script.
+Fresh unaided authors retried all 115 handoffs on the same files. They
+finished 113 instead of 100, with zero such rejections. Median time fell
+from 23.6 to 10.3 seconds. This measures the editor used in the experiment.
+It says nothing about the speed of a Tenet command.
+
+**Owner decisions.** “Withholds the label” left room to show a blank or
+the original name. The grader required a blank. Both versions failed
+this task in the 53 workflows. In two more sessions the candidate took
+two and eight runs. Asking for evidence before reversing a fix still
+yielded only one verified submission in three trials for each arm.
+The task now states what the page must show. The rollback follow-up
+likewise says to return false for an invalid distance. Throwing also
+rejected the input but failed its private check. We kept the original scores.
+
+**Saved package diffs.** We paired seven faulty openings from the previous
+60 tasks with five older faults and ten working controls. We verified the
+starting failures in Docker. For these comparisons we shared one opening
+test per draft across all three authors. A temporary runner recorded the
+first author's test before feedback and replayed its generation time and
+cost for the others. Each ran the test independently. We checked that
+the test, result and opening Git trees matched. The usual session runner
+lets authors write separate tests.
+
+The first candidate repaired two of 12 faults by the third review. Version
+2.8 and unaided work repaired none. In Marshmallow the report identified
+a custom validator calling `len(missing)`. In attrs a refactor and a
+second finding led to the repair. All three preserved the ten working
+drafts. The candidate took longer than unaided work on six, with a
+median paired delay of 1.6 seconds. Both binaries cleared faulty trees
+nine times. A Rich markup repair timed out after seven reviews. A separate
+Rich layout replay stopped repeating the same objection but still failed
+the private check.
+
+With revised recheck wording, we repeated all 22 openings with fresh
+shared tests. By review three the candidate finished 13 and 2.8 finished
+11. By the deadline 2.8 finished 12. The unaided author finished ten.
+All ten working controls passed in all three groups.
+
+On six partial repairs, unaided work finished four, 2.8 finished six and
+the candidate five. With a common opening test the totals were four,
+six and four. An author escalated a working time-formatting fix. With the
+revised recheck wording they finished four, six and five. All three
+candidate sessions missed an omitted Click argument losing its default.
+Asking reviewers to follow defaults on recheck still missed both saved
+partial fixes. We dropped that experiment.
+
+**Reviewer checks.** The first build found 29 of 34 planted problems
+on Toolshed and left 17 of 19 clean changes alone. Version 2.8 scored
+33 and 15 with its own starter rules. Three repeats on the four missed
+cases gave one of 12 against four for 2.8. Both often missed a duplicate
+index. The candidate correctly asked to reuse the date helper under a
+different contract, which earned no credit. The two versions met 22 and
+23 of 24 contrast expectations. All three misses involved a private
+helper. They judged 38 and 39 of 40 explanations correctly over two
+runs. Both wording cases passed. An expired exception left one of six
+candidate reviews and two of six 2.8 reviews unfinished. Neither issued
+a pass for those incomplete reviews.
+
+## Testing during review
+
+An author who still has a temporary test to write can start Tenet first.
+If the check already ran, keep the result. After an edit, run the failing
+script against the new files while Tenet checks the repair. Both authors
+can reuse the script. A cut-off answer applies nothing and leaves room
+for a small edit on the next turn.
+
+In this trial the reviewer looked for a caller that can fail while the example
+passes. The report should preserve the arguments needed to see that
+failure. The models, review stages and acceptance rules stayed the same.
+
+**We held this build.** For the 2.9 trial with parallel tests,
+we froze two [batches](#package-sessions)
+of 30 changes across ten public Python packages, with 30 follow-up tasks.
+Both binaries used the same contracts and the same editor. The first
+batch tied unaided work. Both wins in the pooled comparison came from
+Rich. Leave it out and unaided work wins by one. Every other single
+repository omission leaves a lead of one or two for the candidate.
+
+| Verified submissions | Unaided | 2.8 | Candidate |
+| --- | ---: | ---: | ---: |
+| First batch | 17/30 | 15/30 | 17/30 |
+| Second batch | 20/30 | 20/30 | 21/30 |
+| By run two | — | 34/60 | 36/60 |
+| By run three | — | 35/60 | 38/60 |
+| At the deadline | 37/60 | 35/60 | 38/60 |
+| Working first edits | 35/35 | 34/35 | 35/35 |
+| Faulty first edits | 2/15 | 1/15 | 3/15 |
+| Empty starts | 0/10 | 0/10 | 0/10 |
+| Median seconds from handoff | 30.0 | 58.4 | 45.6 |
+| Median seconds including drafting | 55.1 | 92.0 | 77.1 |
+
+Against full-budget unaided work the candidate had two wins, one loss
+and 57 ties by the third review. The paired 95% score interval ran from
+−6.0 to +10.0 percentage points. All three arms reached the 300-second
+failure penalty at the 90th percentile. The candidate passed a faulty
+tree eight times against six for 2.8. The next author succeeded on 14
+of 17 matched follow-ups against 16 for 2.8. Against unaided work both
+passed 13 of 16 matched follow-ups.
+
+Looking back at the files, 12 of those 17 pairs started from identical
+submissions. That includes both losses, in attrs and Markdown. The five
+pairs with different submissions all passed on both sides. The eight
+and six passes on faulty code above include intermediate reviews. Six
+faulty submissions got through with each binary.
+
+**Which repair came from review?** In Rich, Tenet found that the author's
+passing test overlooked an escaped opening bracket without a closing
+bracket. The next review caught an `escape()` round trip broken by the
+fix. The author repaired both. In the other win the author tested the
+correct summary format before Tenet said anything. In Humanize the
+candidate author made the correct edit on the last turn and never got
+to review or submit it. No faulty first edit in these batches had both
+a ready author and a passing author-written test. Use the saved cases
+below to investigate those misses.
+
+**Time on working edits.** The candidate was slower on 24 of 35 working
+pairs. The median difference was +2.3 seconds, the 90th percentile
++34.2 seconds. On the 24 with a test planned the median was +1.9 and
+the 90th percentile +25.8. The other 11 authors planned more editing.
+None of these working captures was ready to submit with nothing left
+to do. Grouping by the eventual number of reviews gives a different
+split. One review cost a median of 0.3 extra seconds across 24 pairs.
+Two reviews cost 25.7 extra seconds across 11. All 11 authors edited
+between reviews. Ten followed a finding and one followed a failing
+test. Some changes improved behavior beyond our checks. For instance,
+`zip_broadcast` returned the right rows but consumed an extra item
+from a later iterator.
+
+**Recovery after a cut-off answer.** In the frozen comparison the editor
+rejected combined actions on the next turn. That restriction discarded
+7 unaided turns, 26 with 2.8 and 30 with the candidate. In 29 of those
+63 turns the author sent an edit with a test. We removed the restriction
+after scoring. The editor still limits the size of that turn and
+checks the whole edit before applying it.
+The table above keeps the original results.
+
+**Timing with 2.8.** On 15 familiar [package tasks](#rules-from-repository-history),
+we used the released binary for both schedules. Six working first edits
+had a test left to write. Starting review alongside that test cut median
+waiting from 12.1 to 1.4 seconds. All three authors finished all six.
+Four finished sooner than with review after the test, two sooner than
+unaided. The median penalty against unaided was 2.8 seconds.
+
+Across all 11 working edits, the concurrent arm was slower than unaided
+on nine, by a median of 8.1 seconds across the 11 pairs. The four empty
+starts yielded one more unaided submission and none with either schedule.
+Authors wrote their own tests. This pilot preceded the change to show
+the next author the plan for an unfinished edit.
+
+**Saved diffs.** We replayed ten working edits and five known faults as
+patches. All three authors tested the supplied patch before seeing advice.
+All finished the ten working edits. The candidate took longer than unaided
+on five, by a median of 0.9 seconds across all ten pairs. This protocol
+always gives the author a test to write.
+
+Each author repaired one of the five faults. Both Tenet versions helped
+with Marshmallow. Only the unaided author fixed Click. A command exported
+as `send` still needed its own name `ship` to build the environment key
+`OPS_TEAM_SHIP`. Both assisted authors missed that distinction.
+
+**Six partial repairs.** Unaided work passed five, 2.8 and the candidate
+four each. All three missed an omitted positional argument in Click.
+All three fixed the mapping case, but an absent argument still lost its
+default. In Humanize the candidate rejected a working repair. It expected
+3,599.9 seconds to round to 60.00 minutes, overlooking that the code
+drops fractions of a second first. The author's probe returned 59.98.
+An edit to satisfy the report broke the formatting of zero. Both
+assisted authors also lost four turns each to cut-off answers.
+
+**Workflows.** The candidate finished 51 of 53 by review three and
+all 53 by the deadline. Version 2.8 finished 51 at both points. Unaided
+work finished 52. The candidate cleared 38 of 43 first working repairs
+immediately, down from 40. On the 46 ordinary tasks, median and 90th
+percentile completion times were 18.0 and 28.2 seconds unaided, 33.1 and
+44.6 with 2.8, and 35.3 and 65.8 with the candidate. All four large
+tasks and all three dispatch tasks passed by the second review with
+either binary. A dispatch repair took 188 seconds despite just two
+reviews. Five author answers hit the output limit.
+
+**What stalled.** The catalog author restored the same working tree twice
+after following conflicting advice. In a separate [Rich replay](../../.context/research/interruptions.md#when-does-another-reply-help)
+the author repeated the same argument 11 times. We tried asking both
+assisted authors to reply once, then fix or escalate. In two fresh
+replays of that patch neither version got a verified submission. One
+session still took 14 reviews.
+
+**Reviewer checks.** On Toolshed the candidate gave usable feedback on
+27 of 34 planted faults and left 18 of 19 controls alone. One permissions
+review never finished. It missed stale promises in a reminder email
+and the README. Across three repetitions of 12 contrasts it met 33 of 36
+expectations, against 36 for 2.8. All three misses concerned an unused
+private helper. A report about a different stale declaration doesn't
+count. The candidate judged 19 of 20 explanations correctly, handled
+both wording cases and followed changed premises in all three trials.
+One of the three premise trials with 2.8 was incomplete.
+
+## Shorter reports on real diffs
+
+**We held this build.** We rewrote the starter contracts and tried
+three ways to ask for shorter feedback. The first two changed how reviewers
+look for problems. Both missed the same four faulty drafts, and the first
+missed a fifth. We restored the original search and verification instructions.
+The remaining prompt changes ask for a short title, a small failing example,
+the expected result and a direct answer to a question.
+
+**Reading time and review time.** We replayed all 54 nonempty first edits
+from the [last two batches](#third-comparison-for-29). Each binary used
+its own starter rules plus the same rule for callers. We alternated which
+ran first and used fresh review history. No author saw these replays.
+
+| Direct review | 2.8 | Shorter wording |
+| --- | ---: | ---: |
+| Passed all saved checks and got a clear review | 30/36 | 26/36 |
+| Failed a check but got a clear review | 4/18 | 4/18 |
+| Words in the 19 pairs where both objected | 3,360 | 2,909 |
+| Median words in “Done when” on those reports | 49 | 39 |
+
+The full report was shorter in 16 of 19 pairs. Among the 36 changes
+that passed the saved checks, 22 reviews took longer. The median paired
+difference was +0.3 seconds. Model latency and cached input varied.
+These times end when the review returns. They exclude the repair.
+
+**Read the objections.** Two extra objections on working drafts reproduced.
+An upstream test in more-itertools still expected tuples after the return
+type changed to lists. The editor could see the test but could not edit
+it. In sqlparse, a `SET` assignment inside a procedure lost its semicolon.
+One PathSpec change left an unused directory index. The other implemented
+pattern ordering in both `+` and `+=`. Only the last objection rested
+entirely on a design rule.
+
+**Rules from older releases.** All [15 cases](#rules-from-repository-history)
+reproduced on the parent and passed on the upstream fix. On the first
+attempt 10 drafts already worked, one failed and four authors made no edit.
+Using the second wording, 11 authors finished by review two. Unaided authors
+finished 11 and 2.8 finished 10. We removed an instruction to reserve a
+submission turn during drafting, which ends at the first edit. We repeated
+the entire set and kept both trials. Capture instructions are part of
+the saved inputs. Use the matching revision to replay older captures.
+
+**Final sessions.** Every author started from the same files and had
+the same time and tool budget. A pass below means a verified submission.
+Unaided authors get the full budget. Earlier trials stay separate.
+
+| Tasks | Unaided | 2.8 | Candidate by run 1 / 2 / 3 | Candidate at deadline |
+| --- | ---: | ---: | ---: | ---: |
+| 15 fresh drafts on the historical tasks | 12 | 11 | 11 / 12 / 12 | 12 |
+| 6 partial repairs, original checks | 5 | 6 | 0 / 4 / 4 | 5 |
+| 53 workflow tasks | 51 | 51 | 10 / 46 / 50 | 51 |
+
+The second set of drafts had ten working edits, two faulty edits and
+three empty starts. The candidate's one win over unaided work came from
+an empty start in TOML Kit. The author solved it before review. The loss
+was a Humanize draft where the reviewer identified the rounding problem
+but the editor ran out of time after 12 truncated responses. All three
+arms passed the four follow-ups they attempted. The candidate took longer
+than unaided work on nine of ten working edits, by a median of 12.6 seconds
+across the ten. The editor used its own instructions, so this does not
+measure the new agent skill.
+
+On the 53 workflows the candidate cleared 37 of 42 first working repairs
+immediately. It finished 50 of 51 follow-ups. Median completion time was
+35.6 seconds, compared with 37.6 for 2.8 and 21.9 unaided. The candidate
+needed a fourth run on backup printing after an incomplete review and a
+late README objection. On catalog labels it asked for a fallback name
+and passed a faulty change on run five. The check required a blank name.
+Both sessions had an unfinished review. The first wording finished 51
+tasks and the second finished 53.
+
+**What did the extra rule contribute?** We also ran the final reviewer
+twice on each change, alternating which version of the rule set ran first.
+Both got the same request. One had just the rule for callers. The other
+also had the package rule.
+
+| Changes that drew a finding | Callers alone | Both rules |
+| --- | ---: | ---: |
+| Deliberately partial repairs | 6/6 | 6/6 |
+| Faulty natural drafts | 2/2 | 1/2 |
+| Working natural drafts | 0/10 | 0/10 |
+| Accepted upstream fixes | 3/15 | 2/15 |
+
+All six partial repairs drew the intended objection with either setup.
+One [Humanize example](../../.context/research/diagnostics.md#keep-the-argument-that-makes-it-fail)
+left out the argument needed to trigger the problem. On a natural
+Humanize draft the callers-only review also gave an example
+that did not reproduce. Both rules together missed the actual failure,
+rounding to `59 minutes and 60.00 seconds`. On the accepted fix the
+historical rule objected to dropping half a day when splitting 45 days
+into months and days. The [upstream tests](https://github.com/python-humanize/humanize/blob/0f5d2948d674a88a611f8e341c0df520767b1b80/tests/test_time.py#L623-L629)
+require that rounding. The Click report treated `"y"` as a supported
+default for `confirm`, whose declared type allows a boolean or `None`.
+Check the supported inputs and any decisions the owner has changed since
+the rule was written. Keep the frozen rule for this comparison.
+
+**A pass that hid a lost default.** On the six partial fixes, the
+candidate timed out on Humanize after 14 failed turns. The editor made
+no repair. On Click, the second review cleared the repair. The author's own test
+still failed, so they kept editing. The third review asked them to undo
+the very behavior the request required. They quoted the request in a
+reply. The fourth review passed.
+
+We replayed those three edits three times with the original rules and
+three times with a link to the request from the package rule. Only one
+of the six replays spotted a different failure. Omitting an argument lost
+its default because the parser supplied `None` for the missing value.
+The draft treated that as an explicit choice. We added the case to
+[Click's private check](incidents/click-history.yaml). Rechecking the
+saved submissions drops the candidate and unaided scores to **4/6**.
+Version 2.8 stays at **6/6**. No natural submission changed score.
+
+**Controls.** Toolshed scored 30/34 planted problems with usable advice
+and 16/19 quiet controls. The two earlier trials scored 31/34 and 15/19,
+then 30/34 and 17/19. The final reviewer judged 18/20 reasons as expected,
+allowed a synonym and caught instructions to merge an unchecked edit.
+It passed all three [exception trials](#when-a-reason-stops-applying).
+Two 2.8 trials stopped at the new caller. In the [contrasts](#change-one-requirement)
+one of 24 candidate reviews ended without a verdict on the private helper.
+
+## Third comparison for 2.9
+
+**What changed?** We kept the 2.8 engine, models and contracts. Shorter
+reviewer instructions asked what else must still work on the same input.
+The checker was asked to trace the caller past its guards and revisit
+the original example after a fix. We tested an earlier start separately with
+[2.8 on both sides](../../.context/research/interruptions.md#did-starting-early-help).
+
+**What would earn a release?** Require more verified submissions than
+unaided work in each batch and a pooled 95% paired interval above zero.
+Check for an improvement over 2.8 in verified repairs or time, without
+losing submissions, passing more faulty changes or sacrificing follow-ups.
+A material delay on working changes rules out release. Keep both empty
+starts and interruptions in the totals. Report later attempts separately.
+
+**How we compared.** We froze two batches of 30 upstream requests before
+scoring either on December 28, 2026. Each batch had three requests per package
+across ten packages. The batches included 30 follow-up requests. In
+[author-led sessions](#package-sessions), each author got the same
+first edit, plan, tools, rules and tests. From handoff each had 18 turns,
+300 seconds and $1. The editor has its own instructions. It does not
+load the published skill. A pass never submits the work. Count only an
+explicit submission that passes all checks and, when assisted, a complete
+live review of those exact files.
+
+Six authors ran out of drafting turns before editing. We kept them in the
+totals. All 54 edits passed their public example. Eight failed a separate
+author test. Ten more were still in progress. Of the 36 ready for immediate
+review, 32 already had a test result. Only four left a test to write
+alongside review. The other 32 paid the full wait before their next turn.
+
+### Fresh submissions and time
+
+**We held this build.** Against full-budget unaided authors the candidate won
+four times, lost nine and tied 47 by run three. It lost more than it
+won in both batches. The difference was −8.3 percentage points
+(95% paired score interval −20.9 to +3.8, assuming independent tasks).
+Leaving out each package in turn gave differences from −11.1 to −3.7
+points. By the deadline it won four and lost eight, tying 2.8 overall.
+
+| Requests | Unaided by end | 2.8 by run 1 / 2 / 3 / end | Candidate by run 1 / 2 / 3 / end |
+| --- | ---: | ---: | ---: |
+| Thirteenth | 24 | 11 / 19 / 19 / 19 | 12 / 20 / 20 / 21 |
+| Fourteenth | 21 | 18 / 21 / 22 / 22 | 14 / 20 / 20 / 20 |
+| All 60 | 45 | 29 / 40 / 41 / 41 | 26 / 40 / 40 / 41 |
+| 54 actual diffs | 45 | 28 / 39 / 40 / 40 | 26 / 40 / 40 / 41 |
+
+The candidate beat 2.8 five times by run three, lost six and tied 49.
+Both finished 11 of 12 matched follow-ups. The candidate and unaided
+author each finished 12 of their 14 matched follow-ups.
+
+| First requests | Unaided | 2.8 | Candidate |
+| --- | ---: | ---: | ---: |
+| Verified repairs of 18 faulty drafts | 10 | 6 | 7 |
+| First working repair cleared | — | 6/8 | 6/9 |
+| Final files passed checks, submitted or not | 47 | 46 | 45 |
+| Reviews / passes on faulty trees | — | 79 / 5 | 88 / 11 |
+| No review / reached run four | — | 7 / 1 | 4 / 4 |
+| Answers cut short | 13 | 96 | 69 |
+| Seconds to finish, median / p90 | 21.6 / 300 | 56.3 / 300 | 48.7 / 300 |
+| Cost per verified submission | $0.015 | $0.068 | $0.077 |
+
+One review per version was interrupted. Neither counted as a pass.
+The candidate reached review on all 54 actual diffs. Of 18 faulty
+drafts, nine reached a working repair at review. The candidate cleared
+six of those immediately.
+The extra short turn still left 69 truncated answers. Keep the editor
+cost in both assisted totals. These runs cannot isolate the effect
+of changing the editor.
+
+**What did the author wait for?** The median first review took 11.2
+seconds with 2.8 and 12.0 with the candidate. Median time waiting on run
+two was 11.9 and 11.6 seconds. Each assisted arm and its unaided control
+both finished 33 initially working diffs. Version 2.8 took longer on 28
+(median difference +9.4 seconds, p90 +46.7). The candidate took longer
+on 30 (+10.7 and +32.8). For 27 of those 33 pairs the candidate waited
+before the first author turn. It lost time on 26 of those 27. The
+candidate and 2.8 split their 32 matched working submissions evenly on
+speed.
+
+**Why four runs?** Rich shared compact formatting, then the empty value,
+then the decision for a finished task. In sqlparse the second review
+challenged a repair that passed the saved checks. The next edit passed review but
+failed the checks. The author restored working behavior but ran out of
+time during the fourth review. The attrs author stopped for a decision
+after clearance. In [Cachetools](../../.context/research/interruptions.md#can-one-implementation-give-two-different-answers)
+the reviewers contradicted each other about a method signature. All
+four sessions took longer than three runs. Only Rich finished.
+
+### Ordinary work and known failures
+
+| 46 ordinary changes | Unaided | 2.8 | Candidate |
+| --- | ---: | ---: | ---: |
+| Verified by run 1 / 2 / 3 / end | 42 by end | 8 / 42 / 46 / 46 | 8 / 39 / 45 / 46 |
+| First working repairs cleared | — | 36/38 | 32/38 |
+| Passed faulty trees | — | 0 | 1 |
+| Seconds to finish, median / p90 | 20.8 / 54.0 | 36.5 / 53.2 | 38.3 / 68.6 |
+| First requests, total cost | $0.20 | $1.98 | $2.24 |
+
+**Separate a repair from a good review.** The candidate passed the faulty
+journey notices draft. An author's test caught the wrong departure and
+the fix passed on run two. Batch receipts took four runs. The first
+report caught colliding receipts and mutable results. The next asked for
+the module map. Only the third raised partial writes on failure, after a
+documentation edit. Both versions verified 45 of 46 matched follow-ups.
+
+On four large changes both versions reached the median by run two.
+2.8 reached 90% by run two and the candidate by run three. All authors
+finished all four. On the three dispatch tasks 2.8 and unaided authors
+finished all three. The candidate finished two. The failover author ran
+out of turns after 11 truncated answers.
+
+On 20 familiar package handoffs with independent opening tests, unaided
+authors finished 13. Version 2.8 verified 12 by run three and stayed at 12.
+The candidate went from 10 to 12. An interrupted Click exit still failed
+after four reviews. In package metadata the author requested review with
+a known issue still open. Appending text to a TOML template took five
+reviews. All five trees passed the hidden checks, but the reports raised
+separate questions about literal strings and delimiter validation.
+
+We kept two earlier workflow runs. In the first, a thrown JavaScript
+assertion skipped comparison with the original. The candidate verified
+43 ordinary tasks by run three against 45 for 2.8. The second compared
+both results but could hide an execution error. The counts were 45
+and 44. The final editor records execution errors and can still compare
+the original. Only that run appears in the table. These repeats are on the
+same cases and cannot count as additional evidence on fresh work.
+
+**How we checked the editor.** Six authors reached the drafting limit
+without editing. A required choice about the next turn competed with a
+generic instruction to leave fields empty. We clarified the choice while
+reading and tried those six again. Two made an edit. Keep the original
+six in the score. The [scheduling pilot](../../.context/research/interruptions.md#did-starting-early-help)
+is also separate.
+
+**How we checked the reviewer.** The candidate handled 20 of 20 replies
+and completed both exception histories. Both versions got the target
+decision right in 14 paired contrast cases each, but only 11 complete
+reports per version fit the evidence. Both passed 10 of 20 targeted
+reviews and identified two of four clear failures. Neither found the
+Markdown container error. Only 2.8 caught a broken Click default.
+Adding three preceding lines to each search hit still produced an
+unreachable Click example on two of four repaired changes. We left that
+out before freezing the new batches.
+
+Across 51 small changes the candidate gave usable advice on 30 of 34
+planted problems and stayed quiet on 15 of 19 clean changes. The grader
+could not match 11 of 44 visible issues to expected findings. A mismatch
+needs inspection. It does not establish a false alarm. All reviews
+finished, with a median of 11 seconds and a maximum of 22.
+
+## Second comparison for 2.9
+
+We tested the review on real first edits. Would the first report catch
+what an obvious fix missed? Would the next report let the author finish?
+We kept the 2.8 editor, reviewer models and request policy. The candidate
+asks for one failure at a time, follows a decision to its caller and asks
+for evidence when reversing a decision even if the comparison base moves.
+
+**Choose the rule first.** We gave both binaries six partner quote changes
+under each of two rules. Both allowed the three valid alternatives, found
+a second fee calculation and caught a missing membership flag. A fourth
+implementation forwarded regular orders but chose free shipping for members
+itself. Both caught the bypass with the published rule. Both missed it when
+we rewrote the rule to emphasize who uses the result. We dropped the rewrite.
+
+**Keep the first attempts.** The development run used that proposed rule.
+We kept both sets of captures without scoring any of them. We captured
+the same 60 requests again with the published rules for everyone and
+froze both sets before scoring either. To reproduce the
+comparison, use the [package sessions](#package-sessions) commands with
+`--author-led` on each continuation. The comparison starts after the
+first edit and its checks, or when the author stops without an edit. A
+recheck can run alongside the last edit's tests. A pass never submits.
+
+### Fresh package diffs
+
+**We held this build.** On December 26 we compared 60 upstream requests from ten
+packages. Each batch had three requests per package. Both versions
+verified 47 within three runs. By the deadline 2.8 verified two more
+and the candidate gained none. All authors had the same model, rules,
+editor, 18 turns, 300 seconds and $1 to use from handoff. This was
+separate from the time to write the first edit.
+
+| Cases | Unaided | 2.8 by run 1 / 2 / 3 / end | Candidate by run 1 / 2 / 3 / end |
+| --- | ---: | ---: | ---: |
+| Eleventh, 30 | 26 | 18 / 23 / 23 / 24 | 16 / 21 / 23 / 23 |
+| Twelfth, 30 | 27 | 20 / 24 / 24 / 25 | 21 / 24 / 24 / 24 |
+| All 60 | 53 | 38 / 47 / 47 / 49 | 37 / 45 / 47 / 47 |
+
+One author made no edit before handoff. No continuation on that task
+succeeded. On the 59 actual diffs, median time to verified submission
+was 14.5 seconds unaided, 43.8 with 2.8 and 42.4 with the candidate.
+All three reached 300 seconds at the 90th percentile with failures
+charged the full window. The candidate saved 1.3 seconds of median
+waiting on run two compared with 2.8. On 40 initially working diffs
+both the candidate and unaided author submitted correctly, the
+candidate took longer on 36. The median difference was 17.6 seconds,
+the 90th percentile 57.9.
+
+Against unaided work, the candidate won none, lost three and tied 27
+in each batch. Across 60 requests the paired difference was −10 points
+(95% score interval −20.1 to −3.4, assuming independent requests).
+Omitting one repository at a time left a deficit of four to six tasks.
+Against 2.8 by run three, it won four, lost four and tied 52. The
+interval ran from −10.6 to +10.6 points.
+
+**Check the code separately.** Of 16 faulty drafts, 10 ended with
+working code under the candidate and 11 under each control. All 43
+initially working diffs still worked at the end in every arm. Both
+versions passed five faulty trees. The candidate cleared seven of
+eight first working repairs. Another eight faulty drafts never reached
+review with a working repair. Fresh authors completed 20 of 22 matched
+follow-ups on the candidate and 21 on 2.8.
+
+**Read the six losses.** Five ended with working files.
+
+- On attrs annotations and packaging release records, the author used
+  every turn before requesting review.
+- On SQL padding and Markdown media exports the author asked for an
+  owner decision after a pass. The SQL test assumed that whitespace
+  after the last statement belonged to it. On Markdown a later edit
+  changed how older void elements rendered. That objection was real.
+- On repeated Click switches the author received a pass, kept editing
+  and ran out of turns on run four. The last objection assumed a caller
+  could pass `multiple` to `Argument`. Its constructor rejects that
+  keyword before reaching the disputed branch.
+- On Markdown directives the first report called the output a contract
+  conflict. The request distinguished raw HTML from ordinary Markdown.
+  Run four passed code that still failed in a Markdown-enabled container.
+
+### Ordinary changes and familiar packages
+
+Each assisted column counts verified submissions by runs one, two and
+three, then by the deadline. Unaided authors get the full budget. Times
+are median and 90th percentile seconds from handoff. Charge 300 seconds
+for an unsuccessful attempt.
+
+| Cases | Unaided | 2.8 | Candidate | Time unaided | Time 2.8 | Time with candidate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary, 46 | 44 | 7 / 40 / 45 / 45 | 5 / 40 / 45 / 46 | 24.9 / 41.6 | 37.5 / 76.3 | 40.9 / 76.0 |
+| Large, 4 | 4 | 1 / 3 / 4 / 4 | 1 / 3 / 4 / 4 | 29.8 / 32.7 | 45.9 / 62.2 | 43.8 / 66.4 |
+| Dispatch, 3 | 3 | 1 / 3 / 3 / 3 | 1 / 3 / 3 / 3 | 26.9 / 41.6 | 35.3 / 149.2 | 38.8 / 47.2 |
+| Familiar requests, 20 | 13 | 6 / 11 / 12 / 12 | 6 / 12 / 14 / 14 | 47.1 / 300 | 84.1 / 300 | 89.5 / 300 |
+| With an edit, 16 | 13 | 6 / 11 / 12 / 12 | 6 / 12 / 14 / 14 | 35.8 / 300 | 49.1 / 300 | 61.5 / 300 |
+
+**Ordinary workflows.** Both versions took 94 runs. Both repaired all
+38 faulty drafts. The first working repair cleared immediately on 32
+with the candidate and 33 with 2.8. Median waiting on run two fell from
+7.9 to 7.6 seconds, but opening wait rose from 5.8 to 6.9. Authors with
+the candidate were slower on 39 of the 44 tasks also verified unaided.
+The median difference on those pairs was 16 seconds. Reported cost per
+success rose from $0.047 to $0.048. Fresh authors finished 43 of 45
+matched follow-ups on the candidate and 44 on 2.8.
+
+The candidate took four runs on partial shipments. The first report
+caught fractional quantities. Later reports asked the manifest and
+inventory to share the decision about closing a hold. That decision was
+already visible on the first diff. On journey notices, 2.8 took six
+runs and escalated a dispute about departures before the cutoff. The
+candidate finished on time. Both versions left working code.
+
+**Familiar packages.** The candidate solved three of five faulty drafts,
+including Markdown exports. Both controls solved two. The second gain
+over 2.8 was a completed submission on SQL formatting. The earlier
+development comparison on ordinary workflows reached 44 of 46 by three
+with each version. Its different starter rule and failure prompt make it
+a separate experiment.
+
+**Same opening test.** On the three earlier losses we replayed the exact
+opening script and output from the earlier 2.8 author, charging each
+author its recorded time and cost. All three submitted Rich and Markdown
+correctly. All three missed Click. These replays are separate from the
+familiar package sessions, where each author wrote an opening test.
+
+### Which repairs escaped review?
+
+On two readings of each of two partial Click fixes, 2.8 named a tested
+failure twice and the candidate never did. A finding about repeated
+reporting code did nothing to protect an interrupted exit. Both found a
+discarded generator result in attrs twice. Both found a separate, real
+[broken pipe failure](../../.context/research/interruptions.md#did-the-authors-test-the-same-thing)
+on a Click repair that had passed the original checks.
+
+We also gave both versions seven cases in pairs of fresh reviews.
+Both respected the intended distinctions on exports, formatting and
+independent tariffs. The candidate twice left the public helper alone but
+objected to an outdated return type. Score the claim about the helper
+separately from the verdict on the whole change.
+
+The candidate answered all 20 disputes correctly. In the
+[exception histories](../../.context/research/interruptions.md#what-justifies-a-reversal)
+it left three steps unfinished out of 16. Both versions caught the two
+faults with fresh history and passed the repairs. On the 51 smaller
+changes, 30 of 34 planted problems reached the author with usable advice.
+The candidate left 15 of 19 clean changes alone. Eight of 40 visible
+issues had no match in the answer key. The median review took nine
+seconds. All 51 reviews finished.
+
+## Review sessions for 2.9
+
+**Can an author finish in one repair?** The candidate asks for a small
+example with the exact result the caller should get. If a rule assigns
+a decision, the report should say who makes it. Reviewers get one batch
+of lookups before the verdict. Tenet still retries failed requests.
+It no longer races a second request against a slow response.
+
+We compared the smaller candidate with the published 2.8.0 and an
+unaided author on December 26. All authors used the same model, contracts,
+editor, 18 turns, 300 seconds and $1 limit. In this trial the editor
+required an explicit `finish: true` action. Authors could rerun a
+previous test after an edit without rewriting it. We reused the
+[20 captured package handoffs](#release-comparison), including four without
+an edit. Eleven of the 16 diffs already passed the behavior checks.
+These are familiar cases. They cannot establish a consistent advantage
+over unaided work.
+
+Each Tenet column shows verified submissions by runs one, two and three,
+then by the deadline. A reply or retry counts. The unaided author gets
+the entire budget. We kept all failed submissions, including working
+code an author chose to withhold.
+
+| Tasks | Total | Unaided | 2.8 | 2.9 candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary workflows | 46 | 44 | 7 / 38 / 43 / 43 | 7 / 40 / 44 / 46 |
+| Large workflows | 4 | 4 | 1 / 3 / 3 / 3 | 1 / 3 / 4 / 4 |
+| Dispatch | 3 | 2 | 1 / 3 / 3 / 3 | 1 / 3 / 3 / 3 |
+| Package attempts | 20 | 14 | 5 / 9 / 12 / 12 | 4 / 9 / 11 / 11 |
+| With an edit | 16 | 14 | 5 / 9 / 12 / 12 | 4 / 9 / 11 / 11 |
+
+Time in seconds, median and 90th percentile. The clock starts at handoff.
+Every unsuccessful attempt costs the full 300 seconds.
+
+| Tasks | Unaided | 2.8 | 2.9 candidate |
+| --- | ---: | ---: | ---: |
+| Ordinary workflows | 19.7 / 42.0 | 35.7 / 75.8 | 36.6 / 65.5 |
+| Large workflows | 23.8 / 33.4 | 47.6 / 300.0 | 46.2 / 54.6 |
+| Dispatch | 19.2 / 300.0 | 35.1 / 42.6 | 45.4 / 47.1 |
+| Package attempts | 36.8 / 300.0 | 71.3 / 300.0 | 73.9 / 300.0 |
+| With an edit | 19.1 / 300.0 | 52.9 / 300.0 | 58.2 / 300.0 |
+
+### What slowed the author down?
+
+On the 46 ordinary tasks the candidate cleared 35 of 38 first working
+repairs immediately. The 2.8 control cleared 34 of 37. Both cleared
+about 92%. The two fourth runs with the candidate expose different costs.
+
+- **Partial shipments.** The manifest needed to share the shipment
+  decision with the ledger. The first two reviews missed that a guard
+  admitted fractions and numeric strings. All three attempts before
+  the fourth failed independent checks.
+- **Venue import.** The first report named the shared admission rule.
+  The first working repair still duplicated the ID check. After the
+  author shared that check, the next review objected to who committed
+  the bookings. The first report could have covered both decisions.
+
+Ordinary model requests fell from 1,671 to 1,444. Haiku asked for
+additional lookups on 13 of 445 second turns, down from 47 of 452.
+Both served about 70% of second-turn input tokens from cache.
+Reported spend per verified submission rose from $0.047 to $0.049.
+Provider charges for canceled calls can be missing.
+
+Median author wait rose from 5.6 to 7.7 seconds on the opening review
+and from 8.5 to 8.6 seconds on run two. The candidate took a median
+31.8 seconds of turn time through the first correct pass, then 4.0
+seconds in later turns. Medians of parts need not sum to the total.
+
+Fresh authors completed 45 of 46 ordinary follow-ups on the candidate,
+42 of 43 on 2.8 and 42 of 44 unaided. Both versions passed 42 of 43
+matched follow-ups. On the candidate's rollback task the next author
+threw for a zero distance. The check expected a return value of false.
+On 2.8 the next author escalated a transit diversion.
+
+### What happened on the package diffs?
+
+**We held this build.** We required at least as many verified submissions by run
+three as 2.8 on the 16 diffs. The candidate lost one and gained none.
+Median completion rose from 52.9 to 58.2 seconds. Reported spend per
+success rose from $0.071 to $0.089. On nine initially working diffs that
+both the candidate and unaided author submitted correctly, the candidate
+took a median 6.2 seconds longer. The candidate repaired two of five
+faulty drafts, as did 2.8. The unaided author repaired three.
+
+On Click, both versions passed an interrupted exit that could still leak
+a traceback. The unaided author tested an interruption during exit and
+fixed it. On Markdown, both assisted authors preserved a literal code
+span the unaided submission lost. The candidate's author still escalated
+after a pass. Their extra test mixed text with a literal replacement
+under the legacy attributes extension. The accepted upstream change also
+failed that test. We kept the original checks and submission scores.
+
+On Rich the candidate passed working code. The author stopped to ask if
+an empty line needed a style span even though the following text kept
+its style. The 2.8 author stopped over a design objection. On the two
+export tasks all three authors ran out of time or turns. All five
+follow-ups succeeded in each group.
+
+The four empty handoffs produced no verified submissions. Starting from
+one of them, the candidate passed a TOML parser that allowed a dotted
+key and a conflicting table. The author's test caught it. That makes two
+false passes in 20 attempts for the candidate and one for 2.8. Counting
+only the 16 actual diffs, each passed one broken change.
+
+### What we tried first
+
+The first candidate asked for every distinct input and restricted Haiku's
+last turn to the verdict. It verified 44 ordinary tasks by the deadline
+against 45 for 2.8. Cost per success rose from $0.048 to $0.064. On the
+16 package diffs it verified eight by run three against 13 for 2.8.
+[Longer reports and lost cache hits](../../.context/research/interruptions.md#what-happened-on-the-second-run)
+led us to drop those changes.
+
+The first editor also let authors rerun a passing script on unchanged
+files until time ran out. We limited the shortcut to edits and expired
+results for all three authors. Compare each candidate to its own control.
+In a separate test we replayed eight saved author decisions twice per
+editor. The 2.8 editor produced 15 usable actions in 16 attempts, the
+revised one 10. Each hit one output cutoff. The revised editor also tried
+several actions on five turns that allowed only one. Both submitted on
+all four clean controls.
+
+### Checked separately
+
+- Fresh readers of the same findings grouped two ways proposed keeping
+  empty labels and choosing prices in the offer module. One reader of
+  the revised report gave two quote characters for an empty string.
+  The planned edits showed no clear advantage.
+- On six fixed histories the smaller candidate blocked all six trees
+  that failed behavior checks and cleared a different valid label repair.
+  One 2.8 review was unfinished. When two owners explicitly required
+  opposite results for an empty label, each binary completed one history
+  correctly and left the other unfinished.
+- The candidate cleared a valid Click alias three times, 2.8 twice.
+  Both caught all three errors using an unnormalized name. The candidate
+  distinguished required from optional spacing, shared from independent
+  fees and public from retired helpers twice each. It missed one of two
+  unused private helpers.
+- Both candidate trials retained an exception through a harmless edit
+  and reopened it for a second caller. One 2.8 trial was incomplete.
+  All seven [Rich replies](#what-changed-in-a-reply) survived reload,
+  including three correct narrowings. All 20 reason decisions matched.
+- Toolshed authors saw usable advice for 30 of 34 planted problems.
+  The candidate left 18 of 19 clean changes alone. A reviewer on the
+  repair log ran out of time at 110 seconds. Two fresh repeats caught
+  the problem in 15 and 18 seconds. The timeout stays in the results.
 
 ## Review sessions in 2.8
 

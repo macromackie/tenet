@@ -18,13 +18,13 @@ your contracts link to and any code they look up through OpenRouter. Model calls
 
     mise use -g github:macromackie/tenet
     cd your-repository
-    tenet init               # adds six starter contracts without replacing your files
-    tenet rules src/mail     # use a path you plan to change
+    tenet init                       # adds six starter contracts without replacing your files
+    tenet rules src/mail src/queue   # use the paths you plan to change
     # Edit the code.
     tenet
 
 mise skips releases less than a day old by default. To install this release now, run
-`mise use -g github:macromackie/tenet@2.8.0`. Leave out `-g` to pin it for one repository.
+`mise use -g github:macromackie/tenet@2.9.0`. Leave out `-g` to pin it for one repository.
 Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
 `~/.local/bin`. To build from source, use `bun install --frozen-lockfile`, `bun run build` and `bun link`
 with [Bun](https://bun.sh) 1.5.
@@ -34,46 +34,42 @@ write new contracts or pin the version you have.
 
 ## Finish a review
 
-Fix known mistakes first. Run `tenet` alongside any remaining checks that leave the reviewed
-files unchanged. Tenet reviews the whole diff from the merge base with the main branch,
-including uncommitted work.
+1. **Start `tenet` as soon as the edits are ready.** Fix known mistakes first. Tenet takes a
+   snapshot of the whole diff from the merge base with the main branch, including uncommitted work.
+2. **Run remaining checks while Tenet works.** If you need a temporary test, write and run it
+   now outside the working tree. Reuse passing results if the files and inputs still match.
+3. **Read the whole report**, including `.tenet/issues.txt` if named. Check the scope, uncovered files
+   and exceptions. When the whole change passes and your checks agree, finish. A full pass from
+   `tenet reply` counts. Later edits need review.
 
-1. **Test what the caller sees.** Before reading the report, check the request and a nearby
-   case that should still work. Reuse results that still cover this draft. For mail delivery,
-   assert that delivery fails after three requests if the server always returns 503 and
-   that immediate success takes one.
-2. **Check the evidence.** Read the whole report, including `.tenet/issues.txt` if named.
-   Compare “Done when” with the request and contract. Trace who decides to retry. A second
-   loop in the sender breaks the rule even if the tests pass. Check what could still fail
-   after the obvious fix. With the loop gone, does a failed connection reach the queue?
-3. **Fix related issues together.** Check the diff. Run `tenet` once for the batch while
-   you rerun affected tests. Check new cases against earlier examples and owner decisions.
-   For questions, corrections or exceptions, use `tenet reply` instead. It checks edits too.
+If a test fails, check what the caller sees. Unsure what to expect? Try the same input on the
+original code and check whether the request changes that result. Fix real failures even after a pass.
+
+If Tenet finds a problem, try the reported input or check the design rule it names.
+Compare “Done when” with the request and contract. Fix related issues together and run
+`tenet` once. For questions, corrections or exceptions, use `tenet reply` instead. It checks
+edits too. Rerun the failing test alongside either command. With the loop gone, do both
+failed connections and HTTP 503s reach the queue?
 
 Several findings can share one fix and one issue number. Suppose issue 1 says the sender
 retries both HTTP errors and failed connections. You can dispute just the second claim.
 
     tenet reply "In 1, send() already reports connection failures on the first attempt."
 
-Your reason goes to each finding in the issue still open after edits. The checker judges
-each separately. Here, remove the extra HTTP retries and keep reporting connection failures.
-An accepted exception lasts only while its conditions hold.
+The checker considers your reason for each finding still open in that issue after edits.
+The report shows the latest decision for each. “Narrowed” means part of the finding still
+stands. Here, remove the extra HTTP retries and keep reporting connection failures.
+An exception lasts while its conditions hold.
 
-“Narrowed” means only part of the finding remains. Follow the updated “Done when”
-under the same issue number. If a later report asks for more, check what changed or
-what the earlier review missed before undoing a working fix.
+If advice conflicts with a test or an earlier review, check the same input against the
+request and original behavior before changing the fix or the test. Reply once with the rule
+and what you observed. If the choice is still unclear, leave the issue open for the owner.
 
 A reply keeps the last review’s paths and comparison on this branch. After `tenet --all src/mail`,
 it checks all of `src/mail` again. Issues elsewhere stay open. After a focused review, run `tenet`
 on the whole change before landing.
 
-If a dispute repeats, ask once for a concrete example or explain the exception. Without new
-evidence, leave the issue open and show the owner which decision remains. Continue independent work.
-
-**Finish when the whole change passes and your checks agree.** If a test fails, reproduce it on
-the reviewed files and check its assumptions before editing. Later edits need review.
-
-- **Exit 0.** Check the scope, uncovered files and any exceptions. Verify the original request separately.
+- **Exit 0.** The review passed for the covered files. Check that your tests cover the request.
 - **Exit 1.** Fix or explain open issues. If the review was interrupted, resume with the printed command.
 - **Exit 2.** No verdict. Check the reported problem, such as a missing key or connection. For interrupted
   reviews, run the printed command. If no contract applies, check `tenet rules <path>`.
@@ -86,7 +82,8 @@ See `tenet --help` for the commands and `tenet --version` for the installed vers
 
 ## Write a contract
 
-For example, save this rule in `.contracts/only-the-queue-retries.md`.
+Start with a decision you keep explaining in reviews. For example, save this rule in
+`.contracts/only-the-queue-retries.md`.
 
     ---
     applies: src/{queue,mail}/**
@@ -94,24 +91,19 @@ For example, save this rule in `.contracts/only-the-queue-retries.md`.
 
     # Only the queue retries
 
-    The queue decides whether a failed job runs again. Everything it calls makes one attempt and reports what happened.
-
-    ## Why
-
-    If both the queue and sender try three times, one failed delivery sends nine requests.
+    Send once and report failures to the queue.
+    If both layers try three times, one job can send nine requests.
 
     ## Bad
 
-    A loop around the call:
+        await retry(() => send(message));
 
-        for (let attempt = 0; attempt < 3; attempt++) await send(mail);
+    ## Good
 
-    A retry hidden in an option:
-
-        await fetch(url, { retry: 3 });
+        await send(message);
 
 `applies` is a path pattern or a list of patterns relative to the folder holding `.contracts/`.
-Add `## Good` to show the same job done right and `## Exceptions` to name cases the rule leaves alone.
+Use `## Exceptions` for cases the rule leaves alone.
 Keep a one-off exception in a reply. Change the contract when the owner wants that decision to apply elsewhere too.
 
 Try the rule on a commit that broke it. Tenet checks that a fresh reader understands the examples,
@@ -119,7 +111,8 @@ reads that commit three times, and shows what else the rule would flag in recent
 
     tenet eval only-the-queue-retries --on <commit>
 
-Read the findings. If they miss the problem or flag something you would keep, improve the rule and try again.
+Also try a change you would keep. Adding retries to the sender should fail. Adjusting the
+queue's schedule should pass. If the findings get either wrong, revise the rule and try again.
 
 ## Review behavior
 
@@ -128,9 +121,9 @@ or public tests. Use a path relative to the contract, such as `[membership polic
 Tenet can show the reviewer and checker short excerpts from the linked files in your repository.
 It never fetches remote links or infers requirements from filenames.
 
-Suppose suspending a membership must block access to that studio. Tenet asks reviewers to trace
-other routes even if the timeline correctly denies access. Can the member still open a link issued
-before suspension? Does it work again after restoration? Can they still visit their other studio?
+Look for a caller the fix could miss. Suppose suspending a membership must block access to that
+studio. The app now denies entry. Can the member still enter through an old link? Does the link
+work again after restoration? Can they still visit their other studio?
 
 For a one-off request, put the example in a test. If your contracts cover only design, a pass covers
 only design.
@@ -157,6 +150,7 @@ Run `bun install --frozen-lockfile` and `bun run check` at the repository root.
 | --- | --- | --- |
 | [CLI](workspaces/cli) | The commands, reviewers, trace viewer and tests | `bun run tenet --help` |
 | [Evals](workspaces/evals/README.md) | Compare [real repairs](workspaces/evals/README.md#incidents) and test [the next change](workspaces/evals/README.md#workflows) | `bun run evals --workflows offboard` (uses a paid model key) |
-| [Website](workspaces/web/site) | The public guide | Serve `workspaces/web/site` as the site root |
+| [UI](workspaces/design/ui) | Shared theme, fonts and website controls | See [the design guide](.context/website.md) |
+| [Website](workspaces/web/site) | The public guide | Run `bun run site` and serve `workspaces/web/dist` |
 
 Use [the module map](.contracts/every-file-has-a-home.md) to find the code for a particular decision.

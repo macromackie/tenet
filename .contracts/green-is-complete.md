@@ -2,22 +2,21 @@
 applies: workspaces/cli/src/**
 ---
 
-# Green means that every question got an answer
+# A review can pass only when every question has an answer
 
-A contract counts as kept only when every question about it got an answer. When something was cut short, failed or could not be
-understood, the output says so and the exit code is not 0.
+Pass a contract only after all its checks finish. If a check fails, stops early or returns
+an unreadable answer, tell the author and exit with a nonzero status.
 
 ## Why
 
-An agent lands on green without looking further, so one false green costs more than ten slow runs.
+An agent can treat a timeout as permission to merge if Tenet exits with 0.
 
 ## Bad
 
-The contract now looks kept, although nobody answered:
+This loses the reason the check stopped.
 
-    const reply = await reviewers.ask(question);
     if ("unfinished" in reply) return { reused: false };
 
 ## Good
 
-    if ("unfinished" in reply) return { reused: false, unfinished: reply.unfinished };
+    if ("unfinished" in reply) return reply;

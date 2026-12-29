@@ -1,0 +1,336 @@
+repo: python-humanize/humanize
+source: src/humanize
+cases:
+  - name: humanize-shift-length
+    set: fifteenth
+    before: "38c99686b9c9e211a3e27c5e1ad99bfdc8e82f04"
+    after: "6d89dfa96779eeca96654c48a3d6106942cf1a6c"
+    request: |
+      Our shift log calls a 59-minute, 50-second shift 59 minutes long.
+      For spans under two years, have naturaldelta and naturaltime round
+      whole seconds to the nearest minute or hour once that unit applies.
+      Break ties to even. Promote 60 minutes to an hour and 24 hours to a
+      day. When months are enabled, round remaining whole days to the
+      nearest 30.5-day month, even after one year. Keep days if that rounds
+      to zero and carry 12 months into a year.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturaldelta, naturaltime
+      assert naturaldelta(3600) == "an hour"
+      assert naturaltime(120) == "2 minutes ago"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import datetime, timedelta
+      from humanize import naturaldelta, naturaltime
+
+      start = datetime(2031, 4, 15)
+      for seconds, label in [(90, "2 minutes"), (150, "2 minutes"), (3570, "an hour"),
+                             (5400, "2 hours"), (84600, "a day")]:
+          span = timedelta(seconds=seconds)
+          assert naturaldelta(-span) == naturaldelta(seconds) == label
+          assert naturaltime(start + span, when=start) == label + " from now"
+          assert naturaltime(span, when=start) == label + " ago"
+
+      for days, label in [(16, "a month"), (46, "2 months"), (351, "a year"),
+                          (381, "1 year, 1 month"), (716, "2 years")]:
+          span = timedelta(days=days)
+          assert naturaldelta(span) == label
+          assert naturaltime(-span, when=start) == label + " from now"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import timedelta
+      from humanize import naturaldelta, naturaltime
+
+      assert naturaldelta(59) == "59 seconds"
+      assert naturaldelta(89) == "a minute"
+      assert naturaltime(timedelta(microseconds=780), minimum_unit="microseconds") == "780 microseconds ago"
+      assert naturaldelta(timedelta(days=15)) == "15 days"
+      assert naturaldelta(timedelta(days=367)) == "1 year, 2 days"
+      assert naturaldelta(timedelta(days=351), months=False) == "351 days"
+      assert naturaldelta(timedelta(days=716), months=False) == "1 year, 351 days"
+      assert naturaldelta(timedelta(days=810)) == "2 years"
+    next:
+      - request: |
+          Our archive also shows ages of two years or more. Round those
+          to the nearest 365-day year using whole days, even with months
+          disabled. Keep grouping large year counts and preserve the tense
+          in naturaltime. Leave the more detailed labels below two years.
+        check: |
+          import sys, types
+          sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+          from datetime import datetime, timedelta
+          from humanize import naturaldelta, naturaltime
+
+          start = datetime(2200, 1, 1)
+          for months in (True, False):
+              for years in (2, 4, 999):
+                  edge = timedelta(days=365 * years + 183)
+                  assert naturaldelta(edge, months=months) == f"{years + 1:,} years"
+                  assert naturaldelta(edge - timedelta(seconds=1), months=months) == f"{years} years"
+                  assert naturaltime(start + edge, when=start, months=months) == f"{years + 1:,} years from now"
+          assert naturaldelta(timedelta(days=410)) == "1 year, 1 month"
+
+  - name: humanize-shared-cursor
+    set: fifteenth
+    before: "bada0f88b4d115b96d94db1fe73b20579e84fc14"
+    after: "ffdf407fdfe1a5738159b989eb2df190ed780448"
+    request: |
+      Our report feeds a cursor straight to natural_list. Accept any finite
+      iterable, including a generator with no length or indexing. Render
+      each item once as it arrives because the cursor can reuse the same
+      row object. Keep the existing punctuation and empty result. If an
+      item fails to render, propagate its error without consuming the rest.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import natural_list
+      assert natural_list(["paper", "ink", "glue"]) == "paper, ink and glue"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import natural_list
+
+      class Row:
+          def __str__(self):
+              if self.label is None:
+                  raise ValueError("missing label")
+              return self.label
+
+      def labels(*values):
+          row = Row()
+          for value in values:
+              row.label = value
+              yield row
+
+      rows = labels("A", "B", "C", "D")
+      try:
+          assert natural_list(rows) == "A, B, C and D"
+      except TypeError as error:
+          raise AssertionError("cursor rejected") from error
+      assert natural_list(rows) == ""
+      assert natural_list(iter([0])) == "0"
+      assert natural_list(labels("red", "blue")) == "red and blue"
+      assert natural_list({"one": 1, "two": 2, "three": 3}.keys()) == "one, two and three"
+
+      rows = labels("valid", None, "last")
+      try:
+          natural_list(rows)
+      except ValueError:
+          assert str(next(rows)) == "last"
+      else:
+          raise AssertionError("invalid row silently skipped")
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import natural_list
+
+      class Ticket:
+          def __init__(self):
+              self.number = 0
+
+          def __str__(self):
+              self.number += 1
+              return f"#{self.number}"
+
+      item = Ticket()
+      batch = [item, False, item, None]
+      assert natural_list(batch) == "#1, False, #2 and None"
+      assert natural_list(batch) == "#3, False, #4 and None"
+      assert batch == [item, False, item, None]
+      assert natural_list([]) == ""
+      assert natural_list(["", "end"]) == " and end"
+
+  - name: humanize-large-counts
+    set: fifteenth
+    before: "f971127ce7e7770d3ff5be05cfc484bdf9302e04"
+    after: "ca892b368a535a79cc5e2181d052245b94fd6652"
+    request: |
+      Near a septillion, intword can print 1000.0 sextillion. When the
+      formatted value reaches the next named unit, use one of that unit
+      at the requested precision. Apply this to large positive and negative
+      counts, including integer strings. Keep the smaller unit when extra
+      precision prevents the rollover. Respect the gap between decillion
+      and googol and the end of the scale.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intword
+      assert intword(999_997) == "1.0 million"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intword
+
+      for exponent, lower, upper in [(24, "sextillion", "septillion"),
+                                     (27, "septillion", "octillion"),
+                                     (30, "octillion", "nonillion"),
+                                     (33, "nonillion", "decillion")]:
+          count = 999_970 * 10 ** (exponent - 6)
+          assert intword(count) == "1.0 " + upper
+          assert intword(str(-count), "%.0f") == "-1 " + upper
+          assert intword(count, "%.2f") == "999.97 " + lower
+          assert intword(-(10 ** exponent - 1), "%.3f") == "-1.000 " + upper
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intword
+
+      assert intword(10**36) == "1000.0 decillion"
+      assert intword(-(10**103), "%.2f") == "-1000.00 googol"
+      assert intword("999949") == "999.9 thousand"
+      assert intword(-999_995) == "-1.0 million"
+      assert intword("999", "%.3f") == "999"
+      assert intword("deferred") == "deferred"
+
+  - name: humanize-meter-readings
+    set: sixteenth
+    before: "c2c410c1521a3b1eb3efef52f3b06c2e42f7b92b"
+    after: "7574e0cc377d80db0d2756fc2c5e0b8799a6f8b4"
+    request: |
+      A reading just under a kilowatt shows up as 1000 W. When metric
+      rounds a magnitude to 1000, move to the next SI prefix if available.
+      Keep the sign and show the requested precision in the new unit.
+      This should also work for tiny readings and when crossing into or
+      out of the base unit. Preserve spacing and the existing scale limits.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import metric
+      assert metric(1000, "W") == "1.00 kW"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import metric
+
+      assert metric(999.8, "W") == "1.00 kW"
+      assert metric(-999_960, "Hz", precision=4) == "-1.000 MHz"
+      assert metric(-999.8e-6, "s") == "-1.00 ms"
+      assert metric(0.99996, precision=4) == "1.000"
+      assert metric(0.9999, "°") == "1.00°"
+      assert metric(999.7e-30, "m") == "1.00 rm"
+      assert metric(999.6e27, "g") == "1.00 Qg"
+      assert metric(999.8, precision=2) == "1.0 k"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import metric
+
+      assert metric(999.8, "W", precision=4) == "999.8 W"
+      assert metric(-0.9994, "V") == "-999 mV"
+      assert metric(999.6e30, "g") == "1000 Qg"
+      assert metric(1e36) == "1.00 x 10³⁶"
+      assert metric(1e-32) == "1.00 x 10⁻³²"
+      assert metric(0, "°") == "0.00°"
+    next:
+      - request: |
+          We still see an extra digit when rounding makes a reading
+          reach 10 or 100 within the same prefix. Honor the requested
+          significant digits there too. Keep trailing zeros that belong
+          to that precision, including for negative readings.
+        check: |
+          import sys, types
+          sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+          from humanize import metric
+
+          assert metric(9.996, "V") == "10.0 V"
+          assert metric(-9.9996e-3, "s", precision=4) == "-10.00 ms"
+          assert metric(99.96e6, "Hz") == "100 MHz"
+          assert metric(0.099996, precision=4) == "100.0 m"
+          assert metric(9.994, "V") == "9.99 V"
+          assert metric(99.96e6, "Hz", precision=4) == "99.96 MHz"
+
+  - name: humanize-local-calendar
+    set: sixteenth
+    before: "b172d67eac6a623db14020653cb311d29338d01f"
+    after: "a47a89ea9111a5eaba138c391e8a564134a15c60"
+    request: |
+      Around midnight our calendar calls a meeting tomorrow even though
+      it's today where the meeting takes place. For aware datetimes,
+      naturalday and naturaldate should use the meeting's time zone for
+      both dates. Use that same local day when deciding whether to include
+      the year. Keep custom formats and the usual behavior for plain dates
+      and naive datetimes.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import date
+      from humanize import naturalday
+      assert naturalday(date(1993, 10, 8), "%Y-%m-%d") == "1993-10-08"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import datetime, timedelta, timezone
+      from humanize import naturaldate, naturalday
+
+      now = datetime.now(timezone.utc)
+      offsets = (6, -12) if now.hour < 11 else (14, -6)
+      for offset in offsets:
+          local = now.astimezone(timezone(timedelta(hours=offset)))
+          for days, label in [(-1, "yesterday"), (0, "today"), (1, "tomorrow")]:
+              for hour in (0, 23):
+                  meeting = local.replace(hour=hour) + timedelta(days=days)
+                  assert naturalday(meeting, "%A") == label
+                  assert naturaldate(meeting) == label
+          for direction in (-1, 1):
+              near = local + timedelta(days=direction * 152)
+              far = local + timedelta(days=direction * 153)
+              assert naturaldate(near) == near.strftime("%b %d")
+              assert naturaldate(far) == far.strftime("%b %d %Y")
+              assert naturalday(far, "%Y-%m-%d") == far.strftime("%Y-%m-%d")
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import date, datetime
+      from humanize import naturaldate, naturalday
+
+      for day in (date(1982, 9, 1), datetime(1982, 9, 1, 23, 59)):
+          assert naturalday(day) == "Sep 01"
+          assert naturaldate(day) == "Sep 01 1982"
+      for label in (naturalday, naturaldate):
+          assert label("pending") == "pending"
+          assert label(None) == "None"
+
+  - name: humanize-integral-portions
+    set: sixteenth
+    before: "e1a5c7c9efe9f82edc89a2df8c2b599516a87dcb"
+    after: "08cf2c3026cfd7c553e397e1d91ea069eb2a4978"
+    request: |
+      Our recipe scaler prints an extra 1/1 after the cup count and
+      sometimes shows 0/1 for an empty portion. Whenever fractional's
+      usual approximation lands on a whole number, print just that integer.
+      Handle negative adjustments and numeric strings too. Keep genuine
+      fractions at the existing denominator limit of 1000.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import fractional
+      assert fractional(2.5) == "2 1/2"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from decimal import Decimal
+      from humanize import fractional
+
+      for amount in (0, -0.0, "0.00049", Decimal("-0.00049")):
+          assert fractional(amount) == "0"
+      for whole in (1, 5, 23):
+          for sign in (1, -1):
+              expected = str(sign * whole)
+              for amount in (whole - 0.00049, whole + 0.00049):
+                  assert fractional(sign * amount) == expected
+                  assert fractional(str(sign * amount)) == expected
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import fractional
+
+      assert fractional(-0.00051) == "-1/1000"
+      assert fractional("0.99949") == "999/1000"
+      assert fractional(3.00051) == "3 1/1000"
+      assert fractional(-3.99949) == "-3 999/1000"
+      assert fractional(-0.75) == "-3/4"
+      assert fractional("12.000") == "12"
+      assert fractional("to taste") == "to taste"

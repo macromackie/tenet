@@ -1,0 +1,390 @@
+repo: theskumar/python-dotenv
+source: src/dotenv
+cases:
+  - name: dotenv-shell-profile
+    set: eleventh
+    before: "92ec3b280db6e9f946994a3bf5815d6b6447892c"
+    after: "6ca2e2ab399c7e41be276bc830f21af3092f5d28"
+    request: |
+      Our installer uses set_key to build a profile that people can also
+      source in a shell. Create the file on the first write. Accept
+      export=True to prefix just the assignment being written with export.
+      Omit the prefix by default, even when replacing an exported setting.
+      Keep quoting, return values and the rest of the file intact.
+    example: |
+      from pathlib import Path
+      from dotenv import set_key, dotenv_values
+      path = Path("local.env")
+      path.touch()
+      assert set_key(path, "CHANNEL", "dev")[0]
+      assert dotenv_values(path) == {"CHANNEL": "dev"}
+    check: |
+      from pathlib import Path
+      from dotenv import set_key, dotenv_values
+      path = Path("shell.env")
+      try:
+          result = set_key(path, "LABEL", 'Go "west" now', export=True)
+      except TypeError as exc:
+          raise AssertionError("cannot request a shell export") from exc
+      assert result == (True, "LABEL", 'Go "west" now')
+      assert path.read_text() == 'export LABEL="Go \\"west\\" now"\n'
+      path.write_text("# work\nZONE=dev\n" + path.read_text())
+      assert set_key(path, "ZONE", "qa", "never", export=True)[0]
+      assert dotenv_values(path) == {"ZONE": "qa", "LABEL": 'Go "west" now'}
+      assert set_key(path, "LABEL", "Office")[0]
+      assert path.read_text() == '# work\nexport ZONE=qa\nLABEL="Office"\n'
+      other = Path("fresh.env")
+      assert set_key(other, "PORT", "8123", "never") == (True, "PORT", "8123")
+      assert other.read_text() == "PORT=8123\n"
+    preserve: |
+      from pathlib import Path
+      from dotenv import set_key, unset_key
+      path = Path("jobs.env")
+      assert unset_key(path, "QUEUE") == (None, "QUEUE")
+      assert not path.exists()
+      path.write_text("export TIMEOUT=3\n")
+      assert set_key(path, "QUEUE", "fast lane", "never")[0]
+      assert path.read_text() == 'export TIMEOUT=3\nQUEUE="fast lane"\n'
+      assert unset_key(path, "TIMEOUT") == (True, "TIMEOUT")
+      assert path.read_text() == 'QUEUE="fast lane"\n'
+    next:
+      - request: |
+          Our settings editor also needs to change a value without deciding
+          whether it belongs in the shell. With export=None keep each
+          occurrence's own export status, including indented entries and
+          repeated keys. New keys should be plain. True and False still
+          force the choice for every occurrence.
+        check: |
+          from pathlib import Path
+          from dotenv import set_key
+          path = Path("mixed.env")
+          path.write_text("  export\tMODE=a\nMODE=b\nexporter=c\nexport MODE=d\n")
+
+          def flags(key, value, export):
+              assert set_key(path, key, value, "never", export=export)[0]
+              return [s.split() for s in path.read_text().splitlines()]
+
+          assert flags("MODE", "x", None) == [
+              ["export", "MODE=x"], ["MODE=x"], ["exporter=c"], ["export", "MODE=x"]
+          ]
+          assert flags("exporter", "y", None)[2] == ["exporter=y"]
+          assert flags("NEW", "z", None)[-1] == ["NEW=z"]
+          assert flags("MODE", "u", True).count(["export", "MODE=u"]) == 3
+          assert flags("MODE", "v", False).count(["MODE=v"]) == 3
+
+  - name: dotenv-worker-reload
+    set: eleventh
+    before: "3ffcef60d10813b72ecf85d5941d51b0207cd40e"
+    after: "0b94ac0822241eb526828cf506048fb0525d5c38"
+    request: |
+      Our worker reloads a Python module while __main__ is unavailable.
+      Discovery raises ModuleNotFoundError instead of reading the module's
+      project settings. Let find_dotenv and both implicit loaders search
+      from the caller in this case. Keep explicit usecwd searches and
+      interactive sessions rooted in the current directory.
+    example: |
+      from pathlib import Path
+      from dotenv import find_dotenv
+      path = Path("worker.env").resolve()
+      path.touch()
+      assert find_dotenv("worker.env", usecwd=True) == str(path)
+    check: |
+      import os, sys
+      from pathlib import Path
+      from runpy import run_path
+      from dotenv import find_dotenv, load_dotenv, dotenv_values
+      project = Path("project").resolve()
+      worker = project / "lib" / "worker.py"
+      worker.parent.mkdir(parents=True)
+      worker.write_text("def read(f, **kwargs):\n    return f(**kwargs)\n")
+      read = run_path(str(worker))["read"]
+      (project / ".env").write_text("QUEUE=worker\n")
+      Path(".env").write_text("QUEUE=server\n")
+      main = sys.modules.pop("__main__")
+      try:
+          assert read(find_dotenv) == str(project / ".env")
+          assert read(dotenv_values) == {"QUEUE": "worker"}
+          assert read(load_dotenv) and os.environ["QUEUE"] == "worker"
+          assert read(find_dotenv, usecwd=True) == str(Path(".env").resolve())
+      except ModuleNotFoundError as exc:
+          raise AssertionError("worker discovery required __main__") from exc
+      finally:
+          sys.modules["__main__"] = main
+    preserve: |
+      import __main__
+      from pathlib import Path
+      from runpy import run_path
+      from dotenv import find_dotenv
+      base = Path.cwd()
+      helper = base / "lib" / "lookup.py"
+      helper.parent.mkdir()
+      helper.write_text("from dotenv import find_dotenv\ndef locate():\n    return find_dotenv('app.env')\n")
+      locate = run_path(str(helper))["locate"]
+      (base / "app.env").touch()
+      (helper.parent / "app.env").touch()
+      assert locate() == str(helper.parent / "app.env")
+      del __main__.__file__
+      assert locate() == str(base / "app.env")
+      assert find_dotenv("missing.env") == ""
+
+  - name: dotenv-blank-tail
+    set: eleventh
+    before: "2f58bccad26e0b728d32ec9bf9493671212dc24f"
+    after: "bd9f2c055ab5e572d09cc57099a86257dc07dd73"
+    request: |
+      Our profile checker treats parser warnings as errors. Blank lines and
+      indentation at the end of a file produce a bogus warning, even when
+      the whole file is blank. Accept these as whitespace in the parser,
+      loaders and key editor. Preserve the original text for round trips
+      and still report real syntax errors.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("ZONE=west\n")) == {"ZONE": "west"}
+    check: |
+      import logging, os
+      from io import StringIO
+      from pathlib import Path
+      from dotenv import dotenv_values, load_dotenv, set_key, unset_key
+      from dotenv.parser import parse_stream
+      log = StringIO()
+      logging.basicConfig(stream=log, level=logging.WARNING)
+      for text in ["\n \t", "\r\n\r\n", "ZONE=west\n \n  ", "ZONE=west\r\n\t\r\n"]:
+          records = list(parse_stream(StringIO(text)))
+          assert all(not record.error for record in records)
+          assert "".join(r.original.string for r in records) == text
+          expected = {"ZONE": "west"} if text.startswith("ZONE") else {}
+          assert dotenv_values(stream=StringIO(text)) == expected
+      path = Path("user.env")
+      tail = "\n\t \n  "
+      path.write_text('ZONE="west"\n' + tail)
+      assert set_key(path, "ZONE", "east")[0]
+      assert path.read_text() == 'ZONE="east"\n' + tail
+      assert load_dotenv(path) and os.environ["ZONE"] == "east"
+      assert unset_key(path, "ZONE")[0]
+      assert path.read_text() == tail
+      assert not log.getvalue()
+    preserve: |
+      import logging
+      from io import StringIO
+      from dotenv import dotenv_values
+      log = StringIO()
+      logging.basicConfig(stream=log, level=logging.WARNING)
+      data = "ZONE='west  '\nBAD LINE=1\nOK=2\n"
+      assert dotenv_values(stream=StringIO(data)) == {"ZONE": "west  ", "OK": "2"}
+      assert "line 2" in log.getvalue()
+
+  - name: dotenv-profile-decoding
+    set: twelfth
+    before: "2767b359038fdb2caae58c8b8e1a593024afb151"
+    after: "c50c6f76a3ce716e4f7997114a780abf4b135d24"
+    request: |
+      We import profiles from two exporters that use different encodings.
+      Accept encoding on DotEnv, dotenv_values and load_dotenv for file
+      input. Decode each file using the caller's choice, keep the system
+      default when omitted and surface decoding failures. A StringIO
+      already contains text, so leave it alone. Keep expansion and
+      override behavior intact.
+    example: |
+      from pathlib import Path
+      from dotenv import dotenv_values
+      path = Path("shop.env")
+      path.write_text("COUNTRY=FR\n")
+      assert dotenv_values(path) == {"COUNTRY": "FR"}
+    check: |
+      import os
+      from io import StringIO
+      from pathlib import Path
+      from dotenv import dotenv_values, load_dotenv
+      from dotenv.main import DotEnv
+      path = Path("labels.env")
+      os.environ["SHOP"] = "Kiosk"
+      for codec, label in [("cp1252", "Café €"), ("utf-16", "市場")]:
+          text = "SHOP=Hotel\nLABEL=" + label + "\nTITLE=${LABEL}!\n"
+          path.write_bytes(text.encode(codec))
+          expected = {"SHOP": "Hotel", "LABEL": label, "TITLE": label + "!"}
+          os.environ.pop("LABEL", None)
+          try:
+              assert dotenv_values(str(path), encoding=codec) == expected
+              assert DotEnv(path, encoding=codec).get("TITLE") == label + "!"
+              assert load_dotenv(path, encoding=codec)
+          except TypeError as exc:
+              raise AssertionError("encoding must work for all three readers") from exc
+          assert os.environ["LABEL"] == label and os.environ["SHOP"] == "Kiosk"
+      stream = StringIO("LABEL=Åland\n")
+      assert dotenv_values(stream=stream, encoding="ascii") == {"LABEL": "Åland"}
+      assert not stream.closed
+      try:
+          load_dotenv(path, encoding="ascii", override=True)
+      except UnicodeDecodeError:
+          pass
+      else:
+          raise AssertionError("wrong encoding accepted")
+      assert os.environ["SHOP"] == "Kiosk"
+    preserve: |
+      import os
+      from io import StringIO
+      from dotenv import load_dotenv, dotenv_values
+      text = "SHOP=Salon\nLABEL=Printed\nTITLE=${LABEL}\n"
+      os.environ["LABEL"] = "Live"
+      assert dotenv_values(stream=StringIO(text))["TITLE"] == "Live"
+      assert load_dotenv(None, StringIO(text), False, True)
+      assert os.environ["LABEL"] == "Printed"
+    next:
+      - request: |
+          During migration some profiles still have stray bytes. Let the
+          same three readers take Python's errors option for file decoding,
+          including replace and ignore. Keep strict decoding as the default
+          and leave already decoded streams untouched.
+        check: |
+          import os
+          from io import StringIO
+          from pathlib import Path
+          from dotenv import dotenv_values, load_dotenv
+          from dotenv.main import DotEnv
+          path = Path("older.env")
+          path.write_bytes(b"LABEL=A\xffB\nTITLE=${LABEL}.\n")
+          for errors, label in [("replace", "A\ufffdB"), ("ignore", "AB")]:
+              options = dict(encoding="utf-8", errors=errors)
+              os.environ.pop("LABEL", None)
+              try:
+                  assert dotenv_values(path, **options)["TITLE"] == label + "."
+                  assert DotEnv(path, **options).get("LABEL") == label
+                  assert load_dotenv(path, override=True, **options)
+              except TypeError as exc:
+                  raise AssertionError("errors option unavailable") from exc
+              assert os.environ["TITLE"] == label + "."
+          stream = StringIO("LABEL=Déjà\n")
+          assert dotenv_values(stream=stream, encoding="ascii", errors="ignore")["LABEL"] == "Déjà"
+          try:
+              dotenv_values(path, encoding="utf-8")
+          except UnicodeDecodeError:
+              pass
+          else:
+              raise AssertionError("default decoding must remain strict")
+
+  - name: dotenv-descriptor-quota
+    set: twelfth
+    before: "718307b8a2fbaca7f511248c23e591bd5e58760a"
+    after: "1ecb57dd7dd516d3ecedf7e58ba84520281fbd00"
+    request: |
+      Our worker retries a profile edit after closing idle connections.
+      When it runs out of file descriptors before an edit can start,
+      set_key and unset_key raise UnboundLocalError. Let the original OS
+      error reach the caller, leave existing settings intact and allow a
+      retry. Keep cleaning up temporary files if an edit fails later.
+    example: |
+      from pathlib import Path
+      from dotenv import set_key, unset_key
+      path = Path("cache.env")
+      path.write_text("CACHE=off\n")
+      assert set_key(path, "CACHE", "on")[0]
+      assert unset_key(path, "CACHE")[0]
+    check: |
+      import errno, resource, tempfile
+      from pathlib import Path
+      from dotenv import set_key, unset_key, dotenv_values
+      path = Path("pool.env")
+      path.write_text("SIZE=8\nWAIT=5\n")
+      tempfile.tempdir = str(Path.cwd())
+      before = set(Path.cwd().iterdir())
+      limits = resource.getrlimit(resource.RLIMIT_NOFILE)
+      for edit in [lambda: set_key(path, "SIZE", "4"), lambda: unset_key(path, "WAIT")]:
+          resource.setrlimit(resource.RLIMIT_NOFILE, (3, limits[1]))
+          try:
+              edit()
+          except OSError as exc:
+              assert exc.errno == errno.EMFILE
+          except UnboundLocalError as exc:
+              raise AssertionError("edit hid the file descriptor limit") from exc
+          else:
+              raise AssertionError("expected an OS error")
+          finally:
+              resource.setrlimit(resource.RLIMIT_NOFILE, limits)
+          assert path.read_text() == "SIZE=8\nWAIT=5\n"
+          assert set(Path.cwd().iterdir()) == before
+      assert set_key(path, "SIZE", "4")[0]
+      assert unset_key(path, "WAIT")[0]
+      assert dotenv_values(path) == {"SIZE": "4"}
+    preserve: |
+      import tempfile
+      from pathlib import Path
+      from dotenv import set_key
+      path = Path("currency.env")
+      path.write_text("UNIT=USD\n")
+      tempfile.tempdir = str(Path.cwd())
+      before = set(Path.cwd().iterdir())
+      try:
+          set_key(path, "UNIT", "€", encoding="ascii")
+      except UnicodeEncodeError:
+          pass
+      else:
+          raise AssertionError("expected an encoding error")
+      assert path.read_text() == "UNIT=USD\n"
+      assert set(Path.cwd().iterdir()) == before
+
+  - name: dotenv-warning-routing
+    set: twelfth
+    before: "558d435aa580c28dff3408d2868b0918cebcd84e"
+    after: "a8daa7c526631d8aab864f862775002191b5ab18"
+    request: |
+      Our runner promotes Python warnings to exceptions. Optional profiles
+      and missing keys should remain recoverable. Route diagnostics for
+      missing files and keys through the package logger at WARNING level
+      like parse errors. Mention the path and, for a missing key in an
+      existing file, its name. Keep quiet reads quiet and preserve the
+      return values of failed lookups and edits.
+    example: |
+      from pathlib import Path
+      from dotenv import get_key
+      path = Path("optional.env")
+      path.write_text("TRACE=on\n")
+      assert get_key(path, "TRACE") == "on"
+    check: |
+      import logging, warnings
+      from pathlib import Path
+      from dotenv import dotenv_values, get_key, load_dotenv, set_key, unset_key
+      from dotenv.main import DotEnv
+      path = Path("worker.env")
+      path.write_text("MODE=dev\n")
+      missing = Path("extra.env")
+      records = []
+      handler = logging.Handler()
+      handler.emit = records.append
+      logging.getLogger("dotenv").addHandler(handler)
+
+      def diagnostic(action, expected, file, key=""):
+          records.clear()
+          with warnings.catch_warnings(record=True) as caught:
+              warnings.simplefilter("always")
+              assert action() == expected
+          assert not caught
+          assert any(r.levelno == logging.WARNING and str(file) in r.getMessage()
+                     and key in r.getMessage() for r in records)
+
+      diagnostic(lambda: dotenv_values(missing, verbose=True), {}, missing)
+      diagnostic(lambda: load_dotenv(missing, verbose=True), True, missing)
+      diagnostic(lambda: get_key(path, "TIMEOUT"), None, path, "TIMEOUT")
+      diagnostic(lambda: DotEnv(path, verbose=True).get("QUEUE"), None, path, "QUEUE")
+      diagnostic(lambda: unset_key(path, "FLAG"), (None, "FLAG"), path, "FLAG")
+      diagnostic(lambda: set_key(missing, "ZONE", "eu"), (None, "ZONE", "eu"), missing)
+      diagnostic(lambda: unset_key(missing, "MODE"), (None, "MODE"), missing)
+      assert not missing.exists() and path.read_text() == "MODE=dev\n"
+    preserve: |
+      import logging, warnings
+      from io import StringIO
+      from pathlib import Path
+      from dotenv import dotenv_values, get_key, set_key
+      from dotenv.main import DotEnv
+      log = StringIO()
+      logging.basicConfig(stream=log, level=logging.WARNING)
+      warnings.simplefilter("error")
+      path = Path("jobs.env")
+      path.write_text("POOL=small\n")
+      assert dotenv_values("absent.env") == {}
+      assert DotEnv(path).get("QUEUE") is None
+      assert set_key(path, "POOL", "large")[0]
+      assert get_key(path, "POOL") == "large"
+      assert not log.getvalue()
+      assert dotenv_values(stream=StringIO("=bad\nPOOL=fast\n")) == {"POOL": "fast"}
+      assert "line 1" in log.getvalue()

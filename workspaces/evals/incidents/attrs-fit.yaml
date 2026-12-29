@@ -1,0 +1,659 @@
+repo: python-attrs/attrs
+source: src/attr
+cases:
+  - name: attrs-error-arguments
+    set: fifteenth
+    before: "a35d8fb4c4c057cc6778879f2d01ac7b9ac4b6ad"
+    after: "25a98cbfe5270b647d3c4bb8f0a76777dc5f7870"
+    request: |
+      Our incident logs lose keyword arguments and show raw values for
+      converted fields on exceptions. Add auto_exc=True to attr.s for
+      BaseException subclasses. Fill args with the final values of init
+      fields in field order, including defaults and keyword-only fields.
+      Keep exception formatting and identity comparison, even with
+      cmp=True. Leave ordinary records and the default mode alone.
+    example: |
+      import attr
+
+      @attr.s
+      class Missing(Exception):
+          code = attr.ib()
+
+      error = Missing(404)
+      assert error.code == 404 and error.args == (404,)
+    check: |
+      import attr
+
+      try:
+          @attr.s(auto_exc=True)
+          class Incident(Exception):
+              _code = attr.ib(converter=int)
+      except TypeError as error:
+          raise AssertionError("cannot opt into exception handling") from error
+
+      @attr.s(auto_exc=True, cmp=True)
+      class Delay(Incident):
+          retry = attr.ib(default=3)
+          source = attr.ib(kw_only=True)
+          acknowledged = attr.ib(init=False, default=False)
+
+          def __attrs_post_init__(self):
+              self.source = self.source.lower()
+
+      first = Delay(source="GPS", code="7")
+      second = Delay("7", 3, source="gps")
+      assert first.args == second.args == (7, 3, "gps")
+      assert first.acknowledged is False and str(first) == str(first.args)
+      assert first != second
+      try:
+          first < second
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("separate failures became orderable")
+      assert Incident(code="09").args == (9,) and str(Incident("09")) == "9"
+
+      @attr.s(auto_exc=True, slots=True)
+      class Stop(BaseException):
+          reason = attr.ib(default="halt")
+
+      assert Stop().args == ("halt",)
+      assert Stop(reason="done").args == ("done",)
+
+      @attr.s(auto_exc=True, str=True)
+      class Label:
+          value = attr.ib()
+
+      assert Label("a") == Label("a") and str(Label("a")) == repr(Label("a"))
+      assert not hasattr(Label("a"), "args")
+    preserve: |
+      import attr
+
+      @attr.s(str=True)
+      class LegacyError(Exception):
+          count = attr.ib(converter=int)
+          label = attr.ib(default="unknown")
+
+      old = LegacyError("4")
+      assert old.args == ("4",)
+      assert old == LegacyError(count=4) and str(old) == repr(old)
+      assert LegacyError(count=4).args == ()
+    next:
+      - request: |
+          Our retry tracker needs to use auto_exc exceptions as keys.
+          Keep the base exception's hash behavior even when fields are
+          mutable or hash=True was requested. Preserve a parent class's
+          custom hash and keep ordinary mutable records unhashable by default.
+        check: |
+          import attr
+
+          @attr.s(auto_exc=True)
+          class Failure(Exception):
+              attempts = attr.ib(factory=list)
+
+          first, second = Failure(), Failure()
+          try:
+              pending = {first: 1, second: 2}
+          except TypeError as error:
+              raise AssertionError("cannot track failures independently") from error
+          first.attempts.append("retry")
+          assert len(pending) == 2 and pending[first] == 1
+
+          class NetworkError(Exception):
+              def __hash__(self):
+                  return 153
+
+          @attr.s(auto_exc=True, hash=True)
+          class Timeout(NetworkError):
+              hosts = attr.ib(factory=list)
+
+          assert hash(Timeout()) == 153
+
+          @attr.s(auto_exc=True)
+          class Message:
+              code = attr.ib()
+
+          try:
+              hash(Message(3))
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("mutable records became hashable")
+
+  - name: attrs-reloaded-schemas
+    set: fifteenth
+    before: "fb154878ebd2758d2a3b4dc518d21fd4f73e12d2"
+    after: "38580632ceac1cd6e477db71e1d190a4130beed4"
+    request: |
+      Reloading the same schema keeps adding copies of generated source
+      to Python's linecache. Reuse the same virtual filename for identical
+      __init__, __eq__ and __hash__ source on the same qualified class
+      name. When a schema changes and later switches back, keep both
+      revisions readable in the debugger. Each class must still use its
+      own converters and defaults.
+    example: |
+      import attr
+      import inspect
+
+      Row = attr.make_class("Row", ["size"])
+      assert Row(9).size == 9
+      assert "size" in inspect.getsource(Row.__init__)
+    check: |
+      import attr
+      import inspect
+      import linecache
+
+      def schema(field, scale, default=3):
+          return attr.make_class("Meter", {
+              field: attr.ib(default=default, converter=lambda x: x * scale)
+          }, frozen=True)
+
+      def locations(cls):
+          return tuple(fn.__code__.co_filename for fn in
+                       (cls.__init__, cls.__eq__, cls.__hash__))
+
+      old = schema("litres", 2)
+      new = schema("gallons", 4)
+      first, second = locations(old), locations(new)
+      assert set(first).isdisjoint(second)
+      cached = set(linecache.cache)
+      for scale in (5, 7, 9):
+          current = schema("gallons", scale, default=scale + 1)
+          restored = schema("litres", scale + 1)
+          assert locations(current) == second and locations(restored) == first
+          assert current().gallons == (scale + 1) * scale
+          assert restored(1).litres == scale + 1
+      assert not set(linecache.cache) - cached
+      assert old().litres == 6 and new().gallons == 12
+      for cls, field in ((old, "litres"), (new, "gallons")):
+          for method in (cls.__init__, cls.__eq__, cls.__hash__):
+              assert field in inspect.getsource(method)
+          assert {cls(): 1}[cls(3)] == 1
+    preserve: |
+      import attr
+      import inspect
+
+      @attr.s
+      class Cash:
+          count = attr.ib(default=10)
+
+      @attr.s
+      class Crates:
+          count = attr.ib(default=20)
+
+      assert Cash().count == 10 and Crates().count == 20
+      assert Cash.__init__.__code__.co_filename != Crates.__init__.__code__.co_filename
+      assert "count" in inspect.getsource(Cash.__init__)
+    next:
+      - request: |
+          Breakpoints on generated __repr__ methods still fire for unrelated
+          classes with the same fields. Give each class its own source
+          location for repr, including its module and qualified name.
+          Keep reusing locations for identical reloads.
+        check: |
+          import attr
+          import inspect
+
+          def location(module):
+              class Summary:
+                  count = attr.ib()
+              Summary.__module__ = module
+              return attr.s(Summary)
+
+          a, b, again = location("stock"), location("sales"), location("stock")
+          filename = a.__repr__.__code__.co_filename
+          assert filename != b.__repr__.__code__.co_filename
+          assert filename == again.__repr__.__code__.co_filename
+          assert a.__module__ in filename and a.__qualname__ in filename
+          assert "count" in inspect.getsource(a.__repr__)
+          assert repr(a(8)) == repr(b(8)) == "Summary(count=8)"
+
+  - name: attrs-editable-imports
+    set: fifteenth
+    before: "e554373d16a000c6b022ef3f46b7607f704f4e8b"
+    after: "106c33c205fd06aed175d138ac01d5832522232e"
+    request: |
+      Our import records subclass an editor with a class-wide on_setattr
+      hook. Even when the subclass declares no hooks, editing an inherited
+      field still runs the editor's hook. Apply only the current class's
+      policy and the fields' own hooks, with or without slots. Subclasses
+      of frozen records should stay frozen and hashable by default.
+      With auto_detect=True, raise ValueError if a local __setattr__
+      conflicts with hooks or freezing.
+    example: |
+      import attr
+
+      @attr.s(on_setattr=attr.setters.convert)
+      class Editor:
+          amount = attr.ib(converter=int)
+
+      row = Editor("1")
+      row.amount = "2"
+      assert row.amount == 2
+    check: |
+      import attr
+
+      for slots in (False, True):
+          @attr.s(slots=slots, on_setattr=attr.setters.convert)
+          class Editor:
+              amount = attr.ib(converter=int)
+
+          @attr.s(slots=slots)
+          class Import(Editor):
+              source = attr.ib()
+
+          row = Import("2", "old")
+          assert row.amount == 2
+          row.amount = "3"
+          assert row.amount == "3"
+          row.amount = "missing"
+          assert row.amount == "missing"
+
+          @attr.s(slots=slots, on_setattr=attr.setters.frozen)
+          class Locked(Import):
+              note = attr.ib(default="", on_setattr=attr.setters.NO_OP)
+
+          locked = Locked("4", "batch")
+          locked.note = "review"
+          try:
+              locked.amount = 19
+          except attr.exceptions.FrozenAttributeError:
+              assert locked.amount == 4 and locked.note == "review"
+          else:
+              raise AssertionError("lost the new assignment policy")
+
+          @attr.s(slots=slots, frozen=True)
+          class Key:
+              account = attr.ib()
+
+          @attr.s(slots=slots)
+          class FullKey(Key):
+              region = attr.ib()
+
+          key = FullKey(1, "SW")
+          assert {key: "active"}[FullKey(1, "SW")] == "active"
+          try:
+              key.region = "SE"
+          except attr.exceptions.FrozenInstanceError:
+              pass
+          else:
+              raise AssertionError("subclass of a frozen record became writable")
+
+          for options in ({"on_setattr": attr.setters.convert}, {"frozen": True}):
+              try:
+                  @attr.s(auto_detect=True, slots=slots, **options)
+                  class Custom:
+                      count = attr.ib(converter=int)
+
+                      def __setattr__(self, name, value):
+                          object.__setattr__(self, name, value)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("silently replaced a custom setter")
+    preserve: |
+      import attr
+
+      @attr.s(on_setattr=attr.setters.convert)
+      class Editor:
+          amount = attr.ib(converter=int)
+          label = attr.ib(on_setattr=attr.setters.frozen)
+
+      @attr.s
+      class Import(Editor):
+          pass
+
+      editor = Editor("10", "source")
+      row = Import("9", "original")
+      editor.amount = "7"
+      assert editor.amount == 7
+      for record in (editor, row):
+          prior = record.label
+          try:
+              record.label = "changed"
+          except attr.exceptions.FrozenAttributeError:
+              assert record.label == prior
+          else:
+              raise AssertionError("field protection disappeared")
+
+  - name: attrs-specialized-bases
+    set: sixteenth
+    before: "58d2adce57f2c4e447eb12b892ebbb09cccbdcc3"
+    after: "fc26dcace17b62f741550fc57c50e54b129ce8fa"
+    request: |
+      Our schema loader fails when attr.make_class gets a parameterized
+      generic base like Channel[int]. Support the same bases as a class
+      statement, including a mix of ordinary and parameterized bases.
+      Preserve the type arguments for introspection and respect the
+      metaclass's prepared namespace. Keep inherited fields, converters
+      and initialization hooks working.
+    example: |
+      import attr
+
+      @attr.s
+      class Channel:
+          name = attr.ib()
+
+      Row = attr.make_class("Row", ["payload"], bases=(Channel,))
+      assert attr.astuple(Row("log", 6)) == ("log", 6)
+    check: |
+      import attr
+      from typing import Generic, TypeVar
+
+      T = TypeVar("T")
+
+      class Registry(type):
+          @classmethod
+          def __prepare__(meta, name, bases):
+              return {"registered_as": name.lower()}
+
+      @attr.s
+      class Channel(Generic[T], metaclass=Registry):
+          name = attr.ib()
+
+          def read(self):
+              return self.name, self.payload
+
+      class Prefix:
+          def read(self):
+              return ("item",) + super().read()
+
+      def normalize(row):
+          row.name = row.name.strip()
+
+      for kind in (int, float):
+          name = "Packet" + kind.__name__
+          bases = (Prefix, Channel[kind])
+          try:
+              row_type = attr.make_class(name, {
+                  "payload": attr.ib(converter=kind),
+                  "__attrs_post_init__": normalize,
+              }, bases=bases)
+          except TypeError as error:
+              raise AssertionError("could not create a specialized channel") from error
+          assert isinstance(row_type, Registry) and row_type.registered_as == name.lower()
+          assert row_type.__orig_bases__ == bases
+          packet = row_type(" queue ", "12")
+          assert packet.read() == ("item", "queue", 12)
+          assert type(packet.payload) is kind and isinstance(packet, Channel)
+
+      Stream = attr.make_class("Stream", ["offset"], bases=(Generic[T],))
+      assert Stream[str]("first").offset == "first"
+    preserve: |
+      import attr
+      import pickle
+
+      class Marker:
+          pass
+
+      def unpack(self, pair):
+          self.left, self.right = pair
+
+      Range = attr.make_class("Range", {
+          "left": attr.ib(), "right": attr.ib(), "__init__": unpack
+      }, bases=(Marker,), slots=True, init=False)
+      span = Range((1, 9))
+      assert isinstance(span, Marker)
+      assert attr.astuple(span) == (1, 9)
+      assert pickle.loads(pickle.dumps(span)) == span
+    next:
+      - request: |
+          Our loader now uses typing.get_type_hints on the generated
+          class. Publish each field's declared type in __annotations__,
+          even for fields with converters or init=False. Omit untyped
+          fields and leave inherited annotations on the base.
+        check: |
+          import attr
+          from typing import Generic, TypeVar, get_type_hints
+
+          T = TypeVar("T")
+
+          class Base(Generic[T]):
+              source: str
+
+          Packet = attr.make_class("Packet", {
+              "size": attr.ib(type=int, converter=int),
+              "extra": attr.ib(),
+              "received": attr.ib(type=bool, init=False, default=False),
+          }, bases=(Base[bytes],))
+          own = {"size": int, "received": bool}
+          assert getattr(Packet, "__annotations__", {}) == own
+          assert get_type_hints(Packet) == dict(own, source=str)
+          assert Base.__annotations__ == {"source": str}
+          assert attr.astuple(Packet("3", None)) == (3, None, False)
+          Plain = attr.make_class("Plain", ["code"])
+          assert get_type_hints(Plain) == {}
+
+  - name: attrs-local-methods
+    set: sixteenth
+    before: "94ad4f39172929a9696670eb03a9151feda63e03"
+    after: "196d94861337f7480a854d2ee130c1394732a2ce"
+    request: |
+      We keep losing custom methods when we decorate our classes.
+      Add auto_detect=True to attr.s to keep a class's own initializer,
+      repr and hash, while generating methods it only inherits as usual.
+      Treat equality and inequality as one group and the four ordering
+      methods as another. Defining any member should suppress generation
+      for its group. Explicit method flags take precedence. Keep the
+      existing defaults when auto detection is off.
+    example: |
+      import attr
+
+      @attr.s(repr=False)
+      class Price:
+          cents = attr.ib()
+
+          def __repr__(self):
+              return f"{self.cents}c"
+
+      assert repr(Price(90)) == "90c"
+    check: |
+      import attr
+      from functools import total_ordering
+
+      try:
+          detect = attr.s(auto_detect=True)
+      except TypeError as error:
+          raise AssertionError("no automatic method detection") from error
+
+      @detect
+      class Price:
+          cents = attr.ib()
+
+          def __init__(self, dollars):
+              self.cents = dollars * 100
+
+          def __repr__(self):
+              return f"{self.cents}c"
+
+          def __hash__(self):
+              return self.cents
+
+      assert repr(Price(2)) == "200c" and hash(Price(2)) == 200
+      assert Price(2) == Price(2) and Price(2) < Price(3)
+
+      @detect
+      class Offer(Price):
+          seller = attr.ib()
+
+      offer = Offer(75, "shop")
+      assert offer.cents == 75 and "seller" in repr(offer)
+      assert offer != Offer(75, "store")
+      try:
+          hash(offer)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("inherited a custom hash on a mutable value class")
+
+      @total_ordering
+      @detect
+      class Rank:
+          score = attr.ib()
+
+          def __lt__(self, other):
+              return self.score > other.score
+
+      assert Rank(8) <= Rank(4) and Rank(1) > Rank(2)
+      assert Rank(2) == Rank(2)
+
+      @detect
+      class Handle:
+          text = attr.ib()
+
+          def __ne__(self, other):
+              return self.text.lower() != other.text.lower()
+
+      assert not (Handle("A") != Handle("a"))
+      assert not (Handle("A") == Handle("A"))
+
+      @attr.s(auto_detect=True, init=True, repr=True, eq=True, order=False)
+      class Ticket:
+          code = attr.ib()
+
+          def __init__(self):
+              self.code = "default"
+
+          def __repr__(self):
+              return "ticket"
+
+          def __eq__(self, other):
+              return False
+
+      assert Ticket(1) == Ticket(1) and "code" in repr(Ticket(1))
+      try:
+          Ticket(1) < Ticket(2)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("explicit opt-out of ordering ignored")
+    preserve: |
+      import attr
+
+      @attr.s
+      class Amount:
+          cents = attr.ib()
+          memo = attr.ib(cmp=False)
+
+          def __repr__(self):
+              return "custom"
+
+          def __init__(self):
+              self.cents = 0
+
+      amount = Amount(80, "A")
+      assert "cents=80" in repr(amount) and amount == Amount(80, "B")
+      assert amount < Amount(81, "A")
+      try:
+          attr.s(eq=False, order=True)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("ordering enabled without equality")
+
+  - name: attrs-export-serializer
+    set: sixteenth
+    before: "0343927ecd1fb35df96d6edcd0be65e9d59f5894"
+    after: "0eae613ce1a4defddf1384ece5d9ad369a4e7fa1"
+    request: |
+      Our exports contain dates both in record fields and inside
+      collections. Add value_serializer to attr.asdict. Call it once per
+      field that passes the filter with the owner, field and original
+      value, then recurse into its result. For scalar items inside
+      collections, including mapping keys and values, pass None for
+      both owner and field. Shallow exports should still process top-level
+      fields. Let errors from the serializer reach the caller.
+    example: |
+      import attr
+      from datetime import date
+
+      @attr.s
+      class Shift:
+          day = attr.ib()
+          note = attr.ib()
+
+      shift = Shift(date(2024, 1, 2), "draft")
+      assert attr.asdict(shift, filter=lambda f, v: f.name != "note") == {"day": shift.day}
+    check: |
+      import attr
+      from datetime import date
+      from collections import OrderedDict
+
+      @attr.s
+      class Shift:
+          day = attr.ib()
+          note = attr.ib()
+
+      @attr.s
+      class Roster:
+          latest = attr.ib()
+          archive = attr.ib()
+
+      today, past = date(2024, 6, 1), date(2023, 5, 2)
+      old = Shift(past, "private")
+      roster = Roster(today, {past: [(old, today)], "until": today})
+      visits = []
+
+      def serialize(owner, field, value):
+          if field is None:
+              assert owner is None
+          else:
+              assert field == attr.fields_dict(type(owner))[field.name]
+              visits.append((owner, field.name))
+              if field.name == "latest":
+                  return Shift(value, "new")
+          return value.isoformat() if isinstance(value, date) else value
+
+      def visible(field, value):
+          if field.name == "day":
+              assert isinstance(value, date)
+          return field.name != "note"
+
+      try:
+          data = attr.asdict(roster, value_serializer=serialize, filter=visible,
+                             retain_collection_types=True, dict_factory=OrderedDict)
+      except TypeError as error:
+          raise AssertionError("cannot serialize the roster") from error
+      assert data["latest"] == {"day": today.isoformat()}
+      assert data["archive"] == {
+          past.isoformat(): [({"day": past.isoformat()}, today.isoformat())],
+          "until": today.isoformat(),
+      }
+      assert isinstance(data["archive"][past.isoformat()][0][0], OrderedDict)
+      expected = [(roster, "latest"), (Shift(today, "new"), "day"),
+                  (roster, "archive"), (old, "day")]
+      assert len(visits) == len(expected) and all(item in visits for item in expected)
+
+      visits.clear()
+      shallow = attr.asdict(roster, recurse=False, value_serializer=serialize)
+      assert shallow["latest"] == Shift(today, "new") and shallow["archive"] is roster.archive
+      assert len(visits) == 2 and (roster, "latest") in visits and (roster, "archive") in visits
+
+      failure = ValueError("unsupported date")
+
+      def reject(owner, field, value):
+          if field is None and value == past:
+              raise failure
+          return value
+
+      try:
+          attr.asdict(roster, value_serializer=reject)
+      except ValueError as error:
+          assert error is failure
+      else:
+          raise AssertionError("serializer failure hidden")
+      assert attr.asdict(old, filter=visible, value_serializer=serialize) == {"day": past.isoformat()}
+    preserve: |
+      import attr
+      from datetime import date
+
+      @attr.s
+      class Entry:
+          when = attr.ib()
+          memo = attr.ib()
+
+      day = date(2024, 3, 5)
+      record = Entry({day: (Entry(day, "omit"),)}, "local")
+      row = attr.asdict(record, filter=lambda f, v: f.name != "memo")
+      assert row == {"when": {day: [{"when": day}]}}
+      assert attr.asdict(record, recurse=False)["when"] is record.when

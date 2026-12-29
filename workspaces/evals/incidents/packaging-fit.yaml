@@ -1,0 +1,376 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: packaging-import-declarations
+    set: fifteenth
+    before: "25b1f44e0e9e1a7ccce330c457ba64a74f973836"
+    after: "e83801f455b056b5bafd6b69a9db1aacdc807bb6"
+    request: |
+      Our wheel index needs the import declarations from Metadata 2.5.
+      Read and write repeated Import-Name and Import-Namespace headers
+      as import_names and import_namespaces lists. Keep their spelling
+      and order. A single empty Import-Name means an explicit empty list.
+      Missing declarations stay absent. Validate each dotted Python name,
+      rejecting keywords and allowing only the optional ; private suffix.
+      Apply the usual metadata version and field validation rules.
+    example: |
+      from packaging.metadata import Metadata
+      data = {"metadata_version": "2.4", "name": "atlas-tools", "version": "4"}
+      assert Metadata.from_raw(data).as_rfc822()["Name"] == "atlas-tools"
+    check: |
+      from packaging.metadata import InvalidMetadata, Metadata, parse_email
+      base = "Metadata-Version: 2.5\nName: atlas-tools\nVersion: 4\n"
+      headers = ("Import-Name: atlas.run\nImport-Namespace: atlas\n"
+                 "Import-Name: atlas._test; private\nImport-Namespace: lab.units;private\n")
+      names = ["atlas.run", "atlas._test; private"]
+      spaces = ["atlas", "lab.units;private"]
+      raw, unknown = parse_email((base + headers).encode())
+      assert not unknown and raw.get("import_names") == names
+      assert raw["import_namespaces"] == spaces
+      for item in (Metadata.from_email(base + headers), Metadata.from_raw(raw)):
+          assert item.import_names == names and item.import_namespaces == spaces
+          message = item.as_rfc822()
+          assert message.get_all("Import-Name") == names
+          assert message.get_all("Import-Namespace") == spaces
+          assert Metadata.from_email(message.as_bytes()).import_names == names
+      for extra, expected in (("", None), ("Import-Name:\n", [])):
+          meta = Metadata.from_email(base + extra)
+          assert meta.import_names == expected and meta.import_namespaces is None
+          assert Metadata.from_email(meta.as_rfc822().as_bytes()).import_names == expected
+      for attr, field in (("import_names", "import-name"), ("import_namespaces", "import-namespace")):
+          for invalid in ("sub..cmd", "for.cmd", "lib.3d", "m-x", "os; public", "x; private; private", ""):
+              broken = {**raw, attr: ["good", invalid]}
+              try:
+                  getattr(Metadata.from_raw(broken, validate=False), attr)
+              except InvalidMetadata as error:
+                  assert error.field.lower() == field
+              else:
+                  raise AssertionError((field, invalid))
+      for bad in (dict(raw, metadata_version="2.4"), dict(raw, import_names=["a.class"], import_namespaces=[""])):
+          try:
+              Metadata.from_raw(bad)
+          except ExceptionGroup as group:
+              assert {e.field.lower() for e in group.exceptions} == {"import-name", "import-namespace"}
+          else:
+              raise AssertionError(bad)
+    preserve: |
+      from packaging.metadata import Metadata, parse_email
+      original = ("Metadata-Version: 2.4\nName: atlas-tools\nVersion: 4\n"
+                  "License-File: COPYING\nLicense-File: docs/NOTICE\nX-Build: 7\n")
+      raw, extra = parse_email(original)
+      assert extra == {"x-build": ["7"]}
+      assert Metadata.from_raw(raw).as_rfc822().get_all("License-File") == ["COPYING", "docs/NOTICE"]
+
+  - name: packaging-grouped-extra-names
+    set: fifteenth
+    before: "349abfad0688f42eb835ed8a10380d6cbf6940e7"
+    after: "07265129295b4b95b9143b50e3ce4709f31a8c49"
+    request: |
+      Grouping a condition changes whether our dependency cache treats
+      two spellings of an extra as the same name. Normalize literal
+      values compared with extra at every nesting level, on either side
+      of the operator. Keep marker and requirement text, equality and
+      hashing consistent. Leave variables and unrelated literals alone.
+    example: |
+      from packaging.markers import Marker
+      assert Marker("extra == 'Run.UI'") == Marker("extra == 'run-ui'")
+    check: |
+      from packaging.markers import Marker
+      from packaging.requirements import Requirement
+      for condition in ("extra == 'Run.__UI'", "'Run.__UI' != extra"):
+          expr = f"os_name == 'NT' or (sys_platform == 'linux' and ({condition} or extra == 'QA_Lab'))"
+          canonical = expr.replace("Run.__UI", "run-ui").replace("QA_Lab", "qa-lab")
+          for parse in (Marker, lambda text: Requirement("atlas>=1 ; " + text)):
+              original, wanted = parse(expr), parse(canonical)
+              assert str(original) == str(wanted)
+              assert "run-ui" in str(original) and "qa-lab" in str(original) and "NT" in str(original)
+              assert {original: 4}[wanted] == 4 and len({original, wanted}) == 1
+              assert parse(expr.replace("NT", "nt")) != original
+          for extra in ("Run-UI", "qa.lab", "other"):
+              env = {"os_name": "posix", "sys_platform": "linux", "extra": extra}
+              expected = extra == "qa.lab" or ((extra == "Run-UI") == ("==" in condition))
+              assert Marker(expr).evaluate(env) == expected
+              assert Requirement("atlas ; " + expr).marker.evaluate(env) == expected
+      for text in ("extra == sys_platform", "os_name != extra"):
+          assert str(Marker(text)) == text
+          assert str(Requirement("atlas ; " + text).marker) == text
+    preserve: |
+      from packaging.markers import Marker
+      rule = Marker("sys_platform == 'Run.UI' and extra != 'Old_Lab'")
+      assert rule.evaluate({"sys_platform": "Run.UI", "extra": "run.ui"})
+      assert not rule.evaluate({"sys_platform": "run-ui", "extra": "other"})
+      assert not rule.evaluate({"sys_platform": "Run.UI", "extra": "old.lab"})
+    next:
+      - request: |
+          Our lock files have the same cache problem for membership
+          tests against extras and dependency_groups. Normalize the
+          name in both in and not in expressions, including nested
+          conditions. Keep ordinary string membership case-sensitive.
+        check: |
+          from packaging.markers import Marker
+          from packaging.requirements import Requirement
+          for field in ("extras", "dependency_groups"):
+              for op in ("in", "not in"):
+                  expr = f"os_name == 'nt' or ('Dev.__Lib' {op} {field} and 'QA' in sys_platform)"
+                  clean = expr.replace("Dev.__Lib", "dev-lib")
+                  rule = Marker(expr)
+                  assert rule == Marker(clean) and "dev-lib" in str(rule)
+                  assert {rule: 7}[Marker(clean)] == 7
+                  assert Requirement("atlas ; " + expr).marker == Marker(clean)
+                  env = {field: {"Dev_Lib"}, "os_name": "posix", "sys_platform": "QA2"}
+                  assert rule.evaluate(env, context="lock_file") == (op == "in")
+                  assert not rule.evaluate({**env, "sys_platform": "qa2"}, context="lock_file")
+
+  - name: packaging-browser-wheel-platform
+    set: fifteenth
+    before: "6762eea4de40da02c119d02cc77c907c6b446b86"
+    after: "2c6c7dfa2d406e44b91f3f8d26eeed72437c9435"
+    request: |
+      Our Emscripten interpreter skips wheels built for its Python
+      ABI. When sysconfig reports PYEMSCRIPTEN_ABI_VERSION, prefer
+      pyemscripten_<ABI version>_wasm32 before the usual platform tag
+      in platform_tags and sys_tags. Keep the existing fallback when
+      the setting is missing or empty. Ignore it on other systems.
+    example: |
+      from packaging.tags import Tag
+      from packaging.utils import parse_wheel_filename
+      wheel = "render-5-py3-none-pyemscripten_2026_0_wasm32.whl"
+      assert Tag("py3", "none", "pyemscripten_2026_0_wasm32") in parse_wheel_filename(wheel)[-1]
+    check: |
+      import sysconfig
+      from unittest.mock import patch
+      from packaging.tags import platform_tags, sys_tags
+      config = sysconfig.get_config_vars()
+      generic = "emscripten_4_1_0_wasm32"
+      for abi in ("2026_0", None, "", "2027_2"):
+          expected = [f"pyemscripten_{abi}_wasm32", generic] if abi else [generic]
+          with patch("sys.platform", "emscripten"), \
+               patch("platform.system", return_value="Emscripten"), \
+               patch("sysconfig.get_platform", return_value="emscripten-4.1.0-wasm32"), \
+               patch.dict(config, PYEMSCRIPTEN_ABI_VERSION=abi):
+              assert list(platform_tags()) == expected
+              tags = list(sys_tags())
+              assert [t.platform for t in tags[:len(expected)]] == expected
+              assert [t.platform for t in tags if t.interpreter == "py3" and t.platform != "any"] == expected
+              assert tags[-1].platform == "any"
+    preserve: |
+      import sysconfig
+      from unittest.mock import patch
+      from packaging.tags import Tag, generic_tags, platform_tags
+      config = sysconfig.get_config_vars()
+      with patch("sys.platform", "wasi"), \
+           patch("platform.system", return_value="WASI"), \
+           patch("sysconfig.get_platform", return_value="wasi-1.0-wasm32"), \
+           patch.dict(config, PYEMSCRIPTEN_ABI_VERSION="2026_0"):
+          assert list(platform_tags()) == ["wasi_1_0_wasm32"]
+      explicit = list(generic_tags("py3", ["none"], ["custom"]))
+      assert explicit == [Tag("py3", "none", "custom")]
+
+  - name: packaging-release-promotion
+    set: sixteenth
+    before: "fd469c34f039fb784389806be9ebeeb2ece34621"
+    after: "f88ea3c7245bd4e2da96539a70cb4495b74ea3d0"
+    request: |
+      Our release script promotes an existing build by changing a few
+      version fields. Give Version a __replace__ method taking keyword
+      updates to epoch, release, pre, post, dev and local. Use nonnegative
+      integers for counters, a nonempty tuple of those for release, and
+      an a, b or rc label paired with a counter for pre. Normalize local
+      text as usual. Raise InvalidVersion for bad field values. None
+      clears a field, resetting epoch and release to 0 and (0,).
+      Keep omitted fields, release precision and the original class.
+      Return the original object when no field changes.
+    example: |
+      from packaging.version import Version
+      build = Version("2!4.0.0rc2+CI_005")
+      assert build.release == (4, 0, 0) and build.local == "ci.5"
+    check: |
+      from packaging.version import InvalidVersion, Version
+
+      class Build(Version):
+          pass
+
+      initial = "2!4.0.0rc2.post3.dev5+ci.5"
+      saved = Build(initial)
+      cache = {saved: "original"}
+      assert hasattr(saved, "__replace__"), "no field updates on versions"
+      assert saved.__replace__() is saved
+      assert saved.__replace__(epoch=2, pre=("rc", 2), local="CI-005") is saved
+      short = saved.__replace__(release=(4,))
+      assert short == saved and short.release == (4,) and saved.release == (4, 0, 0)
+      promoted = saved.__replace__(dev=None, post=None, pre=None, local="Repo_B.07")
+      assert type(promoted) is Build and str(promoted) == "2!4.0.0+repo.b.7"
+      assert saved < promoted and {promoted: 8}[Version("2!4+repo.B.7")] == 8
+      reset = promoted.__replace__(release=None, epoch=None, local=None)
+      assert str(reset) == "0"
+      staged = reset.__replace__(epoch=1, pre=("b", 0), release=(7, 2), dev=0, post=0)
+      assert str(staged) == "1!7.2b0.post0.dev0" and staged < saved
+      for field, value in (("epoch", -2), ("release", ()), ("release", [2, 3]),
+                           ("release", (2, -3)), ("pre", ("nightly", 1)), ("pre", ("rc", -1)),
+                           ("post", -1), ("dev", "3"), ("local", "a..b"), ("local", "")):
+          try:
+              saved.__replace__(**{field: value})
+          except InvalidVersion:
+              continue
+          raise AssertionError((field, value))
+      assert str(saved) == initial and cache[Version(initial)] == "original"
+    preserve: |
+      from packaging.version import Version, InvalidVersion
+      assert Version("v03.0-preview2") == Version("3rc2") < Version("3")
+      assert Version("3") < Version("3+linux") < Version("3.post1")
+      try:
+          Version("4.3+ci..2")
+      except InvalidVersion:
+          pass
+      else:
+          raise AssertionError("empty local component")
+    next:
+      - request: |
+          A misspelled field let us publish a build with its old version.
+          Reject unknown keyword arguments to Version.__replace__ with
+          TypeError, even when the call also includes valid updates.
+        check: |
+          from packaging.version import Version
+          current = Version("8.3rc1+lab")
+          for changes in ({"relase": (9,)}, {"pre": None, "locl": None}, {"major": 12}):
+              try:
+                  current.__replace__(**changes)
+              except TypeError:
+                  continue
+              raise AssertionError(changes)
+          assert str(current.__replace__(local=None)) == "8.3rc1"
+          assert current.__replace__(local="LAB") is current
+
+  - name: packaging-release-coverage
+    set: sixteenth
+    before: "b635dc5e60d6fb8020416c6bab9421964bfa342a"
+    after: "78d8673da4d275bb7aee0126a5edc3cf90976af1"
+    request: |
+      Our resolver needs one answer about how a candidate VersionRange
+      fits a deployment policy. Add candidate.relation(policy) and
+      expose a RangeRelation enum in packaging.ranges. Return EMPTY for
+      no candidates, SUBSET for complete coverage, DISJOINT for no
+      shared member and OVERLAPPING for partial coverage. Give each
+      answer boolean is_subset and is_disjoint properties matching the
+      existing predicates, including for empty ranges, literal pins
+      and arbitrary labels. Raise ValueError on different configured
+      prerelease policies, even if one side is empty.
+    example: |
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+      fixed = VersionRange.singleton("3")
+      pin = SpecifierSet("==3").to_range()
+      assert fixed.is_subset(pin) and not pin.is_subset(fixed)
+    check: |
+      from enum import Enum
+      from packaging import ranges
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+      assert hasattr(ranges, "RangeRelation") and hasattr(VersionRange, "relation")
+      result = ranges.RangeRelation
+      assert issubclass(result, Enum)
+      empty = VersionRange.empty()
+      all_builds = VersionRange.full()
+      numbered = VersionRange.full(admit_arbitrary=False)
+      label = SpecifierSet("===edge").to_range()
+      band = SpecifierSet(">=2,<8").to_range()
+      supported = band - SpecifierSet("==4.*").to_range()
+      point = VersionRange.singleton
+      for left, right, expected in (
+          (empty, empty, result.EMPTY),
+          (empty, label, result.EMPTY),
+          (label, empty, result.DISJOINT),
+          (label, numbered, result.DISJOINT),
+          (all_builds, numbered, result.OVERLAPPING),
+          (numbered, all_builds, result.SUBSET),
+          (supported, supported, result.SUBSET),
+          (point("4.0+site"), supported, result.DISJOINT),
+          (point("3") | point("6"), supported, result.SUBSET),
+          (point("3") | point("4.1"), supported, result.OVERLAPPING),
+          (supported, band, result.SUBSET),
+          (band, supported, result.OVERLAPPING),
+          (label | supported, band, result.OVERLAPPING),
+          (label, SpecifierSet("===EDGE").to_range(), result.SUBSET),
+          (supported & label, all_builds, result.EMPTY),
+      ):
+          decision = left.relation(right)
+          assert decision is expected, (left, right, decision)
+          assert decision.is_subset is (expected in (result.EMPTY, result.SUBSET))
+          assert decision.is_disjoint is (expected in (result.EMPTY, result.DISJOINT))
+      strict = VersionRange.empty(prereleases=False)
+      for left, right in ((strict, empty), (supported, strict), (strict, point("3", prereleases=True))):
+          try:
+              left.relation(right)
+          except ValueError:
+              continue
+          raise AssertionError("incompatible release policies")
+    preserve: |
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+      pin = SpecifierSet("==4.1").to_range()
+      point = VersionRange.singleton("4.1")
+      rest = pin - point
+      assert "4.1+test" in rest and "4.1" not in rest
+      assert rest.is_disjoint(point) and rest.is_subset(pin)
+      assert not pin.is_subset(rest) and (point & rest).is_empty
+
+  - name: packaging-direct-reference-tokens
+    set: sixteenth
+    before: "63f4cfe679fb3d9322e56d8569207ecff4735238"
+    after: "fe8f0bb99c41c5e3a8c2395d4e849c1eff72949c"
+    request: |
+      Our build frontend resolves local paths and custom package
+      references itself. Let Requirement accept a nonempty reference
+      after @ without requiring a network address or a canonical file
+      URL. Keep the token verbatim, including semicolons within it.
+      Preserve extras and markers through a string round trip. Keep
+      rejecting missing references and stray text after the token.
+    example: |
+      from packaging.requirements import Requirement
+      req = Requirement("render @ https://example.org/build.zip ; os_name == 'nt'")
+      assert req.url == "https://example.org/build.zip"
+      assert req.marker.evaluate({"os_name": "nt"})
+    check: |
+      from packaging.requirements import InvalidRequirement, Requirement
+      for ref in ("../deps/archive.zip", "file:local/pkg", "//mirror/latest", "file:/opt/release",
+                  "cache:slot/2;v=4#sha", "pkg+mirror:engine?name=core%20lib", "local.tar.gz"):
+          for suffix in ("", "   ", "\t; os_name == 'nt'"):
+              try:
+                  req = Requirement("render[web,fast] @ " + ref + suffix)
+              except InvalidRequirement:
+                  raise AssertionError(ref) from None
+              assert req.url == ref and req.extras == {"web", "fast"} and not req.specifier
+              assert Requirement(str(req)) == req
+              if suffix.strip():
+                  assert req.marker.evaluate({"os_name": "nt"})
+                  assert not req.marker.evaluate({"os_name": "posix"})
+              else:
+                  assert req.marker is None
+    preserve: |
+      from packaging.requirements import InvalidRequirement, Requirement
+      for malformed in ("render@", "render @   ", "render @ https://example.org/a b",
+                        "render @ https://example.org/a ; os_name =", "render>=1 @ file:///work"):
+          try:
+              Requirement(malformed)
+          except InvalidRequirement:
+              continue
+          raise AssertionError(malformed)
+      regular = Requirement("render[web] >=2, <3 ; os_name == 'posix'")
+      assert regular.url is None and "2.5" in regular.specifier and "3" not in regular.specifier
+    next:
+      - request: |
+          An exporter wraps long references onto a second line. Reject
+          embedded whitespace of any kind inside the reference with
+          InvalidRequirement. Keep percent-encoded spaces intact and
+          allow a tab before a marker.
+        check: |
+          from packaging.requirements import Requirement, InvalidRequirement
+          for separator in ("\n", "\r", "\f", "\v", "\u00a0", "\u2002", "\t", " "):
+              for root in ("cache:slot", "https://example.org/archive"):
+                  try:
+                      Requirement(f"render @ {root}{separator}part.zip")
+                  except InvalidRequirement:
+                      continue
+                  raise AssertionError(repr(separator))
+          req = Requirement("render @ ../archive%20part.zip\t; os_name == 'nt'")
+          assert req.url == "../archive%20part.zip" and req.marker.evaluate({"os_name": "nt"})

@@ -4,34 +4,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Tenet runs</title>
   <style>
+    /* theme */
     :root {
       color-scheme: light dark;
-      --paper: light-dark(#f9fafb, #0b121d);
-      --ink: light-dark(#202733, #dce5f1);
-      --muted: light-dark(#626a76, #9aa8bb);
-      --rule: light-dark(#dce0e5, #26364b);
-      --wash: light-dark(#f0f2f5, #0f1826);
-      --navy: #111b2b;
-      --sans: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
-      --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
-      --wait: light-dark(#c4cbd5, #445672);
-      --good: light-dark(#22652f, #a5ceaa);
-      --review: light-dark(#0b5cad, #a9c9e8);
-      --check: light-dark(#8f5410, #e8be8c);
-      --coordinate: light-dark(#6f42c1, #c5b0f4);
-      --bad: light-dark(#b3261e, #e88c86);
       font: 15px/1.55 var(--sans);
       color: var(--ink);
       background: var(--paper);
-    }
-    * {
-      box-sizing: border-box;
-      min-width: 0;
+      scroll-padding-top: 56px;
     }
     body {
-      margin: 0;
       display: grid;
-      grid-template: 48px auto / 17rem minmax(0, 1fr);
+      grid-template: 48px auto / 19rem minmax(0, 1fr);
       overflow-wrap: anywhere;
     }
     header,
@@ -50,13 +33,19 @@
     }
     h1 {
       margin: 0 1.5rem;
-      font: 600 15px/48px var(--mono);
+      font: 600 16px/48px var(--mono);
       letter-spacing: -0.035em;
+    }
+    h1 span {
+      margin-left: 1rem;
+      color: var(--muted);
+      font: 13px var(--mono);
     }
     nav {
       background: var(--wash);
-      padding: 1rem 0.5rem;
-      height: calc(100vh - 48px);
+      border-right: 1px solid var(--rule);
+      padding: 0.75rem;
+      height: calc(100dvh - 48px);
       overflow: auto;
       position: sticky;
       top: 48px;
@@ -75,7 +64,7 @@
     }
     nav button {
       width: 100%;
-      padding: 0.5rem 1rem;
+      padding: 0.75rem;
       text-align: left;
     }
     small {
@@ -84,8 +73,10 @@
       color: var(--muted);
     }
     main {
+      min-width: 0;
       padding: 1.75rem clamp(1rem, 2.2vw, 2rem) 3rem;
       max-width: 84rem;
+      container-type: inline-size;
     }
     h2,
     h3 {
@@ -100,7 +91,7 @@
       font: 500 15px/1.8 var(--mono);
     }
     h3 {
-      margin-top: 2.2rem;
+      margin-top: 1.8rem;
       font-size: 18px;
     }
     p {
@@ -130,7 +121,6 @@
     }
     .card {
       border: 1px solid var(--rule);
-      border-radius: 2px;
       overflow-x: auto;
       font: 12px/1.55 var(--mono);
     }
@@ -154,8 +144,7 @@
     [data-agent] {
       cursor: pointer;
     }
-    :focus-visible,
-    g:focus,
+    g[data-agent]:hover,
     .lane:hover,
     .lane.on {
       outline: 2px solid var(--review);
@@ -163,27 +152,28 @@
     }
     .group {
       display: grid;
-      grid-template-columns: 220px minmax(320px, 1fr);
-      gap: 0 12px;
-      padding: 0.45rem 1rem;
+      grid-template-columns: 15rem minmax(0, 1fr);
+      column-gap: 1rem;
+      padding: 0.45rem 1.4rem 0.45rem 1rem;
       border-top: 1px solid var(--rule);
     }
     .lane {
       position: relative;
-      height: 14px;
+      height: 24px;
     }
     .lane i {
       position: absolute;
-      top: 2px;
-      bottom: 2px;
+      top: 6px;
+      bottom: 6px;
       min-width: 2px;
     }
-    .lane .again {
-      top: 9px !important;
-    }
     .lane.check i {
-      top: 4px;
-      bottom: 4px;
+      top: 9px;
+      bottom: 9px;
+    }
+    .lane i.again {
+      top: 19px;
+      bottom: 1px;
     }
     .axis {
       height: 16px;
@@ -218,12 +208,13 @@
     }
     aside {
       position: fixed;
+      z-index: 1;
       inset: 48px 0 0 auto;
       width: min(32rem, 100vw);
       overflow: auto;
       background: var(--paper);
       border-left: 1px solid var(--rule);
-      padding: 1.25rem 1.5rem;
+      padding: 1.25rem;
     }
     aside h2 {
       font-size: 18px;
@@ -241,7 +232,6 @@
       margin: 0.4rem 0;
       padding: 0.7rem 0.9rem;
       border: 1px solid var(--rule);
-      border-radius: 2px;
       white-space: pre-wrap;
     }
     code b {
@@ -253,7 +243,7 @@
     }
     .close {
       float: right;
-      margin: -0.6rem -0.8rem 0 0;
+      margin: -0.6rem -0.6rem 0 0;
     }
     @media (prefers-color-scheme: dark) {
       nav button[aria-current="true"] {
@@ -265,19 +255,46 @@
         display: block;
       }
       nav {
+        display: flex;
         position: static;
+        border: 0;
+        border-bottom: 1px solid var(--rule);
         height: auto;
-        max-height: 13rem;
+        padding: 0.5rem;
       }
+      nav button {
+        flex: 0 0 min(17rem, 80vw);
+      }
+      main {
+        padding-top: 1rem;
+      }
+      h2 {
+        font-size: 22px;
+      }
+      .key {
+        gap: 0.25rem 1rem;
+      }
+    }
+    @container (width < 45rem) {
       .group {
         grid-template-columns: minmax(0, 1fr);
       }
     }
+    @container (width < 29rem) {
+      .axis span:nth-child(even) {
+        display: none;
+      }
+    }
   </style>
-  <header><h1>tenet</h1></header>
+  <header>
+    <h1>tenet <span>Runs</span></h1>
+  </header>
   <nav id="runs" aria-label="Runs"></nav>
   <main id="main"></main>
-  <aside id="agent" hidden aria-label="Agent"></aside>
+  <aside id="agent" hidden aria-label="Agent">
+    <button class="close" aria-label="Close">✕</button>
+    <div id="details"></div>
+  </aside>
   <script>
     const $ = (id) => document.getElementById(id);
     const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -307,10 +324,10 @@
       return { ...agent, role: "check", problems: [problem], answer: finding && { findings: [finding] } };
     };
     const RESULTS = { kept: ["✓", "--good"], broken: ["✗", "--bad"], "not finished": ["…", "--check"] };
-    let runs = [];
     let run;
     /** The agents that are shown on the right, as places in the list of the run. */
     let chosen = [];
+    let opener;
     let shown = "";
     const isChosen = (key) => chosen.includes(Number(key));
 
@@ -418,7 +435,7 @@
           const copy = call.again ? "again" : "";
           return `<i class="${copy}" style="left:${at(call.from)};width:${at(first - call.from)};background:var(--wait)"></i><i class="${copy}" style="left:${at(first)};width:${at(to - first)};background:${color};${call.error ? "opacity:.55" : ""}"></i>`;
         });
-        return `<div class="lane ${agent.role === "check" ? "check" : ""} ${isChosen(key) ? "on" : ""}" data-agent="${key}" tabindex="0" role="button" aria-label="${esc(ROLES[agent.role][0])}">${bars.join("")}</div>`;
+        return `<div class="lane ${agent.role === "check" ? "check" : ""}" data-agent="${key}" tabindex="0" role="button" aria-label="${esc(ROLES[agent.role][0])} ${esc(agent.contract)}">${bars.join("")}</div>`;
       };
       const groups = Map.groupBy(
         run.agents.map((agent, key) => ({ agent, key })),
@@ -479,12 +496,14 @@
     }
 
     function showAgents() {
+      for (const lane of document.querySelectorAll(".lane"))
+        lane.classList.toggle("on", isChosen(lane.dataset.agent));
       const agents = chosen.flatMap((key) => run?.agents[key] ?? []);
       $("agent").hidden = agents.length === 0;
       if (agents.length === 0) return;
       const [{ contract, model, effort }] = agents;
-      $("agent").innerHTML =
-        `<button class="close" aria-label="Close">✕</button><h2>${esc(ROLES[agents[0].role][0])}</h2><p>${esc(contract)}<br>${esc(short(model))}, ${esc(effort)} effort</p>` +
+      $("details").innerHTML =
+        `<h2>${esc(ROLES[agents[0].role][0])}</h2><p>${esc(contract)}<br>${esc(short(model))}, ${esc(effort)} effort</p>` +
         agents
           .map(
             (agent, k) =>
@@ -558,27 +577,33 @@
       const spent = total(calls, ({ cost }) => cost);
       $("main").innerHTML =
         `<h2>${many(run.agents.length, "agent")} in ${s(end)} for ${usd(spent)} <span style="color:var(${tone})">${state}</span></h2>
-      <p>${esc(run.branch)}, ${new Date(run.started).toLocaleString()}, tree ${esc(run.tree.slice(0, 7))}. Costs are list prices, without calls that were given up.</p>
+      <p>${esc(run.branch)} · ${new Date(run.started).toLocaleString()} · tree ${esc(run.tree.slice(0, 7))}</p>
       ${measurements(run.measurements)}
-      <h3>Who was asked</h3><p>Every contract gets a reviewer. A checker tries to disprove what the reviewer finds, and the coordinator puts together what is left. A number in a square means that the work was split. Click anything to see what was done.</p>
+      <h3>Review by contract</h3><p>Select a square to see the agent’s work. A number shows how many agents split the job.</p>
       <div class="card terminal"><div class="key"><span><i style="background:var(--review)"></i>Reviewer</span><span><i style="background:var(--check)"></i>Checker</span><span><i style="background:var(--bad)">×</i>Finding that stands</span><span><i style="border:2px solid var(--check)"></i>Does not stand</span><span><i style="background:var(--coordinate)"></i>Coordinator</span></div>${fanOut()}</div>
-      <h3>When they worked</h3><p>A run lasts as long as its slowest chain of calls. The contract that finished last is on top. A thin bar along the bottom is a second copy of a question, sent because the first was slow or failed.</p>
+      <h3>Timeline</h3><p>The last contract to finish appears first. A thin bar below a call shows a second attempt.</p>
       <div class="card"><div class="key"><span><i style="background:var(--wait)"></i>Waiting for the model</span><span><i style="background:var(--review)"></i>Reviewing</span><span><i style="height:6px;background:var(--check)"></i>Checking</span><span><i style="background:var(--coordinate)"></i>Coordinating</span></div>${timeline(end)}</div>
-      <h3>What each model cost</h3><p>Tokens from the cache cost a small part of the full price.</p><div class="card">${models()}</div>`;
+      <h3>Cost by model</h3><p>List prices for completed calls.</p><div class="card">${models()}</div>`;
     }
 
     async function refresh() {
-      runs = await (await fetch("/runs")).json();
+      const runs = await (await fetch("/runs")).json();
       const id = runs.find((one) => one.id === location.hash.slice(1))?.id ?? runs[0]?.id;
-      $("runs").innerHTML = runs
+      const list = runs
         .map(
           (one) =>
             `<button data-run="${esc(one.id)}" aria-current="${one.id === id}">${esc(one.branch)}<small>${new Date(one.started).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</small><small>${one.ms !== undefined ? `${s(one.ms)}, ${usd(one.cost)}, ${ending(one)}` : isRunning(one) ? "running" : "stopped"}</small></button>`,
         )
         .join("");
+      if ($("runs").innerHTML !== list) {
+        const focused = document.activeElement.dataset.run;
+        $("runs").innerHTML = list;
+        if (focused)
+          document.querySelector(`[data-run="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+      }
       if (!id)
         return void ($("main").innerHTML =
-          "<h2>No runs yet</h2><p>Run tenet in this repository, and it shows up here.</p>");
+          "<h2>No runs yet</h2><p>Run <code>tenet</code> in this repository to see a review here.</p>");
       const text = await (await fetch(`/runs/${id}`)).text();
       if (text === shown) return;
       if (run && JSON.parse(text).started !== run.started) chosen = [];
@@ -591,18 +616,22 @@
     const choose = (target) => {
       const marked = target.closest?.("[data-agent]");
       if (marked) {
+        opener = marked;
         chosen = marked.dataset.agent.split(" ").map(Number);
-        for (const lane of document.querySelectorAll(".lane"))
-          lane.classList.toggle("on", isChosen(lane.dataset.agent));
         showAgents();
+        $("agent").scrollTop = 0;
+        document.querySelector(".close").focus({ preventScroll: true });
       }
       const other = target.closest?.("[data-run]");
       if (other) location.hash = other.dataset.run;
       if (target.closest?.(".close")) close();
     };
     const close = () => {
+      if ($("agent").hidden) return;
+      const target = opener.isConnected ? opener : document.querySelector(".lane.on");
       chosen = [];
       showAgents();
+      target?.focus();
     };
     document.addEventListener("click", ({ target }) => choose(target));
     document.addEventListener("keydown", (event) => {

@@ -1,0 +1,557 @@
+repo: python-attrs/attrs
+source: src/attr
+cases:
+  - name: attrs-export-proxies
+    set: eleventh
+    before: "89350d09c3756e115917cf5c472cdb1313a239fd"
+    after: "35eb9d15f8ed9523426c4179016e82fb40b29ea0"
+    request: |
+      Our directory keeps weak links to staff records. Recursive attr.asdict
+      leaves live weakref.proxy objects in the export, even inside lists and
+      mappings. Export these records just like strong references, including
+      filters, value serializers and custom dictionary types. Shallow exports
+      should keep the original references.
+    example: |
+      import attr
+
+      @attr.define
+      class Staff:
+          name: str
+
+      @attr.define
+      class Team:
+          lead: Staff
+
+      assert attr.asdict(Team(Staff("Sol"))) == {"lead": {"name": "Sol"}}
+    check: |
+      import attr
+      import weakref
+      from collections import OrderedDict
+
+      @attr.define
+      class Staff:
+          name: str
+          phone: str
+
+      @attr.define
+      class Team:
+          lead: object
+          shifts: dict
+
+      person = Staff("Sam", "247")
+      link = weakref.proxy(person)
+      team = Team(link, {"night": [(link,)]})
+
+      def format_value(obj, field, value):
+          if field and field.name == "name":
+              return value.upper()
+          return value
+
+      row = attr.asdict(team, filter=lambda f, v: f.name != "phone",
+                        dict_factory=OrderedDict, value_serializer=format_value,
+                        retain_collection_types=True)
+      assert row == {"lead": {"name": "SAM"}, "shifts": {"night": [({"name": "SAM"},)]}}
+      assert isinstance(row["lead"], OrderedDict)
+      assert isinstance(row["shifts"]["night"][0][0], OrderedDict)
+      person.name = "Uma"
+      assert attr.asdict(team)["lead"] == {"name": "Uma", "phone": "247"}
+      assert row["lead"]["name"] == "SAM"
+    preserve: |
+      import attr
+      import weakref
+
+      @attr.define
+      class Link:
+          target: object
+
+      class Node:
+          pass
+
+      record, plain = Link("host"), Node()
+      refs = [weakref.proxy(record), weakref.proxy(plain)]
+      assert attr.asdict(Link(refs), recurse=False)["target"] is refs
+      assert attr.asdict(Link(refs[0]), recurse=False)["target"] is refs[0]
+      exported = attr.asdict(Link([record, refs[1]]))["target"]
+      assert exported[0] == {"target": "host"}
+      assert exported[1] is refs[1]
+    next:
+      - request: |
+          Our CSV path uses attr.astuple. Give live proxies the same treatment
+          on direct fields, in sequences and as dictionary values. Apply the
+          filter to nested records everywhere, honor tuple_factory and keep
+          shallow exports untouched.
+        check: |
+          import attr
+          import weakref
+
+          @attr.define
+          class Item:
+              sku: str
+              memo: str
+
+          @attr.define
+          class Bin:
+              sample: object
+              stock: tuple
+              lookup: dict
+
+          part = Item("S", "draft")
+          proxy = weakref.proxy(part)
+          box = Bin(proxy, (proxy,), {"one": proxy})
+          row = attr.astuple(box, filter=lambda f, v: f.name != "memo",
+                             tuple_factory=list, retain_collection_types=True)
+          assert row == [["S"], (["S"],), {"one": ["S"]}]
+          assert attr.astuple(box, recurse=False)[0] is proxy
+          assert attr.astuple(box)[0] == ("S", "draft")
+
+  - name: attrs-constructor-keywords
+    set: eleventh
+    before: "69aca6c130d98dacc31888607fa62fd28004cc2b"
+    after: "ee3ecb112f6af7f131a518058b2d0a7793edaa06"
+    request: |
+      We renamed several stored fields and need to keep the old constructor
+      keywords. Add alias= to attr.ib and attr.field. Use the keyword in the
+      signature and in attr.evolve, including on inherited and keyword-only
+      fields. Expose Attribute.alias on every field, even with init=False.
+      Default to the stored name without leading underscores. Keep the
+      stored names in exports.
+    example: |
+      import attr
+
+      @attr.define
+      class Ticket:
+          _id: int
+
+      assert attr.asdict(Ticket(id=5)) == {"_id": 5}
+    check: |
+      import attr
+      import inspect
+
+      try:
+          @attr.s
+          class Account:
+              _number = attr.ib(alias="id", converter=int)
+
+          @attr.define
+          class Invoice(Account):
+              _region: str
+              amount: int = attr.field(alias="total", kw_only=True, converter=int)
+              draft: bool = attr.field(init=False, default=True)
+      except TypeError as error:
+          raise AssertionError("cannot declare constructor keywords") from error
+
+      params = inspect.signature(Invoice).parameters
+      assert list(params) == ["id", "region", "total"]
+      assert params["total"].kind == inspect.Parameter.KEYWORD_ONLY
+      assert [f.alias for f in attr.fields(Invoice)] == ["id", "region", "total", "draft"]
+      bill = Invoice(id="17", region="NE", total="40")
+      changed = attr.evolve(bill, total="48")
+      expected = {"_number": 17, "_region": "NE", "amount": 48, "draft": True}
+      assert attr.asdict(changed) == expected
+      assert attr.evolve(changed, id="18")._number == 18
+      assert bill.amount == 40
+      try:
+          attr.evolve(bill, amount=2)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("the storage name became a second constructor keyword")
+    preserve: |
+      import attr
+
+      @attr.s
+      class Log:
+          _owner = attr.ib()
+          events = attr.ib(factory=list)
+          revision = attr.ib(init=False, default=0)
+
+      log = Log(owner="A")
+      log.events.append("opened")
+      log.revision = 2
+      copy = attr.evolve(log, owner="B")
+      assert attr.astuple(copy) == ("B", ["opened"], 0)
+      assert Log("C").events == []
+
+  - name: attrs-annotation-extras
+    set: eleventh
+    before: "5d9753a3b11228c72e8068f5e5daeeb728c6fc83"
+    after: "c7308a66ef1f4e60f7dbfa75177634666817d861"
+    request: |
+      Our form generator loses units and labels when attr.resolve_types
+      resolves forward references. Preserve typing.Annotated metadata by
+      default on Python 3.9+, including inside containers. Support
+      include_extras=False for clients that only want plain types. Respect
+      the supplied namespaces and both modes inside a field transformer.
+    example: |
+      import attr
+
+      @attr.define
+      class Parcel:
+          weight: "float"
+
+      assert attr.resolve_types(Parcel) is Parcel
+      assert attr.fields(Parcel).weight.type is float
+    check: |
+      import attr
+      from typing import Annotated
+
+      @attr.define
+      class Reading:
+          samples: "Annotated[list[Annotated[Unit, 'cm']], 'depth', 2]"
+
+      ns = {"Unit": float}
+      attr.resolve_types(Reading, localns=ns)
+      expected = Annotated[list[Annotated[float, "cm"]], "depth", 2]
+      assert attr.fields(Reading).samples.type == expected
+
+      def form(extras):
+          def transform(cls, fields):
+              attr.resolve_types(cls, globalns={"Kind": int, "Label": Annotated},
+                                 attribs=fields, include_extras=extras)
+              return fields
+
+          @attr.define(field_transformer=transform)
+          class Form:
+              size: "list[Label[Kind, 'cm']]"
+
+          return attr.fields(Form).size.type
+
+      assert form(False) == list[int]
+      assert form(True) == list[Annotated[int, "cm"]]
+    preserve: |
+      import attr
+
+      @attr.define
+      class Event:
+          value: "Payload"
+
+      try:
+          attr.resolve_types(Event)
+      except NameError:
+          pass
+      else:
+          raise AssertionError("unresolved type was silently accepted")
+      assert attr.resolve_types(Event, localns={"Payload": bytes}) is Event
+      assert attr.resolve_types(Event) is Event
+      assert attr.fields(Event).value.type is bytes
+
+  - name: attrs-lazy-totals
+    set: twelfth
+    before: "01413df3db8e64437547f7fa6439a646fa116a98"
+    after: "597c3a8adb5abeda66e0f6e9aed7fcaec26ee1a0"
+    request: |
+      Our slotted invoices use functools.cached_property for expensive
+      totals. Reading one fails because the instance has no dictionary.
+      Keep slots and normal field exports, including for frozen records.
+      Compute once per instance on first use, retry after errors and let
+      mutable records invalidate a value by deleting it. Keep local and
+      inherited __getattr__ fallbacks for unrelated lookups.
+    example: |
+      import attr
+      from functools import cached_property
+
+      @attr.define(slots=False)
+      class Invoice:
+          lines: list
+
+          @cached_property
+          def total(self):
+              return sum(self.lines)
+
+      bill = Invoice([4, 2])
+      assert bill.total == 6
+    check: |
+      import attr
+      from functools import cached_property
+
+      calls = []
+
+      class Labels:
+          __slots__ = ()
+
+          def __getattr__(self, key):
+              if key == "currency":
+                  return "EUR"
+              raise AttributeError(key)
+
+      @attr.define
+      class Bill(Labels):
+          lines: list
+
+          @cached_property
+          def total(self):
+              calls.append(len(self.lines))
+              if not self.lines:
+                  raise ValueError("no lines")
+              return sum(self.lines)
+
+      first, second = Bill([4]), Bill([])
+      assert not hasattr(first, "__dict__") and calls == []
+      try:
+          assert first.total == 4
+      except TypeError as error:
+          raise AssertionError("cannot cache a slotted total") from error
+      first.lines.append(2)
+      assert first.total == 4 and first.currency == "EUR"
+      del first.total
+      assert first.total == 6
+      try:
+          second.total
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("empty bill cached")
+      second.lines.append(7)
+      assert second.total == 7 and calls == [1, 2, 0, 1]
+      assert attr.asdict(first) == {"lines": [4, 2]}
+
+      @attr.frozen
+      class Receipt:
+          code: str
+
+          @cached_property
+          def parts(self):
+              return self.code.split("-")
+
+          def __getattr__(self, key):
+              if key == "short":
+                  return self.parts[0]
+              raise AttributeError(key)
+
+      row = Receipt("A-2")
+      assert row.short == "A" and row.parts is row.parts
+      assert not hasattr(row, "__dict__") and not hasattr(row, "unknown")
+    preserve: |
+      import attr
+      from functools import cached_property
+
+      @attr.define(slots=False)
+      class Counter:
+          count: int
+
+          @cached_property
+          def doubled(self):
+              return 2 * self.count
+
+      item = Counter(3)
+      assert item.doubled == 6
+      item.count = 5
+      assert item.doubled == 6
+      del item.doubled
+      assert item.doubled == 10
+      assert attr.astuple(item) == (5,)
+    next:
+      - request: |
+          A slotted subclass computes a cached label with zero-argument
+          super(). Its first read now fails. Both super() and __class__
+          should work inside cached getters, even when a further subclass
+          inherits the getter. Cache the result as before.
+        check: |
+          import attr
+          from functools import cached_property
+
+          calls = []
+
+          class Template:
+              __slots__ = ()
+
+              def prefix(self):
+                  calls.append(self.code)
+                  return self.code.upper()
+
+          @attr.define
+          class Tag(Template):
+              code: str
+
+              @cached_property
+              def label(self):
+                  return (super().prefix(), __class__)
+
+          @attr.define
+          class Coupon(Tag):
+              amount: int
+
+          tag = Coupon("gift", 10)
+          try:
+              label = tag.label
+          except TypeError as error:
+              raise AssertionError("inherited label cannot call super") from error
+          assert label == ("GIFT", Tag) and tag.label is label
+          assert calls == ["gift"] and attr.astuple(tag) == ("gift", 10)
+
+  - name: attrs-reserved-values
+    set: twelfth
+    before: "f7fa5a810c4c6919b6ce56228226c68bf4859e45"
+    after: "f870beb84a56daaf6b638301f8afb530ed903727"
+    request: |
+      We need to reject reserved values using our existing validators.
+      Add attr.validators.not_(validator) with keyword options msg and
+      exc_types. Accept ValueError and TypeError from the child by default.
+      Let exc_types replace those defaults with one exception class or an
+      iterable. Raise TypeError for invalid types at setup. Propagate other
+      exceptions.
+      If the child returns normally, raise ValueError with five arguments
+      (message, field, validator, value, tuple of exception types). Let msg
+      override the message and format it with validator and exc_types.
+    example: |
+      import attr
+
+      @attr.define
+      class Status:
+          key: str = attr.field(validator=attr.validators.in_(["open", "closed"]))
+
+      assert Status("open").key == "open"
+    check: |
+      import attr
+      from attr import validators as v
+
+      assert hasattr(v, "not_"), "cannot invert a validator"
+      forbidden = v.in_(["root", "staff"])
+      failure = RuntimeError("registry unavailable")
+      calls = []
+
+      def lookup(obj, field, value):
+          calls.append((obj, field, value))
+          if value == "unknown":
+              raise KeyError(value)
+          if value == "error":
+              raise failure
+          return False
+
+      message = "reserved by {validator!r} for {exc_types}"
+      available = v.not_(lookup, exc_types=KeyError, msg=message)
+
+      @attr.define
+      class User:
+          name: str = attr.field(validator=v.not_(forbidden))
+          tag: str = attr.field(validator=available)
+
+      user = User("tom", "unknown")
+      field = attr.fields(User).tag
+      assert calls == [(user, field, "unknown")]
+      try:
+          user.tag = "busy"
+      except ValueError as error:
+          assert error.args == (f"reserved by {lookup!r} for {(KeyError,)}",
+                                field, lookup, "busy", (KeyError,))
+      else:
+          raise AssertionError("a normal return was accepted")
+      assert user.tag == "unknown" and len(calls) == 2
+      try:
+          user.tag = "error"
+      except RuntimeError as error:
+          assert error is failure
+      else:
+          raise AssertionError("registry failure hidden")
+      try:
+          user.name = "root"
+      except ValueError as error:
+          defaults = (ValueError, TypeError)
+          assert error.args[1:] == (attr.fields(User).name, forbidden, "root", defaults)
+      else:
+          raise AssertionError("reserved name accepted")
+      v.not_(v.instance_of(int))(user, field, "text")
+      check = v.not_(lookup, exc_types=iter([LookupError, ValueError]))
+      check(user, field, "unknown")
+      check(user, field, "unknown")
+      try:
+          v.not_(lookup, exc_types=[KeyError, str])
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("non-exception accepted")
+    preserve: |
+      import attr
+
+      @attr.define
+      class Tag:
+          key: str = attr.field(validator=attr.validators.in_(["draft", "live"]))
+
+      item = Tag("draft")
+      try:
+          item.key = "void"
+      except ValueError:
+          assert item.key == "draft"
+      else:
+          raise AssertionError("ordinary membership was inverted")
+      with attr.validators.disabled():
+          item.key = "void"
+      assert item.key == "void"
+
+  - name: attrs-inspect-records
+    set: twelfth
+    before: "3a68d4913221abc6f8ad3be50937f7ae49300a98"
+    after: "48b8611c27779811d161200e17de8da24aae7feb"
+    request: |
+      Our form editor receives a mixture of schema classes and live
+      records. Let attr.fields accept an attrs instance and return the
+      same named field tuple as for its class. Include inherited fields.
+      Read the schema from the type even when imported instance data
+      shadows it. Keep class and generic lookups and the existing errors
+      for unrelated types and values.
+    example: |
+      import attr
+
+      @attr.define
+      class Form:
+          title: str
+
+      assert attr.fields(Form).title.name == "title"
+    check: |
+      import attr
+
+      @attr.define(slots=False)
+      class Row:
+          _id: int = attr.field(alias="number")
+
+      @attr.define
+      class Order(Row):
+          units: int = 2
+
+      row = Order(number=1)
+      row.__attrs_attrs__ = ()
+      try:
+          columns = attr.fields(row)
+      except TypeError as error:
+          raise AssertionError("cannot inspect the open order") from error
+      assert columns is attr.fields(Order)
+      assert [f.name for f in columns] == ["_id", "units"]
+      assert columns._id.alias == "number" and columns.units.default == 2
+      assert row.__attrs_attrs__ == ()
+
+      @attr.frozen
+      class Total:
+          value: int
+
+      assert attr.fields(Total(9)).value is attr.fields(Total).value
+      assert attr.fields(Row(number=3)) is attr.fields(Row)
+    preserve: |
+      import attr
+      from typing import Generic, TypeVar
+
+      T = TypeVar("T")
+
+      @attr.define
+      class Box(Generic[T]):
+          payload: T
+
+      assert attr.fields(Box[int]) is attr.fields(Box)
+
+      class Unrelated:
+          pass
+
+      fake = Unrelated()
+      fake.__attrs_attrs__ = attr.fields(Box)
+      for value in (None, fake, {}, 42):
+          try:
+              attr.fields(value)
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("accepted an unrelated value")
+      try:
+          attr.fields(Unrelated)
+      except attr.exceptions.NotAnAttrsClassError:
+          pass
+      else:
+          raise AssertionError("accepted an unrelated class")

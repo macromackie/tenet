@@ -6,8 +6,148 @@ description: The measurements and studies behind Tenet's choices, and what is st
 
 # Evidence
 
-The results below come from December 2026. The [evaluation guide](evaluation.md) explains
-what each comparison can tell us. External studies are linked where they informed a decision.
+The [evaluation guide](evaluation.md) explains what each comparison can
+tell us. External studies are linked where they informed a decision.
+
+## What does 2.9 improve?
+
+The [focused comparisons](../workspaces/evals/README.md#shorter-reviews-and-repeated-replies)
+support two changes to the report. An issue with 13 refusals took 1,485
+characters instead of 16,247 when we showed each finding's latest decision.
+The saved history still contains every reply. When the coordinator put a
+finding in two groups, the report could lose the owner's choice. Tenet now
+asks for a correction before it saves the groups.
+
+Keep the 2.8 reviewer and checker. Neither version reliably caught a Click
+default lost on an omitted argument. Both cleared all ten working controls
+on the first review. These reused cases support a smaller report and a
+visible disagreement. They leave the speed and repair questions open.
+
+## Does testing alongside review save enough time?
+
+In the 2.9 trial with parallel tests, the candidate finished 38 of
+[60 new package tasks](../workspaces/evals/README.md#testing-during-review)
+by review three, compared with 37 unaided
+and 35 with 2.8. Only one win over unaided work clearly followed from
+review. Both wins came from Rich. The candidate passed faulty code eight
+times and 2.8 did so six times. Each let six faulty submissions through.
+
+The next author finished 14 of 17 matched requests after the candidate
+and 16 after 2.8. On 12 pairs, including both losses, the files were
+identical. On the five different submissions both got five passes.
+Run the follow-up once per distinct submission in a trial.
+
+On working diffs with a test left to write, the median delay against
+unaided work was 1.9 seconds. Across all 35 working diffs the median
+was 2.3 seconds and the 90th percentile was 34.2. Separate the time
+spent waiting for the first verdict from time spent acting on it. On
+all 11 working diffs that took two reviews, the author edited between
+them. Tenet prompted ten of those edits. Some fixed real gaps in the
+checks. Judge the cost against the benefit of each edit. Track
+[repeated arguments and conflicting advice](research/interruptions.md#when-does-another-reply-help)
+separately.
+
+## Which mistakes did the author miss?
+
+In the [third comparison](../workspaces/evals/README.md#third-comparison-for-29),
+five faulty first edits passed the author's own check. The unaided
+authors submitted all five with the fault intact. Two assisted authors
+fixed theirs. Only one of those repairs clearly followed from review.
+In Marshmallow the author's test went through the same length validator
+as the example. Tenet found another validator that called `len` on a
+missing value. In Click the author found the fault after Tenet passed it.
+
+This is a small retrospective group. Keep all starts in the comparison.
+Use these cases to ask whether the first report explained a failure the
+author would have missed. A complaint about something else earns no
+credit for finding it.
+
+## Did shorter feedback help?
+
+On [54 saved diffs](../workspaces/evals/README.md#shorter-reports-on-real-diffs),
+the full report shrank in 16 of the 19 cases where both versions objected.
+The median “Done when” fell from 49 to 39 words. Each reviewer passed
+four faulty drafts. Reviewing a working diff still took about as long.
+Keep the [diagnostic guidance](research/diagnostics.md) and measure
+[time to finish](research/interruptions.md#what-costs-time-on-a-working-diff)
+before claiming a speedup. On 15 historical tasks the candidate and
+unaided authors each finished 12. The candidate took longer on nine of
+ten working drafts. On 53 workflow tasks all three arms finished 51.
+
+Six rules written from older releases gave us a way to compare later
+changes with and without a package rule. The general rule about callers
+already caught all six deliberately partial repairs. On a Humanize fix,
+the older rule objected to a rounding decision the maintainers had since
+made explicit. Before adding a rule, try a change it alone should catch
+and a nearby change the owner accepts.
+
+**Check the opposite input.** A Click fix needed to distinguish an
+explicit `None` from an omitted argument. The original checks covered
+the first case. A replay exposed the second. With both checks the
+candidate and unaided authors each finished four of six partial fixes.
+Version 2.8 finished all six. Keep the two cases together.
+
+## Does starting sooner make the third 2.9 candidate worth shipping?
+
+**We held this build.** On [60 fresh requests](../workspaces/evals/README.md#third-comparison-for-29)
+the candidate verified 40 by run three, 2.8 verified 41 and unaided authors
+finished 45. With the full budget both versions finished 41. The candidate
+verified seven repairs of 18 faulty drafts. Version 2.8 verified six and
+unaided authors verified ten. The candidate passed faulty code 11 times,
+up from five. The [same change](research/interruptions.md#can-one-implementation-give-two-different-answers)
+can pass twice with a different fault each time.
+
+**Use an earlier start when work remains.** The
+[2.8 pilot](research/interruptions.md#did-starting-early-help) saved time
+when the author was about to write a test. On the fresh batches, just four
+authors had a ready change and a test left to write. The candidate slowed
+30 of 33 working changes both it and the unaided author finished, by a
+median of 10.7 seconds across the 33 pairs. The editor had its own
+instructions, so this comparison does not measure agents reading the skill.
+
+**Keep the example that would disprove the fix.** The
+[Marshmallow repair](research/interruptions.md#which-check-changed-the-repair)
+worked because the report identified two consumers of the same value.
+In Click the author fixed the alias after a false pass. In sqlparse a
+contradictory assertion stopped a working submission. Follow the evidence
+from the first example to the final decision before crediting the reviewer.
+
+## Did the second 2.9 candidate help on fresh work?
+
+**We held this build.** In the [second comparison](../workspaces/evals/README.md#second-comparison-for-29)
+the candidate verified 45 of 46 ordinary changes within three runs, tied
+with 2.8. It verified 14 of 16 familiar package diffs, up from 12.
+On 60 fresh requests, both versions verified 47 by run three. Given the
+full session, 2.8 reached 49. The candidate stayed at 47. Unaided authors
+finished 53. On 40 initially working diffs both authors verified, the
+candidate slowed the author down 36 times. The median delay was 17.6 seconds.
+
+**Find the first avoidable interruption.** Five of six losses against
+unaided work ended with working files. Two authors used all their turns
+before requesting a review. One ran out of turns after a reviewer
+objected to an unreachable branch. Two stopped for a decision after a pass. Test
+the next author action and the cost of waiting separately. Check
+[which caller should use an apparent leftover](principles.md#what-does-the-author-need)
+before asking the author to remove it. Preserve the original, harder
+examples when changing advice.
+
+## Did the 2.9 candidate converge?
+
+**We held this build.** In the [matched comparison](../workspaces/evals/README.md#review-sessions-for-29)
+the candidate finished 44 of 46 ordinary changes by run three and all
+46 by the deadline. Both versions cleared about 92% of first working
+repairs immediately. On 16 familiar package diffs, the candidate finished
+11 by run three, 2.8 finished 12 and unaided authors finished 14 by the
+deadline. Median times were 58, 53 and 19 seconds respectively.
+
+**Find the next decision that cost time.** On two package diffs the
+candidate cleared working code and the author still withheld it. One
+author questioned a requirement after seeing a failure that also occurred
+upstream. On Click, both versions missed a real failure during exit.
+Before changing the reviewer again, check whether the author's test
+expresses the request and whether the review covered the same case.
+[Shorter reports and fewer requests](research/interruptions.md#what-happened-on-the-second-run)
+alone tell us little about time to a verified submission.
 
 ## What changed in 2.8?
 

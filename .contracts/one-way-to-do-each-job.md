@@ -2,19 +2,19 @@
 applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,php,sh,sql}"
 ---
 
-# There is one way to do each job
+# Implement each shared decision once
 
-Keep one implementation of each shared decision. Look for an existing owner first.
-Give new callers one path. Remove the old one when its last caller moves.
+Find the code that makes the decision. Send new callers there. Remove the old path when its last caller moves.
 
-Show why the callers share a rule today. For each implementation, trace an input that reaches
-it and lets it decide the result. A guard whose outcome is already fixed by validation makes
-no second decision. Even if both agree, show which caller a fix in just one place would miss.
-Name the paths the fix must reach and the differences to preserve.
+Similar code alone is fine. Show why the callers must agree today. Trace an input to each
+place that independently decides the result. A guard that repeats an earlier guarantee
+makes no second decision. Even if both implementations agree,
+show which caller a fix in just one place would miss. Name the paths the fix must reach and
+the differences to preserve.
 
 ## Why
 
-A fix to how an invoice displays prices should reach both the line items and the total.
+Changing the currency format on an invoice should update both the line items and the total.
 
 ## Bad
 
@@ -27,15 +27,12 @@ Invoice line items use `formatMoney` from `src/money.ts`. The total has its own 
 
     import { formatMoney } from "../money.ts";
 
-A staged migration can move one caller while the others keep working.
-
     // New reports use formatMoney. Remove legacyPrice once invoices move too.
     return formatMoney(invoice.totalCents);
 
 ## Exceptions
 
 - Independent decisions may use the same guard, calculation or error message.
-- Two implementations may coexist during a migration when the change identifies the destination, moves a caller
-  or a responsibility toward it, and says when the old path can go. Existing callers must keep working.
-  A migration note alone cannot justify adding a second implementation.
+- A migration can keep both paths. Name the destination, move a caller or responsibility there
+  and say when the old path can go. Keep existing callers working. A migration note alone isn’t enough.
 - Tests may repeat setup when that makes each one readable on its own.

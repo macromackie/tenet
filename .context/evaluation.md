@@ -16,18 +16,21 @@ scores when adding a check. Label any replay of saved edits with the new check s
 
 ## How to iterate
 
-1. **Find the first expensive decision.** Read the author's actual report
-   and last test result. Did the author already know the problem? Could
-   they check it without reconstructing the review? Count any edits,
-   lookups and rejected turns it prompted.
+1. **Find the first expensive decision.** Read what the author saw.
+   Did they reach review in time to use it? Could they check the claim
+   without reconstructing the review? Count edits, lookups and rejected
+   turns. For a missed repair, find the first public example that could
+   have exposed it.
 2. **Change one thing on known cases.** Pair a failure with a valid
-   alternative. Hold the editor fixed to compare advice. Hold the advice
-   fixed to compare editors. For a speed change, keep coverage fixed.
-   A cheaper model request only helps if the author finishes sooner.
+   alternative. Test changes to the editor or review timing with the last
+   release first. Then hold the workflow fixed to compare reviewers.
+   Record the instructions each author received. Check whether the
+   editor actually used the [agent skill](../skills/tenet/SKILL.md).
 3. **Try to break the proposed fix.** Change the next caller, the order
    of two actions or [one intervening event](research/next-case.md).
    Check what the caller receives at each step. Keep private checks out of
-   the review. Record the cases tried and the remaining uncertainty.
+   the review. If the request permits two readings, try both owner
+   decisions on the same edits. Keep the original score.
 4. **Decide whether to go further.** Keep a smaller change that resolves
    a demonstrated failure. Drop an experiment that only adds work.
    Use fresh batches to judge the combined workflow. If repeated trials
@@ -46,12 +49,22 @@ interruptions and retries. Track two distinct events.
 2. **Verified submission.** When did the author actually finish? Report the
    share done by each of runs one, two and three and by the deadline. Include
    the time spent understanding advice, editing, testing and waiting.
+   Separate the time until a working tree first clears from later testing,
+   edits and submission. Keep losses after a pass visible. Measure
+   [waiting on run two](research/interruptions.md#what-happened-on-the-second-run)
+   separately from the opening review.
 
 Read every fourth run. Find the first avoidable round. Classify a valid
 design breach separately from a bad objection on working code. Record a
 wasted run only when a false, stale, contradictory or settled demand alone
 prompted another edit or dispute. Separate problems introduced by the repair
 from earlier misses. Check whether the first report could have prevented it.
+
+**Read the report the author got.** A coordinator can notice a conflict
+and lose it when grouping the findings. Check that each finding appears
+once and that the owner can see both choices. For a long dispute, compare
+the current report with the full history. Which reply changed a premise?
+Which one just sent the same argument back?
 
 ## Match the test to the question
 
@@ -117,7 +130,7 @@ request and public example. Choose the handoff event before seeing results.
 Use [`--capture`](../workspaces/evals/README.md#package-sessions) to stop
 at the first applied edit. Finish that turn's checks before the author
 gets another turn. Save the files and the context the editor would show
-next, including reads, searches and test results. Continue from the same
+next, including the plan to keep editing, reads, searches and test results. Continue from the same
 state in each arm. A later [submitted draft](research/interruptions.md)
 answers a different question.
 
@@ -137,22 +150,30 @@ of the reviewers and use a fixed binary for each version. Match the request, rul
 public examples, tools, permissions and limits on time, spending and turns. Allow
 authors to edit any documentation the task requires them to maintain.
 
-**Give everyone the same opportunity to finish.** As soon as submission is
-available, give every author the same reminder to finish if their checks
-agree. Keep the review result separate. Give everyone the same recovery
-advice after an oversized edit. A difference in how the editor helps an
-author finish can look like better review.
-Count consecutive rejected or cut-off turns and what the author saw
-after each. After a cutoff, discard the incomplete answer and offer
-one small action. Keep the original time and turn limits. Record
-the provider's output token count. An incomplete answer cannot tell
-us which action the author would have taken.
+**Give everyone the same opportunity to finish.** Give all authors the
+same access to the original code, the same help after a rejected edit
+and the same reminder to finish once submission is available. A disputed
+expectation about prior behavior should be testable on the original files.
+Count each comparison in the elapsed time of the author who ran it.
+If it ran during capture, count it once in drafting. Reusing a saved
+result adds no test time. The request may deliberately change the result.
+
+After a cutoff, discard the incomplete answer. On the next turn keep
+the edit small. Let the author send its check and request review together.
+Let all authors rerun a saved script on the current files without retyping it.
+The previous result expires on edit. Check that the new result reaches the author.
+Record the provider's output token count, what the author saw next and
+whether the cutoff recurs when normal editing resumes. Keep the original
+budgets. Report editor improvements separately from gains due to Tenet.
 
 **Check the author interface before comparing reviewers.** Follow a real edit
 through each editor. Show only actions the author can use. The unaided author
-can test and submit without requesting a review. Verify that a read leaves the
-last test and its output visible, a new edit retires that result, and a rollback
-shows the original code again. Check the diff against the actual files.
+can test and submit without requesting a review. Run a test script and read
+a file. Check that the script and its output stay visible. Submit two edits
+together with a stale replacement in the second. After each rejection, verify
+that no file changed and the author can still reuse the original script on
+the next edit. Apply a valid edit, check that the old result expires and
+rerun the script. Roll back and compare the diff with the actual files.
 
 Use the same contracts for both binaries. To assess a change to a starter
 contract, run each binary with each version of that rule on the same diff.
@@ -160,35 +181,72 @@ Include a path that forwards a value and one that drops it. For a shared rule,
 check whether one report names every decision that must move together and
 leaves a genuine local exception alone.
 
-Have all three authors assert what a caller should observe on the unchanged
-draft before seeing feedback. Include a nearby case that must keep working.
-A script can print the wrong answer and still exit successfully. Reuse the
-assertions after edits. Let authors choose when a batch is
-ready for review. Charge each assisted author for all reviews. Count each
-`tenet` or `tenet reply` invocation as one run, including interrupted attempts and
-retries. If time expires before the process starts, the attempt still fails
-but there is no invocation to count. Count model requests within a command
-separately. There is no run cap.
-A pass alone never submits the change. A failing test can expose a broken test
-or a real defect. Let the author investigate and choose when to submit.
+**Measure the cost of the workflow.** Use
+[`--author-led`](../workspaces/evals/README.md#package-sessions) to let
+authors reuse a passing test, investigate, edit or finish. The unaided
+author can submit immediately. Assisted authors choose when to request
+review. A pass never submits the change. The author must explicitly
+submit after seeing the result, even when all tests pass.
 
-**Check the cost of the workflow itself.** The shared opening test helps
-isolate the reviewer's effect. It also gives Tenet time to work. Separately,
-let the unaided author choose the next action freely, including finishing.
-Compare with an author who can choose when to start Tenet. Reuse the
-test result on unchanged files. [Use the same saved draft](../workspaces/evals/README.md#package-sessions)
-and count all the time from that handoff. Report this comparison separately.
+To test an earlier start, compare schedules on the same binary. Start
+review when the batch is ready, before the author writes a planned
+temporary check. Keep committed tests in the batch. Reuse a completed
+check and report the full wait if nothing remains. Never add a check
+to fill the wait. Include shared drafting once per author so moving work
+across the handoff cannot manufacture a speedup.
+Charge every run, even if another edit makes the result stale. Count each
+`tenet` or `tenet reply` invocation, including interruptions and retries.
+An attempt that expires before launch fails but adds no invocation.
+Count model requests separately. There is no run cap.
 
-Report verified submissions by each run and by the end of the session. Investigate
-every session that reaches a fourth run. Keep every attempt in the totals. Break
-out empty drafts, cases without a review, wrong code, working but unsubmitted
-changes, malformed author responses, unfinished reviews, timeouts and escalations.
+**Compare independent opening tests.** The default opening test gives Tenet
+time to work. Have all authors assert what a caller should observe on
+the unchanged draft and a nearby working case before seeing feedback.
+Printing a wrong result can still exit successfully. Reuse the assertions
+after edits. Report this comparison separately from author-led sessions.
+
+**Separate the opening test from the advice.** Independent authors can
+write different tests before anyone sees a finding. For a disputed loss,
+pick one saved opening turn before comparing results. Reproduce its output
+on the frozen draft. Give each author that same script, result, elapsed time
+and cost while live reviews run. Keep the original score. This replay
+isolates what happened after the test.
+
+**Match the next task too.** For each request in a trial, start one fresh
+unaided author per distinct set of submitted files. If two authors produce
+identical files, give them the same follow-up result, including failures.
+Count the work once. Show how many pairs actually differed. Keep separate
+trials independent.
+
+**Keep every attempt in the totals.** Break out empty drafts, cases without
+a review, wrong code, working but unsubmitted changes, malformed author
+responses, unfinished reviews, timeouts and escalations.
 Record every pass on faulty code, even when the author fixes it before submitting.
 Did a contract cover the failure? Compare behavior on all three final trees
 separately from verified submissions. A blocked correct change and a broken
 change that passed review call for different fixes.
 
+**What did review catch that the author missed?** Separate working drafts,
+unfinished edits, known failures and changes still awaiting a test. A hidden
+failure needs a ready draft, a passing author check on that version and an
+independent reproduction that fails. Report supplied partial repairs separately.
+Read the timeline. Did the report explain the actual fault before the author
+found it? A second complaint on the same file tells us little.
+
 ## Make the hard cases fair
+
+**Test whether a rule travels to the next change.** In the
+[history cases](../workspaces/evals/README.md#rules-from-repository-history),
+write one rule using only an older release. Record the source and freeze
+the wording before reading later fixes. Keep the same rule across requests.
+Check that it covers the edited files and give it to the unaided author too.
+Only the assisted authors get a review. Include a change that preserves the
+rule. A reviewer that always objects can look good on bugs alone.
+
+This tests a rule on work where it could matter. It cannot tell us how often
+such work occurs. To measure the rule's contribution, compare the same
+diff with and without it, keeping the request and other rules fixed.
+Report that separately from the author's ability to finish.
 
 **Freeze the upstream comparison.** Select two independent batches of 30 unseen
 incidents across at least six repositories. Choose by the symptom reported to a
@@ -244,11 +302,16 @@ aim to match or beat unaided time at both the median and 90th percentile.
 On initially working diffs both authors finished correctly, subtract unaided
 time from assisted time for each pair. Report the median, 90th percentile
 and how often Tenet slowed the author down. Failure penalties can hide this
-cost in the overall figures. Investigate
-[time spent after a pass](research/interruptions.md#where-the-time-went)
-and costly outliers.
-An improvement over the last release can still leave Tenet slower than working
-unaided. A gain in findings alone cannot justify that delay.
+cost in the overall figures. Separate waiting from extra author actions.
+On working drafts with a planned check to overlap, aim for at most
+three seconds of added time at the median. Keep the cases with nothing
+left to do visible, both separately and in the overall comparison.
+For [work after a pass](research/interruptions.md#where-the-time-went),
+check whether the author still had a failing test. Inspect costly outliers
+and the cases an unaided author could submit immediately.
+Subtracting wait from a saved run holds the author's choices fixed.
+Claim a speed gain only when authors actually finish sooner with the
+same coverage. A gain in findings alone cannot justify a delay.
 
 Count drafts interrupted by at least one false claim, even if another claim
 was sound. How often did the author edit, explain or request another review

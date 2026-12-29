@@ -11,18 +11,21 @@ English as contracts. Our first test is whether an agent would choose to run
 it on the next diff. Protect the author's time. Leave good work alone and
 make a real problem quick to check and fix.
 
-**Using Tenet?** Fix any slip you already understand. Run `tenet` on the
-diff alongside the remaining checks. Reuse test results while the files
-and inputs stay the same. Read the whole report, fix related problems
-together and run `tenet` once for the batch. For a question, correction
-or exception, use `tenet reply`. It checks the edits too. Finish when the
-whole change passes and your checks agree. A pass covers only the
-contracts and files reviewed.
+**Using Tenet?** Start `tenet` as soon as the diff is ready. Run remaining
+checks alongside it. Write temporary tests outside the checkout. Read the whole report. Fix
+related problems together and run `tenet` once for the batch. For a question,
+correction or exception, use `tenet reply` instead. It checks edits too.
+If advice conflicts, [check the evidence](flows.md#when-to-pause) before
+undoing a fix or changing a test.
+[Finish when the whole change passes and your checks agree](flows.md#finish-a-change).
+A pass covers only the contracts and files reviewed.
 
 **Changing Tenet?** [Convergence comes first](goals.md#convergence).
-Make the first report easy to act on. [Prove design objections](principles.md#what-deserves-a-finding).
-Clear a sound repair promptly. A late objection needs fresh evidence or a specific
-miss. [Try clearer guidance](evaluation.md#how-to-iterate) before changing the core.
+Keep the [example and expected result](principles.md#what-does-the-author-need)
+intact from the first report through recheck. [Prove design objections](principles.md#what-deserves-a-finding).
+Clear a sound repair promptly. A reversal needs evidence that addresses
+the earlier decision. [Keep the core stable](principles.md#what-belongs-in-tenet).
+Test clearer wording against the [same starting diff](evaluation.md#how-to-iterate).
 
 Every command except `tenet --help` and `tenet --version` requires a valid
 `OPENROUTER_API_KEY` and a connection to OpenRouter.
@@ -35,6 +38,7 @@ Every command except `tenet --help` and `tenet --version` requires a valid
 | Decide when to stop editing a disputed issue | [When to pause](flows.md#when-to-pause) |
 | Understand why an issue can return | [What is remembered](design.md#what-is-remembered) |
 | Understand a review or find the code behind it | [Design](design.md) |
+| Change the website or the run viewer | [Website and UI](website.md) |
 | Decide whether a change to Tenet is worth keeping | [Evaluation](evaluation.md) |
 | Check what the experiments actually showed | [Evidence](evidence.md) |
 | Investigate a miss, a false alarm or a failed repair | [Research](research/index.md) |

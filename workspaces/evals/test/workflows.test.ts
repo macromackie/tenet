@@ -110,6 +110,8 @@ test("a fresh author inherits only the files from its own arm, even after an uns
       if (input.failed.length) {
         expect(last.applied).toEqual([path]);
         expect(last.error).toContain("probe failed");
+        expect(last.probe?.ok).toBe(false);
+        expect(last.probe?.output).toContain("probe failed");
         expect(files[path]).toContain(marker);
         return answer([[path, wrong, fix]], task.example.run);
       }

@@ -47,10 +47,24 @@ function pair(name: string, alone: boolean, assisted: boolean): Pair {
 test("pair time on successful working drafts and score final behavior even without a submission", () => {
   function arm(seconds: number, correct = true, submitted = true) {
     const result = outcome(correct, submitted ? "finished" : "time");
-    return { first: { ...result, chargedSeconds: result.passed ? seconds : 300, reviews: [] } };
+    return {
+      first: { ...result, chargedSeconds: result.passed ? seconds : 300, reviews: [], clearedRepair: null },
+    };
   }
   const draft = { ...outcome(true), changes: { "pkg/model.py": "edited" } };
-  const working = { trial: 1, frozen: true, draft, alone: arm(10), baseline: arm(15), candidate: arm(8) };
+  const capture = { trial: 1, frozen: true, authorLed: true, captured: true, partial: false };
+  const working = { ...capture, draft, alone: arm(10), baseline: arm(15), candidate: arm(8) };
+  const answer = { edits: [], probe: "", read: [], search: [], next: "test" as const };
+  const proposed = (ok: boolean) => ({
+    ...working,
+    draft: {
+      ...draft,
+      steps: [
+        { turn: { answer, cost: 0 }, applied: ["pkg/model.py"], seconds: 1, example: { ok, output: "" } },
+      ],
+    },
+  });
+  expect(sessionReport([proposed(true), proposed(false)])).toContain("Planned test. Candidate slower on 0/1");
   const text = sessionReport([
     working,
     { ...working, candidate: arm(16) },
@@ -67,6 +81,34 @@ test("pair time on successful working drafts and score final behavior even witho
   expect(text).toContain("slower on 1/2");
   expect(text).toContain("Median 2.0s, p90 6.0s");
   expect(text).toContain("Repairs 1, regressions 1");
+});
+
+test("count only measured waits and keep failed sessions in the denominator", () => {
+  const draft = { ...outcome(false), changes: { "pkg/model.py": "edited" } };
+  function trial(passed: boolean, waits: number[], calls: number) {
+    const first = {
+      ...outcome(true),
+      passed,
+      chargedSeconds: passed ? 40 : 300,
+      reviews: Array.from({ length: calls }, (_, i) => ({
+        seconds: 19,
+        clear: passed || i === calls - 1,
+        correct: !passed || i === calls - 1,
+      })),
+      steps: [...waits.map((reviewWaitSeconds) => ({ seconds: 10, reviewWaitSeconds })), { seconds: 4 }],
+      clearedRepair: passed,
+    };
+    const arm = { first };
+    const partial = { trial: 1, frozen: false, authorLed: false, captured: false, partial: true };
+    return { ...partial, draft, alone: arm, baseline: arm, candidate: arm };
+  }
+  const text = sessionReport([trial(true, [0], 1), trial(true, [8, 3], 2), trial(false, [13], 2)]);
+  expect(text).toContain("2/3 first working repairs cleared immediately");
+  expect(text).toContain("median 2, p90 unreached");
+  expect(text).toContain("2/3 measured. Median 4.0s, p90 8.0s");
+  expect(text).toContain("1/2 measured. Median 3.0s, p90 3.0s");
+  expect(text).toContain("2/3 timed. Median 20.5s, p90 31.0s");
+  expect(text).toContain("2/2 timed. Median 4.0s, p90 4.0s");
 });
 
 test("count completed repairs, behavioral regressions, timeouts and missing reviews separately", () => {

@@ -26,10 +26,10 @@ receive the evidence in time to act on it?
 - For a mistaken judgment, try a clearer contract first. Then check the
   evidence, the question and the model. Replace unclear wording before
   adding instructions.
-- **Keep the core stable.** Start with what the author or reviewer read.
-  Prefer a clearer rule, prompt or step in the agent's instructions.
-  Before adding a command, model call or saved state, name the demonstrated
-  failure that better guidance cannot solve. Retire the path it replaces.
+- **Keep the core stable.** Start with the rule, the reviewer's question
+  or the author's instructions. Keep the commands, review steps, models
+  and saved state fixed while testing those changes. A change to the engine
+  needs a reproducible failure that clearer guidance cannot solve.
 
 **Keep experiments in the [evaluation suite](../workspaces/evals/README.md).**
 Try an unfamiliar failure and a correct alternative. Check the next change too.
@@ -43,25 +43,42 @@ that breaks a promise or leaves it only partly fulfilled. An unchanged route
 can still bypass a new requirement. Evidence can come from any file.
 Leave unrelated old defects for `tenet --all`.
 
+**Where could the example pass while the caller still gets the wrong result?**
+Follow the value to the code that uses it. A refund can zero the balance
+and leave the purchase amount intact. If the receipt reads the balance,
+it now says the customer paid nothing. Check the receipt for that order
+before and after the refund.
+
 **Prove each claim.** An independent checker should try to disprove it.
-Start with the owner's words. Which result did they ask to change? Which
-nearby case should still work? A difference from the old code can be the
-point of the change. A search that found no callers can miss a public export.
+Before calling a difference a regression, show which promise still
+requires the old result. A design rule can say who decides the balance
+without specifying the amount. Keep its remedy within that rule.
+Distinguish reading code from running a test. A search that found
+no callers can miss a public export.
 
 | Claim | Evidence |
 | --- | --- |
 | A caller gets the wrong result | Follow a possible input through guards and helpers to the code that uses the result. Compare the same case before and after. |
-| The change breaks a written design rule | Identify the rule and where the work happens. If loans must own fee policy, moving the calculation into the queue breaks that rule even when every fee is correct. |
-| A policy now has two implementations | Give a reachable input where each site decides the outcome. A check that repeats an earlier guarantee may be redundant without deciding anything. Show which caller a fix to one site would miss. |
+| The change breaks a written design rule | Name the rule and locate the decision. If the loans module owns fee policy, the queue can supply the dates. Choosing the fee in the queue breaks the rule even when every fee is correct. |
+| A policy now has two implementations | Trace an input to each independent decision and the caller that uses it. Show which caller a fix in just one place would miss. A check that repeats an earlier guarantee decides nothing. |
 
 **Show why the decisions must agree today.** A quote for our locker and
 the final charge for that locker must follow the same tariff. If each computes
 the price independently, changing only the charge leaves a customer with a
 stale quote. A partner's warehouse can have its own tariff even when the math
-is identical. Leave it alone. A written design rule can still require a
-particular owner for the calculation even when every price is right.
+is identical. Leave it alone. Two interfaces can also use different
+fields to ask the same owner for a price. Follow the value to the code
+that uses it before calling that a second pricing rule.
 
 ## What does the author need?
+
+**Write like a teammate who found the bug.** The title names the fault.
+Point to the line that explains it. Give the smallest input that still
+fails, including the [arguments that trigger it](research/diagnostics.md#keep-the-argument-that-makes-it-fail).
+Show what the caller gets in the units the code uses. Skip praise, severity
+labels and internal reviewer discussion. In “Done when”, give the result that
+would prove the fix. Use a second sentence for a distinct check. See the
+[timeout example](research/diagnostics.md).
 
 **Make the next check obvious.** Ask what would still fail after the most
 obvious partial fix. Lead with a small example the author can try. Point
@@ -71,35 +88,54 @@ to preserve. Let the author choose the implementation.
 [Staged migrations](goals.md#choose-the-design-you-want-to-keep) can move one
 caller at a time.
 
+**Try interrupting the recovery.** A command interrupted while running
+prints a newline and exits with status 1. Interrupt the newline itself.
+Does the caller still get 1? A requested exit of 12 should still give 12.
+“Handle interruptions” alone lets the author fix the first path and
+break the second.
+
 **Try the next call with existing state.** Suppose guests may see only events
 since joining. An editor downloads the full history, then becomes a guest.
 A fresh export may respect the cutoff while a cached download still returns
 everything. Check both routes as a guest and again when the editor role returns.
 
-For example, a validator misses a negative quantity in a batch.
+**Keep the result when combining findings.** Group findings one fix settles.
+Each finding belongs to at most one group. If rules demand incompatible
+results for the same input, state what they agree on and ask the owner
+to choose between the outcomes. Two proposed fixes for one result can both work.
 
-> Loading writes `Qty` at `.count`. Validation looks for `count` at the root,
-> so `-1` gets through. Trace both paths to the same field. Check that row 1
-> reports an error for `Qty` and keeps the valid field beside it.
-
-The example gives the author a way to check their own fix. Requiring a
-particular helper would make them defend other valid solutions.
-
-**Keep the evidence when combining findings.** Show the line and
+Keep each distinct outcome in “Done when”. Suppose the owner says an
+empty label hides the name. “Stop at the first matching label” still
+leaves room to display the wrong name. Give
 [an example the author can try](research/repair.md#compare-the-advice).
-For behavior, give the input, what the caller gets and what they should get.
-Distinguish reading code from running a test. Drop unsupported claims from
-the title, evidence, explanation and completion condition together.
-Combine findings one fix settles. Keep independent defects separate.
 
-**A correction must reach the author.** If a reply disproves part of
-a finding, check the remaining request against the original example.
+> An empty label hides the name in that market. The lookup finds the
+> empty string, but the page replaces it with the original name.
+>
+> **Done when** both the page and the product list show a blank name for
+> `{"fr-CA": "", "fr": "Thé"}` in `fr-CA`. Remove the `fr-CA` key and both
+> show “Thé”. The item stays available in both cases.
+
+**A correction must reach the author.** Show the latest decision for each
+open finding. If a reply disproves part of it, check what remains against
+the original example. Drop unsupported claims from the title, evidence,
+explanation and “Done when” together.
+
+Before asking the author to undo a fix, point to the requirement that
+rules out the current result. The previous implementation shows what
+used to happen. The owner may have asked to change it.
+
 The [Rich review](../workspaces/evals/README.md#what-got-in-the-way)
 conceded that the default should stay and still told the author to
 change it. A valid objection to a new option cannot justify that demand.
 
-“Done when” states the required outcome. Leave the implementation open unless
-the rule specifies it. For the [loan lists](../workspaces/evals/cases/loans-that-have-ended.yaml),
+**Leave the implementation open** unless the rule specifies it. Before
+asking to delete an unused option, check whether an existing caller should
+use it. An exit helper can take an optional message. If the only callers
+print errors, trace the successful exit too. It may need the same protection
+without a message. Removing the option alone leaves that failure in place.
+
+For the [loan lists](../workspaces/evals/cases/loans-that-have-ended.yaml),
 hard-coding 200 would remove an unused option but still hide loan 201.
 
 > **Done when** the unused limit option is gone, all active loans appear in due
@@ -107,18 +143,20 @@ hard-coding 200 would remove an unused option but still hide loan 201.
 
 ## What changes after an edit?
 
-**Keep the finish line stable.** “Done when” describes the owner's rule.
-If the reviewer got it wrong, correct it. Otherwise close the finding as
-soon as the repair meets it. Never require the author's fix to resemble
-the reviewer's suggestion.
+**Keep the expected result stable.** Close the finding as soon as a repair
+meets the rule, however the author did it. To reverse a decision, show
+the rule, request or code that disproves it. Rewriting a test to expect
+a fallback name doesn't settle whether the owner wanted a blank label.
 
-**Check the original promise.** Trace the example and each named caller
-through the repair. If the patch singles out one case, try another that
-should work for the same reason. A parser that handles a semicolon can
-still [break on a comma](research/next-case.md). Keep the original
-working case too. For a design repair, locate the
-decision and follow each caller to it. Check the full selected diff.
-Link any continuing breach to its earlier finding and refresh the evidence.
+**Check the original promise first.** Trace the example and each named
+caller through the repair. For a new caller, read its guards. An input
+it rejects before delegation cannot prove the old problem persists.
+If the patch singles out one case, try another that should work for the
+same reason. A parser that handles a semicolon can still
+[break on a comma](research/next-case.md). Keep the original working
+case too. For a design repair, follow each caller to the decision.
+Check the full selected diff. Give the earlier finding number and
+current evidence together for any continuing breach.
 
 **Explain a late finding.** Show what the repair broke, which premise changed
 or what the previous review missed. A checker can supply missing proof. When

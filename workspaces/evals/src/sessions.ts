@@ -1,6 +1,7 @@
 // Both session runners verify a pass against the exact tree the author submitted.
 import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { issuesFile } from "@tenet/cli/cli";
 import { freeze } from "@tenet/cli/git";
 import { tenetFolder } from "@tenet/cli/memory";
@@ -178,14 +179,24 @@ export async function compare<T>(index: number, run: (arm: Arm) => Promise<T>) {
   return { order, ...outcomes };
 }
 
-export async function followUp<T>(
-  first: { passed: boolean },
-  solved: () => Promise<boolean>,
-  attempt: () => Promise<{ result: T }>,
+// One request in one trial. A fresh author should never break a tie between identical submissions.
+export function followUp<T extends { cost: number }>(
+  solved: (files: Files) => Promise<boolean>,
+  attempt: (files: Files) => Promise<{ result: T }>,
 ) {
-  if (!first.passed) return;
-  const alreadySolved = await solved();
-  return { alreadySolved, result: alreadySolved ? undefined : (await attempt()).result };
+  const seen: { arm: Arm; files: Files; result: T | undefined }[] = [];
+  return async (arm: Arm, first: { passed: boolean }, files: Files) => {
+    if (!first.passed) return;
+    const prior = seen.find((entry) => isDeepStrictEqual(entry.files, files));
+    if (prior) {
+      const result = prior.result && { ...prior.result, cost: 0, reusedFrom: prior.arm };
+      return { alreadySolved: !result, result };
+    }
+    const alreadySolved = await solved(files);
+    const result = alreadySolved ? undefined : (await attempt(files)).result;
+    seen.push({ arm, files, result });
+    return { alreadySolved, result };
+  };
 }
 
 // Audit earlier reviews after the timer stops. Only final verification counts against the author.

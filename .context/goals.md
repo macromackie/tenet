@@ -6,11 +6,11 @@ description: What a good review changes for the owner, the author and the next p
 
 # Goals
 
-**An agent should want to run Tenet on every diff.** The first priority is to
-help the author finish without slowing them down. A fast command that sends
-the author on a needless detour still costs time. We accept that some bugs
-will get through. Chasing perfect coverage at the expense of everyday use
-defeats the purpose.
+**An agent should want to run Tenet on every diff.** Our first priority
+is to help the author finish without slowing them down. A fast command
+that sends the author on a needless detour still costs time. We accept
+that some bugs will get through. Chasing perfect coverage at the expense
+of everyday use defeats the purpose.
 
 ## Convergence
 
@@ -19,31 +19,29 @@ Aim for one run on a clean diff and two when the author needs to fix something.
 A third should be unusual. These are goals. A proven breach stays open for
 as long as it takes to settle it.
 
-- **First review.** Give the author the evidence to fix related issues together.
-  Name the smallest check that would expose an incomplete repair and the
-  behavior to preserve. Let the author choose the implementation.
+- **First review.** Give the author enough evidence to fix related issues together.
+  Pair the smallest input that exposes a partial fix with the result the caller
+  needs. Add another case only if it rules out a different mistake. Protect the
+  nearest working case. Let the author choose the implementation.
 - **After the fix.** Recheck the original promise on the current diff. Accept
   a different solution that satisfies it. Keep corrections and exceptions
   while their premises hold. Never turn a suggestion into a new requirement.
 - **Another round.** Explain what still fails, what the edit broke, which
   premise changed or what the last review missed. If a different design merely
-  seems nicer now, the author has no more work to do on that point.
+  seems nicer now, the author has no more work to do on that point. A new
+  comparison base alone cannot overturn a decision.
 
-[Measure the whole session](evaluation.md#measure-convergence), including
-replies and retries. Investigate every fourth run. Measure reviews of
-existing code (`tenet --all`) separately.
-
-**Judge the whole change.** Tenet earns its time when it prevents a mistake
-the author would ship, saves them work or makes the next change easier.
-A correct finding can still cost more than it saves. Count the time spent
-understanding it, checking the claim and recovering from a bad suggestion.
-If authors routinely have to defend sound work, fix that before adding coverage.
+[Measure the whole session](evaluation.md#measure-convergence). Did review
+start in time to help? Did the first sound repair pass? What did the author
+still have to do after a pass? Investigate every fourth run. Measure reviews
+of existing code (`tenet --all`) separately.
 
 ## What matters most
 
 1. **Protect the author's time.** Compare the same work with and without Tenet.
    Count waiting, reading, testing, edits and replies. Check the slowest sessions
-   and the ordinary clean diff. A false alarm can cost both time and working code.
+   and the ordinary clean diff. Even a correct finding can cost more than
+   it saves. If authors routinely have to defend sound work, fix that first.
 2. **Keep it easy to use.** Give the author one short path from evidence to a
    decision. Prefer removing a question, setting or step. Put hard cases in
    the evals before adding anything to the review.

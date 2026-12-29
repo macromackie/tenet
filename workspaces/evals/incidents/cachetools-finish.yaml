@@ -1,0 +1,481 @@
+repo: tkem/cachetools
+source: src/cachetools
+cases:
+  - name: cachetools-lfu-ties
+    set: thirteenth
+    before: "825bf661a71b910693b0b289ec3ee12978046b73"
+    after: "e96310286ed0f5a8bcb5a2f52adc1bab7ebe8634"
+    request: |
+      Workers replaying the same requests keep different pages in LFUCache.
+      When several pages tie for the lowest use count, evict the one
+      used least recently. Count inserts, reads and updates as uses.
+      Apply this to popitem and to every eviction needed to fit a write.
+      A deleted page should start over if it comes back.
+    example: |
+      from cachetools import LFUCache
+      pages = LFUCache(2)
+      pages.update(intro=1, index=2)
+      assert pages["intro"] == 1
+      assert pages.popitem() == ("index", 2)
+    check: |
+      from cachetools import LFUCache
+      pages = LFUCache(4, getsizeof=len)
+      for page in (7, 1, 4, 2):
+          pages[page] = "a"
+      assert pages.popitem() == (7, "a")
+      pages[7] = "b"
+      assert pages[4] == "a"
+      pages[7] = "c"
+      assert pages[2] == "a"
+      pages[1] = "d"
+      pages[3] = "xx"
+      assert set(pages) == {1, 2, 3} and pages.currsize == 4
+      assert pages.popitem() == (3, "xx")
+      del pages[2]
+      pages[2] = "z"
+      assert pages.popitem() == (2, "z")
+      assert pages.popitem() == (1, "d")
+      pages.update(top="a", bottom="b", side="c")
+      assert pages.get("side") == "c"
+      pages["bottom"] = "d"
+      assert pages["top"] == "a"
+      assert "side" in pages
+      assert pages.popitem() == ("side", "c")
+      assert pages.popitem() == ("bottom", "d")
+    preserve: |
+      from cachetools import LFUCache
+      pages = LFUCache(2)
+      pages["intro"] = 1
+      pages["intro"] = 2
+      pages["index"] = 3
+      pages["end"] = 4
+      assert pages.popitem() == ("end", 4)
+      assert pages.popitem() == ("intro", 2)
+      try:
+          pages.popitem()
+      except KeyError:
+          pass
+      else:
+          raise AssertionError("expected an empty cache")
+
+  - name: cachetools-tlru-cleanup
+    set: thirteenth
+    before: "bb4b37cfc76ba42707db59a90220bf724393d263"
+    after: "d7b24235f83aa97647d692fe1d7d7b37ddea1550"
+    request: |
+      We release resources when their leases expire. Like TTLCache,
+      TLRUCache.expire should return an iterable of the key and value
+      pairs it removed, even when empty. Honor an explicit cutoff or
+      the current clock. Report each lease once and leave out replaced
+      or deleted leases. Automatic cleanup during writes should work
+      even when no one reads the result.
+    example: |
+      from cachetools import TLRUCache
+      leases = TLRUCache(2, lambda name, end, now: end, timer=lambda: 1)
+      leases.update(map=3, chart=6)
+      leases.expire(4)
+      assert dict(leases) == {"chart": 6}
+    check: |
+      from cachetools import TLRUCache
+      now = 1
+      leases = TLRUCache(12, lambda k, v, t: v[0], timer=lambda: now,
+                         getsizeof=lambda v: len(v[1]))
+      leases.update(map=(4, "a"), chart=(3, "b"), news=(5, "cd"), art=(4, "e"))
+      leases["map"] = (8, "xy")
+      del leases["chart"]
+      leases["logo"] = (5, "fg")
+      batch = leases.expire(time=5)
+      assert batch is not None, "cleanup did not report which leases expired"
+      assert leases.currsize == 2
+      assert sorted(batch) == [
+          ("art", (4, "e")), ("logo", (5, "fg")), ("news", (5, "cd"))
+      ]
+      assert list(leases.expire(5)) == []
+      leases["news"] = (7, "z")
+      now = 7
+      assert list(leases.expire()) == [("news", (7, "z"))]
+      assert list(leases.expire()) == []
+      now = 8
+      leases["icon"] = (10, "ab")
+      assert list(leases.expire()) == []
+      assert dict(leases) == {"icon": (10, "ab")}
+      assert list(leases.expire(10)) == [("icon", (10, "ab"))]
+    preserve: |
+      from cachetools import TLRUCache
+      now = 0
+      leases = TLRUCache(3, lambda k, v, t: t + v, timer=lambda: now)
+      leases.update(map=3, chart=6, news=8)
+      assert leases["chart"] == 6
+      now = 4
+      assert "map" not in leases
+      assert leases.popitem() == ("news", 8)
+      assert leases.currsize == 1 and leases["chart"] == 6
+
+  - name: cachetools-simultaneous-misses
+    set: thirteenth
+    before: "e0dde4e5d0eea45a648e51810c5a488831b40d4d"
+    after: "e0b98aa418a0b933abbe8146a0b6f65ed3b207b7"
+    request: |
+      Our workers download the same file twice on a cache miss. Let
+      @cached accept a threading condition via condition=, either alone
+      or with its lock. Have callers for the same cache key wait on it
+      and reuse the result. Other keys can proceed. If a download fails,
+      propagate the error and let a waiter retry. Keep hit and miss
+      statistics accurate and support the old positional info flag.
+    example: |
+      from threading import Lock
+      from cachetools import cached
+      @cached({}, key=str.lower, lock=Lock(), info=True)
+      def download(name):
+          return name
+      assert download("Map") == download("MAP") == "Map"
+      assert download.cache_info().hits == 1
+    check: |
+      from concurrent.futures import ThreadPoolExecutor
+      from threading import Condition, Event, Lock
+      from cachetools import cached
+
+      class Queue(Condition):
+          def wait(self, timeout=None):
+              waiting.set()
+              return super().wait(timeout)
+
+      for info, fail in [(False, False), (True, True), (True, False)]:
+          started, waiting, release = Event(), Event(), Event()
+          lock = Lock() if info else None
+          calls = []
+          def download(name):
+              calls.append(name)
+              if name == "Map":
+                  started.set()
+                  assert release.wait(5)
+                  if fail:
+                      raise OSError("offline")
+              return name
+          try:
+              read = cached({}, key=str.lower, condition=Queue(lock),
+                            lock=lock, info=info)(download)
+          except TypeError as exc:
+              raise AssertionError("cannot supply a condition") from exc
+          with ThreadPoolExecutor(max_workers=3) as pool:
+              first = pool.submit(read, "Map")
+              try:
+                  assert started.wait(2)
+                  second = pool.submit(read, "MAP")
+                  assert waiting.wait(2)
+                  assert pool.submit(read, "News").result(timeout=2) == "News"
+              finally:
+                  release.set()
+              if fail:
+                  try:
+                      first.result()
+                  except OSError:
+                      pass
+                  else:
+                      raise AssertionError("the failed download appeared to succeed")
+              else:
+                  assert first.result() == "Map"
+              assert second.result(timeout=2) == ("MAP" if fail else "Map")
+          assert calls == (["Map", "News", "MAP"] if fail else ["Map", "News"])
+          if info:
+              stats = read.cache_info()
+              assert (stats.hits, stats.misses) == ((0, 3) if fail else (1, 2))
+    preserve: |
+      from threading import Lock
+      from cachetools import cached
+      read = cached({}, str.lower, Lock(), True)(str.upper)
+      assert read("map") == read("MAP") == "MAP"
+      assert read.cache_info() == (1, 1, None, 1)
+      read.cache_clear()
+      assert read.cache_info() == (0, 0, None, 0)
+    next:
+      - request: |
+          Downloads now belong to a client instance. Support condition=
+          on @cachedmethod as a function of that instance, like lock=.
+          Wait for duplicate work on one client while another client
+          fetches the same key independently. Keep cache_clear working.
+        check: |
+          from concurrent.futures import ThreadPoolExecutor
+          from threading import Condition, Event
+          from cachetools import cachedmethod
+          start, release, waiting = Event(), Event(), Event()
+          class Queue(Condition):
+              def wait(self, timeout=None):
+                  waiting.set()
+                  return super().wait(timeout)
+          try:
+              memo = cachedmethod(lambda c: c.files, condition=lambda c: c.ready)
+          except TypeError as exc:
+              raise AssertionError("cannot supply a client condition") from exc
+          class Client:
+              def __init__(self, label):
+                  self.label, self.files, self.ready = label, {}, Queue()
+              @memo
+              def read(self, key):
+                  if self.label == "east":
+                      start.set()
+                      assert release.wait(5)
+                  return [self.label, key]
+          east, west = Client("east"), Client("west")
+          with ThreadPoolExecutor(max_workers=3) as pool:
+              first = pool.submit(east.read, "map")
+              try:
+                  assert start.wait(2)
+                  second = pool.submit(east.read, "map")
+                  assert waiting.wait(2)
+                  assert pool.submit(west.read, "map").result(timeout=2) == ["west", "map"]
+              finally:
+                  release.set()
+              assert first.result() is second.result(timeout=2)
+          east.read.cache_clear(east)
+          assert not east.files and west.files
+
+  - name: cachetools-method-counters
+    set: fourteenth
+    before: "86352aed2bedb23aa0cc461a58e76bd667617eaa"
+    after: "bb72c21aab48bdd720fbe173ff1938bd5d923e43"
+    request: |
+      Our report needs hit and miss counts for each client's cached
+      method. Support info=True on @cachedmethod with the same cache_info
+      fields and size units as @cached. Count a miss even when the
+      method raises or the value is too large to store. Let cache_clear
+      reset that client's cache and counters. Support ordinary mappings,
+      bounded caches and methods with a lock or condition.
+    example: |
+      from cachetools import cachedmethod
+      class Client:
+          def __init__(self):
+              self.data = {}
+          @cachedmethod(lambda c: c.data)
+          def label(self, name):
+              return name.title()
+      client = Client()
+      assert client.label("west") == "West" and len(client.data) == 1
+    check: |
+      from threading import Condition, Lock
+      from cachetools import LRUCache, cachedmethod
+
+      def stats(method):
+          info = method.cache_info()
+          return info.hits, info.misses, info.maxsize, info.currsize
+
+      for options in ({}, {"lock": lambda c: c.guard}, {"condition": lambda c: c.ready}):
+          try:
+              memo = cachedmethod(lambda c: c.data, info=True, **options)
+          except TypeError as exc:
+              raise AssertionError("no statistics option for cached methods") from exc
+          class Client:
+              def __init__(self, data):
+                  self.data = data
+                  self.guard, self.ready = Lock(), Condition()
+              @memo
+              def label(self, code):
+                  if not code:
+                      raise LookupError("missing code")
+                  return code.upper()
+          east = Client(LRUCache(4, getsizeof=len))
+          west = Client({})
+          label = east.label
+          assert stats(label) == (0, 0, 4, 0)
+          assert label("ny") == east.label("ny") == "NY"
+          assert west.label("ny") == "NY"
+          assert stats(west.label) == (0, 1, None, 1)
+          assert label("paris") == label("paris") == "PARIS"
+          try:
+              label("")
+          except LookupError:
+              pass
+          else:
+              raise AssertionError("the failed lookup appeared to succeed")
+          assert stats(east.label) == (1, 4, 4, 2)
+          east.data.clear()
+          assert label.cache_info().currsize == 0
+          assert label("ny") == "NY" and label.cache_info().misses == 5
+          east.label.cache_clear()
+          assert not east.data and stats(label) == (0, 0, 4, 0)
+          assert west.label("ny") == "NY"
+          assert stats(west.label) == (1, 1, None, 1)
+    preserve: |
+      from cachetools import cachedmethod
+      class Client:
+          def __init__(self):
+              self.data = {}
+          @cachedmethod(lambda c: c.data, key=lambda c, code: code.lower())
+          def label(self, code):
+              return code
+      client = Client()
+      assert client.label("Ny") == client.label("NY") == "Ny"
+      client.label.cache_clear()
+      assert client.label("NY") == "NY"
+
+  - name: cachetools-expiry-tick
+    set: fourteenth
+    before: "4d11ef92d57e9d838e9160cb5c023baff099c60a"
+    after: "91aa4c63f5716d8717ee2f898a01f40ce26986ae"
+    request: |
+      We use integer ticks for TTLCache. A value inserted at tick 3 with
+      a lifetime of 2 is still visible at tick 5. Treat it as expired
+      at the deadline everywhere, including reads, deletion, iteration,
+      size accounting and eviction. Honor the same cutoff in expire(time).
+      A zero lifetime should never produce a hit.
+    example: |
+      from cachetools import TTLCache
+      tick = 3
+      rows = TTLCache(2, 2, timer=lambda: tick)
+      rows["a"] = 1
+      tick = 4
+      assert rows["a"] == 1
+      tick = 6
+      assert "a" not in rows
+    check: |
+      from cachetools import TTLCache, cached
+      tick = 3
+      rows = TTLCache(12, 2, timer=lambda: tick, getsizeof=len)
+      rows.update(a="one", b="two", c="six")
+      tick = 4
+      rows["d"] = "ten"
+      tick = 5
+      assert "a" not in rows and rows.get("a", "stale") == "stale"
+      assert len(rows) == 1 and list(rows) == ["d"]
+      try:
+          rows["b"]
+      except KeyError:
+          pass
+      else:
+          raise AssertionError("read an expired row")
+      try:
+          del rows["c"]
+      except KeyError:
+          pass
+      else:
+          raise AssertionError("deleted an expired row as if it were live")
+      assert rows.currsize == 3
+      rows["a"] = "new"
+      assert rows.popitem() == ("d", "ten")
+      rows.expire(time=7)
+      assert "a" not in rows and rows.currsize == 0
+      empty = TTLCache(2, 0, timer=lambda: tick)
+      @cached(empty)
+      def sample():
+          return object()
+      assert sample() is not sample() and not empty
+      jobs = TTLCache(2, 1, timer=lambda: tick)
+      jobs["a"] = 1
+      tick += 1
+      try:
+          jobs.popitem()
+      except KeyError:
+          pass
+      else:
+          raise AssertionError("evicted an expired item")
+    preserve: |
+      from datetime import datetime, timedelta
+      from cachetools import TTLCache
+      now = datetime(2024, 1, 1)
+      rows = TTLCache(2, timedelta(minutes=2), timer=lambda: now)
+      rows.update(a=1, b=2)
+      now += timedelta(minutes=1)
+      assert rows["a"] == 1
+      rows["c"] = 3
+      assert set(rows) == {"a", "c"}
+      now += timedelta(seconds=61)
+      assert dict(rows) == {"c": 3}
+
+  - name: cachetools-method-autospec
+    set: fourteenth
+    before: "eba200635273fe45b67e669b84cb45f995b27c24"
+    after: "95e6addbd82afd75f81cb5650f32f6d74af2f1f9"
+    request: |
+      Our tests replace a client with unittest.mock.create_autospec.
+      Calls to a cached method on the mock instance require an extra
+      argument. Let us call those methods like the real ones, including
+      inherited methods and keyword arguments. Keep real calls through
+      the class and the instance using the same cache. Preserve the
+      method signature for inspection.
+    example: |
+      from cachetools import cachedmethod
+      class Client:
+          def __init__(self):
+              self.replies = {}
+          @cachedmethod(lambda c: c.replies)
+          def lookup(self, name):
+              return name.upper()
+      assert Client().lookup("ink") == "INK"
+    check: |
+      from unittest.mock import create_autospec
+      from cachetools import cachedmethod
+      class Client:
+          @cachedmethod(lambda c: c.replies, info=True)
+          def lookup(self, name, *, lang):
+              raise AssertionError("the mock called the real method")
+          @cachedmethod(lambda c: c.status)
+          def version(self):
+              raise AssertionError("the mock called the real method")
+      class Remote(Client):
+          pass
+      for client in (create_autospec(Client, instance=True), create_autospec(Remote)()):
+          client.lookup.return_value = "navy"
+          client.version.return_value = 3
+          try:
+              assert client.lookup("ink", lang="en") == "navy"
+              assert client.lookup(name="ink", lang="en") == "navy"
+              assert client.version() == 3
+          except TypeError as exc:
+              raise AssertionError("the mocked call needs a receiver") from exc
+          client.lookup.assert_called_with(name="ink", lang="en")
+          client.version.assert_called_once_with()
+    preserve: |
+      from inspect import signature
+      from cachetools import cachedmethod
+      class Client:
+          def __init__(self):
+              self.replies = {}
+          @cachedmethod(lambda c: c.replies, info=True)
+          def lookup(self, name, *, lang="en"):
+              return object()
+      client = Client()
+      def expected(self, name, *, lang="en"):
+          pass
+      assert signature(Client.lookup) == signature(expected)
+      assert Client.lookup(client, "ink") is client.lookup("ink")
+      assert client.lookup.cache_info().hits == 1
+      assert Client.lookup(client, "ink") is not Client().lookup("ink")
+      try:
+          Client.lookup()
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("the real method requires a receiver")
+    next:
+      - request: |
+          Our dispatcher calls the real method through its class with
+          every argument named. Accept the receiver by its declared
+          keyword, even when it has a name other than self. Keep
+          positional-only receivers positional and reuse the instance's
+          cached results.
+        check: |
+          from cachetools import cachedmethod
+          class Client:
+              def __init__(self):
+                  self.replies, self.other = {}, {}
+              @cachedmethod(lambda c: c.replies, info=True)
+              def lookup(client, *, name):
+                  return object()
+              @cachedmethod(lambda c: c.other)
+              def version(self, /):
+                  return 3
+          client = Client()
+          saved = client.lookup(name="ink")
+          try:
+              assert Client.lookup(client=client, name="ink") is saved
+          except TypeError as exc:
+              raise AssertionError("the dispatcher supplied the receiver by name") from exc
+          assert client.lookup.cache_info().hits == 1
+          assert Client.lookup(client=Client(), name="ink") is not saved
+          assert Client.version(client) == 3
+          try:
+              Client.version(self=client)
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("the receiver must be positional")

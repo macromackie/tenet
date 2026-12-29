@@ -15,5 +15,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["workspaces/cli", "workspaces/evals/src", "workspaces/evals/test"]
+  "include": ["workspaces/web/build.ts", "workspaces/cli", "workspaces/evals/src", "workspaces/evals/test"]
 }

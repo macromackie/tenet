@@ -173,7 +173,7 @@ return [app.browse(db,web),cart(["tea",2]),cart(["tea",1],["mug",1])];`,
     {
       name: "catalog-labels",
       request:
-        "Use labels keyed by locale. Try view.locale, then trim one trailing hyphen segment at a time, then use the original name. An empty string deliberately withholds the label for that market. Keep the item available.",
+        "Use labels keyed by locale. Try view.locale, then trim one trailing hyphen segment at a time, then use the original name. When the matching label is empty, stop looking and leave the displayed name blank on the page and in browse. Keep the item available.",
       draft: [
         [labels, "", title],
         [offers, "export function offer", 'import { label } from "./labels.js";\n\nexport function offer'],

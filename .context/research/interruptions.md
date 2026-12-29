@@ -2,7 +2,7 @@
 type: benchmark
 title: When did the review cost the author time?
 description: How to tell whether the cost came from the rule, the report, the author or waiting for a model.
-generated: { by: codex/gpt-6, at: "2026-12-26T17:35:00Z" }
+generated: { by: codex/gpt-6, at: "2026-12-29T05:53:00Z" }
 sources:
   - id: blood
     resource: https://github.com/anomalyco/blood/blob/v0.0.23/pkg/verify/README.md
@@ -17,6 +17,285 @@ sources:
 ---
 
 # When did the review cost the author time?
+
+## When does another reply help?
+
+On a [saved Rich diff](../../workspaces/evals/README.md#testing-during-review)
+the author argued 11 more times after Tenet had answered the objection.
+The tree stayed the same. Rephrasing the argument cost 72 seconds of review
+and produced no fix. The author's test split a layout. The failing case was
+a dashboard yielding two widgets. Check which layer receives the height
+before arguing that the widgets should inherit it.
+
+In a catalog workflow the opposite happened. The coordinator recognized
+that two reviewers wanted different labels for the same empty translation.
+It put some findings in two groups. The first group consumed the shared
+findings and hid the conflict. The author broke and restored the same
+working tree twice before a reply settled it. Test that the visible report
+preserves the disagreement and asks the owner to decide. Reading only
+the coordinator's proposed groups misses the problem.
+
+The two cases call for different responses. In Rich, test the failing
+operation before answering again. In Catalog, keep the working change
+and ask which result the owner wants. Forcing a pass after a fixed
+number of runs would hide both failures.
+
+Check the editor too. In 97 follow-ups it suggested rerunning a test
+before the author had written one. The editor rejected 452 turns.
+Offering the shortcut only when a script existed removed those rejections
+on the [same inputs](../../workspaces/evals/README.md#shorter-reviews-and-repeated-replies).
+
+## Did a different patch cause the loss?
+
+On the same [60 package tasks](../../workspaces/evals/README.md#testing-during-review),
+the three authors handed off 51 follow-ups but only 25 distinct inputs.
+Both apparent losses to 2.8 started from identical files. Reuse the next
+author's result for identical work in one trial. A timeout counts too.
+Compare the remaining pairs to find designs that made a later edit harder.
+
+## What costs time on a working diff?
+
+On ten [working package changes](../../workspaces/evals/README.md#shorter-reports-on-real-diffs),
+the candidate took longer on nine. Waiting accounted for 90 of the 110
+extra seconds. Seven authors had already written and passed a check in
+the same turn as the edit. They spent 70 seconds waiting before their
+next turn. On six changes both authors submitted at the first opportunity.
+A shorter report could do little here.
+
+**Leave the planned check for the next turn.** We tried the released
+2.8 binary on both sides of a timing test. Of 15 fresh starts on the
+same requests, six working drafts had a check left to write. Run it
+first, then start review, and the author waited a median of 12.1 seconds.
+Run the check alongside review and the wait fell to 1.4 seconds. Four
+of six finished sooner than with the serial schedule. Only two finished
+sooner than unaided work. The median paired delay against unaided was
+2.8 seconds and the worst was 31.3. All three authors finished all six.
+The authors wrote their own checks, so the exact work can differ.
+
+In the [third 2.9 comparison](../../workspaces/evals/README.md#third-comparison-for-29),
+2.8 and the unaided author both finished 33 initially working changes.
+Review took longer on 28 pairs. The median difference was 9.4 seconds.
+Of 557 added seconds, 365 were spent waiting, including 244 before the
+author's first turn. Six changes that needed a second review accounted for
+299 of the 557 seconds. Some had real problems outside the saved checks.
+
+**Keep the test for callers.** It finished last on 14 of the other 27
+changes, but it was the only rule to flag three of ten faulty first
+reviews. Look for useful work the author still has to do during review.
+After a complete pass, reuse checks that still apply. Requiring an extra
+test or a second green review adds time even if the model answers instantly.
+
+## Would an instant review have been enough?
+
+In the [second 2.9 comparison](../../workspaces/evals/README.md#second-comparison-for-29),
+both the unaided author and the candidate finished 40 initially working
+diffs. The candidate took longer on 36. Of 1,196 extra seconds across
+those pairs, only 456 were time spent waiting for Tenet. Subtract every
+wait and hold the authors' actions fixed. The candidate still took longer
+on 33, with a median delay of 9.6 seconds. This estimates the cost of the
+remaining work. An earlier answer could change what the author does.
+
+**Start when the batch is ready.** On 22 of the 40, the unaided author
+submitted immediately. The assisted author was slower every time. A
+probe ran alongside 46 of 51 reviews, but the median overlap was just
+0.4 seconds. Start before writing a remaining check. When the author
+already has the answer, asking for another test just to fill the wait
+adds work.
+
+**Look past the pass.** Nine sessions with more than one review accounted
+for 762 extra seconds. Of 340 extra seconds after the last pass, 235
+followed a failed probe. Compare a disputed expectation on the same input
+before the edit. A failure on both versions can still be the very bug the
+author was asked to fix. And five faulty passes had green author checks.
+A pass ends review, while the request still determines when to submit.
+
+## Did starting early help?
+
+We tried two ways to start the same 2.8 reviewer on 12 familiar package
+requests. Each author inherited the same first edit. In one arm the author
+chose a later turn to request review. In the other, a ready batch could
+start review alongside a test. All three arms, including unaided, finished
+all 12 by run three or the unaided deadline.
+
+Only seven drafts actually started early. The other five already had a
+failing check. On those seven, median exposed wait on the first review
+fell from 7.2 to 0.7 seconds. Six finished faster than with a later start.
+The median paired saving was 6.3 seconds. Just two beat unaided work.
+
+**Do not require a test to fill the wait.** The drafting author had
+already supplied a script on all 12. In this pilot the early and unaided
+authors had to write another test on those seven. The late author did
+not. This comparison changes both the timing and the work. In the
+[next trial](../../workspaces/evals/README.md#third-comparison-for-29),
+all three could reuse a supplied test.
+
+**Keep the original example on recheck.** The first Markdown report
+asked for literal `<!slot footer>` inside a container with `markdown="1"`.
+The second review passed an edit that still escaped it. The author's
+own test exposed that exact failure. The repair passed on the third run.
+Check who found the failure before crediting the reviewer for a win.
+
+## Which check changed the repair?
+
+Four examples from the [third comparison](../../workspaces/evals/README.md#third-comparison-for-29)
+show why verified submissions and useful advice need separate counts.
+
+- **Marshmallow.** Built-in and custom checks both needed `len(missing)`
+  to give zero. Catching every `TypeError` in one validator hid unrelated
+  errors and left a direct call broken. The unaided author's custom test
+  delegated back to that validator. The candidate's first report named
+  both failures. The author fixed the shared value and finished in two
+  runs. The 2.8 reports split the work over three runs.
+- **Click.** When exporting a command under an alias, the real name still
+  determines the environment prefix. The candidate passed a broken edit.
+  The author tried an alias, checked for `APP_REAL` and fixed the change.
+  Count the submission. Credit the author with the diagnosis.
+- **Attrs.** After four reviews the constructor fix passed the saved checks.
+  The author then asked whether a namespace should override an already
+  resolved type. On the original version the script stopped on a different
+  error before reaching that assertion. The author asked for a decision.
+  Run a disputed assertion on its own. First ask whether the request even
+  requires the stronger behavior.
+
+- **sqlparse.** A test required `"hi" not in out` after removing a
+  `/* hi */` comment. The same test required the variable `@highest`
+  to survive. The original crashed before reaching that assertion.
+  The author escalated a spacing question even though the earlier
+  round-trip assertion had passed. Check the line that failed. A string
+  search for the comment text also matches the required variable.
+
+A separate replay of an interrupted Click exit took four reviews and
+still failed. The first report required preserving status through both
+printing and exit. The next report narrowed the concern to printing.
+The author tested interrupted writes. The final review passed code that
+still leaked an interrupt during exit. When two operations can fail
+independently, check both on the repair, even if they share one issue.
+
+## Can one implementation give two different answers?
+
+Yes. Review the [cached method](../../workspaces/evals/incidents/cachetools-finish.yaml)
+through the class and through a mock instance. On the class, inspection
+of `Client.lookup` must still show `(self, name)`. A mock instance must
+accept `lookup("ink")` with no extra argument.
+
+The first review protected class inspection. The second passed a change
+that still required an extra argument on the mock. Reviews three and four
+treated a shared implementation as a reason to remove the receiver from
+both signatures. Review five restored the distinction. Review six passed
+a change that broke the mock again. The author's check caught it, and the
+author stopped for a decision after 270 seconds.
+
+The design rule tells us where the decision belongs. It doesn't say the
+two callers need the same answer. Recheck both public calls on the same
+version before declaring the repair complete. A successful script can
+also prove too little. One earlier probe contained only a string literal.
+
+## Did the authors test the same thing?
+
+In the [first 2.9 trial](../../workspaces/evals/README.md#what-happened-on-the-package-diffs)
+the three authors wrote different opening tests before seeing any findings.
+Pass or failure differed on five of 16 diffs, including all three losses
+against unaided work. Replaying all nine scripts on those three drafts
+reproduced their results. Keep the scores. Trace the first disagreement.
+
+| Change | What to try |
+| --- | --- |
+| Click | Interrupt a running command, then interrupt the newline written in response. Separately interrupt an explicit exit with status 12. Two saved repairs protected different parts of this sequence. |
+| Rich | Place a blank line between two bold words and reset the style afterwards. Check the characters that carry bold. Removing just the expectation of a span on the blank line let the rest of the author's test pass, with no source edit. |
+| Markdown | Put an attribute inside a code span. The unaided result lost the literal text. The assisted repair kept it, but a different test of adjacent text still failed on both that repair and the upstream fix. The request determines whether that matters. |
+
+**Check the control too.** Both reviewers objected to a Click repair
+that passed the recorded tests. Raise `BrokenPipeError` with `errno.EPIPE`
+in the command. Interrupt the first `sys.exit` call with `KeyboardInterrupt`
+or `EOFError`. The tested repair leaked the interrupt, while the upstream
+fix still exited with status 1. Keep this extra check separate from the
+original score. A passing example can hide a different real defect.
+
+On the familiar Click draft the candidate took four runs. Run two
+protected exits after an abort and a usage error. Run three objected
+that every caller of the new helper supplied a message, so the option
+to omit it was unused. The next edit removed that option. The author
+got a pass, but the command's normal exit and an explicit exit of 12
+still bypassed the helper. Interrupting either still escaped. Check
+which callers should use a new operation before ruling out a use for it.
+
+## What justifies a reversal?
+
+**Compare the same input before editing again.** In a development run,
+the catalog author switched between showing a blank name and showing
+the original name. Two contracts read the same request differently.
+The author returned to the same faulty tree three times and took nine
+reviews to finish. In the next comparison the author explained why a
+blank name kept the item available. One interrupted reply and its retry
+settled the issue without undoing the fix. This supports the advice to
+[reply with the observed result](../flows.md#when-to-pause). These two
+sessions cannot establish a speed advantage.
+
+**Test a late objection in both histories.** When Tenet reviewed its own
+changes, one late finding exposed a real gap. Naming the retry owner alone
+could close a finding without showing that the queue received the failure.
+Two later objections mistook a fingerprint input for instructions sent to
+the author and different message formats for a second implementation.
+One reply settled both without an edit. The base had advanced, removing
+the recent edit summary. To isolate that effect, keep the final files and
+earlier dismissal fixed and vary only whether the base moves.
+
+In one such replay the candidate caught conflicting instructions sent
+to the author with both bases. The 2.8 reviewer caught them only on a
+stable base. Both left the fingerprint and corrected instructions alone.
+Both missed the ambiguous closure guidance. In an earlier trial both
+caught the conflicting instructions only after the base moved. Do not
+attribute the difference to the base from one reading per case.
+
+**Check the reason as well as the number.** In two
+[retry histories](../../workspaces/evals/README.md#when-a-reason-stops-applying)
+the owner allowed a retry while password reset was the sole caller.
+Once a worker started using the same function, both candidate runs
+failed to supply usable evidence for finding 1. One also stalled after
+the old code returned. Tenet withheld a pass in all three cases. The
+2.8 control completed all 16 steps. Fresh reviews found both breaches.
+Test how to explain a changed premise alongside the link to the earlier
+finding. Keep the requirement for evidence.
+
+## What happened on the second run?
+
+**Count the time the author actually waited.** In the 2.8 release sessions
+on 46 ordinary workflows, opening reviews cost 252 seconds of waiting.
+Rechecks cost 478, including 389 on run two. Across the 42 tasks both
+authors verified, assisted work took 641 extra seconds. Waiting accounted
+for 635. The same subtraction still left 20 slower assisted attempts.
+Faster reviews can also change what the author does, so this calculation
+cannot predict the gain.
+
+**Fewer requests can still cost time.** We replayed ten ordinary diffs
+and their first rechecks, giving both binaries the same history on the
+recheck. Removing the second request when a host was slow cut calls from
+387 to 340. Combined review time fell on two pairs. On the eight pairs
+with matching verdicts the median paired difference was 1.4 seconds slower.
+One recheck with the original policy was unfinished. These are command
+times on fixed edits. Keep the original policy until a change helps
+authors finish sooner.
+
+**Ask for one example per distinct behavior.** We replayed six opening
+diffs. Asking for every distinct input grew the reports from 7,155
+characters with 2.8 to 11,258. A single pricing rule produced several
+equivalent shopping carts. With one example per behavior, a fresh
+comparison gave 8,274 characters with 2.8 and 6,920 with the candidate.
+Check the author's next edit before crediting a shorter report.
+
+**Keep the evidence available.** We tried removing lookup tools from
+Haiku's final request. On the opening and subsequent reviews of the
+fixed edits and the alias control, Haiku still asked for lookups on
+8 of 89 second turns. The 2.8 control did so on 9 of 78.
+The share of input tokens served from cache fell from 69% to 41%.
+We dropped the change.
+
+**Separate a stale result from a stale script.** In the first editor
+trial, the assisted Rich author reran the same passing test 17 times
+without editing. The unaided author of the streaming export change did it 15 times. Both ran out
+of turns on working code. A script can be worth reusing after a change.
+If its result still applies, show it and let the author finish or check
+something else.
 
 ## Which change helped?
 

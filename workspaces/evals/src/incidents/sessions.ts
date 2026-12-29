@@ -18,7 +18,7 @@ import {
 } from "../sessions.ts";
 import { type Case, selectIncidents, verify } from "./cases.ts";
 import { execute, loadSource } from "./environment.ts";
-import { attempt, captureDraft, type Capture, inputs, makeDraft, sessionContracts } from "./experiment.ts";
+import { attempt, captureDraft, type Capture, contractsFor, inputs, makeDraft } from "./experiment.ts";
 import { sessionReport } from "./report.ts";
 
 type Job = { task: Case; source: Parameters<typeof makeDraft>[2]; capture?: Capture | undefined };
@@ -60,7 +60,7 @@ async function prepare({ task, source, capture }: Job) {
   const base = await loadSource(task.repo, task.source, task.before);
   const draft = await makeDraft(task, base, source, capture);
   const request = task.request + "\n\n## Public example\n\n```python\n" + task.example + "\n```\n";
-  const checkout = { ...base, ...sessionContracts, "REQUEST.md": request };
+  const checkout = { ...base, ...contractsFor(task, "session"), "REQUEST.md": request };
   return { base, checkout, draft, capture };
 }
 
@@ -74,6 +74,13 @@ async function sessions(
   const { base, checkout, draft, capture } = start;
   const resume = (session: Session) =>
     attempt(task, draft.files, { base, session: { ...session, authorLed }, resume: capture });
+  const followUps = (task.next ?? []).map((follow) => ({
+    request: follow.request,
+    run: followUp(
+      async (files) => (await execute(files, follow.check)).ok,
+      (files) => attempt(task, files, { session: {}, next: follow }),
+    ),
+  }));
 
   async function run(arm: Arm) {
     const rounds: Round[] = [];
@@ -94,12 +101,8 @@ async function sessions(
     const scores = await scoreSession(initial.result, rounds, grade, draft.result.checks.correct);
     const first = { ...initial.result, ...scores };
     const next = [];
-    for (const follow of task.next ?? []) {
-      const outcome = await followUp(
-        first,
-        async () => (await execute(initial.files, follow.check)).ok,
-        () => attempt(task, initial.files, { session: {}, next: follow }),
-      );
+    for (const follow of followUps) {
+      const outcome = await follow.run(arm, first, initial.files);
       if (outcome) next.push({ request: follow.request, ...outcome });
     }
     return { first, next };

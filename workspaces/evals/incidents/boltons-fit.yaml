@@ -1,0 +1,394 @@
+repo: mahmoud/boltons
+source: boltons
+cases:
+  - name: boltons-spooled-cursor
+    set: fifteenth
+    before: "f898d8f81aa85a3a7c3b187b5d45b329bc471a72"
+    after: "d885f05e98bc327230cbc95f4ac676ee73668b89"
+    request: |
+      Our previewer skips characters in SpooledStringIO when a report
+      moves to disk mid-read. Keep the character position and the next
+      unread text across rollover. Reading the length should leave the
+      cursor alone. Seek from the end in characters, with negative offsets
+      moving back and a ValueError for positions before the start.
+    example: |
+      from boltons.ioutils import SpooledStringIO
+
+      with SpooledStringIO() as report:
+          report.write("café")
+          assert report.seek(2) == 2
+          assert report.read() == "fé"
+    check: |
+      import os
+      from boltons.ioutils import SpooledStringIO
+
+      text = "aébc紙d🦊"
+      with SpooledStringIO() as report:
+          report.write(text)
+          report.seek(1)
+          assert report.len == len(text) and report.tell() == 1
+          assert report.read(1) == "é"
+          assert report.seek(-3, os.SEEK_END) == 4
+          assert report.read() == "紙d🦊"
+          report.seek(0)
+          assert report.read(3) == "aéb"
+          report.rollover()
+          assert report.tell() == 3 and report.read() == "c紙d🦊"
+          report.rollover()
+          assert report.seek(-1, os.SEEK_END) == 6
+          assert report.read() == "🦊"
+          assert report.len == 7 and report.tell() == 7
+          try:
+              report.seek(-8, os.SEEK_END)
+          except ValueError:
+              assert report.tell() == 7
+          else:
+              raise AssertionError("seek before the start succeeded")
+    preserve: |
+      import os
+      from boltons.ioutils import SpooledBytesIO, SpooledStringIO
+
+      with SpooledStringIO() as text:
+          text.write("東京ab")
+          assert text.seek(-2, os.SEEK_CUR) == 2
+          assert text.read() == "ab"
+          assert text.getvalue() == "東京ab" and text.tell() == 4
+
+      with SpooledBytesIO() as data:
+          data.write("東京ab".encode())
+          assert data.seek(-2, os.SEEK_END) == 6
+          assert data.read() == b"ab"
+    next:
+      - request: |
+          The previewer also probes the next line with readline(0).
+          Return an empty string without consuming any text, in memory
+          and on disk. Keep ordinary line reads working afterward.
+        check: |
+          from boltons.ioutils import SpooledStringIO
+
+          with SpooledStringIO() as report:
+              report.write("header\nété\nend")
+              for on_disk in (False, True):
+                  if on_disk:
+                      report.rollover()
+                  report.seek(0)
+                  assert report.readline() == "header\n"
+                  for _ in range(2):
+                      assert report.readline(0) == "" and report.tell() == 7
+                  assert report.readline() == "été\n"
+                  assert report.read() == "end"
+
+  - name: boltons-tag-merge
+    set: fifteenth
+    before: "40fffc5ba0a84315c79813daa47db35157d64556"
+    after: "bbadc7ae1dcfbb0e71ec3a852e8bca3a6f75199b"
+    request: |
+      We merge a ManyToMany tag index into a working copy with update,
+      then rename tags with replace. Editing either index changes the
+      other, and renaming onto an existing tag loses records. Keep both
+      directions independent across indexes. Merge overlapping tags in
+      either direction, and leave the index intact if add or replace
+      rejects an unhashable value.
+    example: |
+      from boltons.dictutils import ManyToMany
+
+      tags = ManyToMany([("old", 4), ("old", 5)])
+      tags.replace("old", "archive")
+      assert tags["archive"] == {4, 5}
+      assert tags.inv[4] == {"archive"}
+    check: |
+      from boltons.dictutils import ManyToMany
+
+      saved = ManyToMany([("old", 1), ("old", 2), ("blue", 1)])
+      live = ManyToMany([("new", 2), ("new", 3)])
+      live.update(saved)
+      live.add("old", 4)
+      saved.inv.add(1, "green")
+      assert saved["old"] == {1, 2} and live.inv[1] == {"old", "blue"}
+      live.replace("old", "new")
+      assert "old" not in live and live["new"] == {1, 2, 3, 4}
+      assert live.inv[2] == {"new"} and saved.inv[2] == {"old"}
+      live.inv.replace(1, 3)
+      expected = {("blue", 3), ("new", 2), ("new", 3), ("new", 4)}
+      assert set(live.iteritems()) == expected
+      assert set(live.inv.iteritems()) == {(n, tag) for tag, n in expected}
+
+      for edit in (lambda: live.add("bad", []), lambda: live.replace("blue", {})):
+          try:
+              edit()
+          except TypeError:
+              assert set(live) == {"blue", "new"}
+              assert set(live.iteritems()) == expected
+              assert set(live.inv.iteritems()) == {(n, tag) for tag, n in expected}
+          else:
+              raise AssertionError("index accepted an unhashable entry")
+    preserve: |
+      from boltons.dictutils import ManyToMany
+
+      tags = ManyToMany()
+      tags.update(iter([("open", 1), ("open", 2), ("open", 2)]))
+      tags.update({"done": 2})
+      tags.replace("missing", "open")
+      assert tags["open"] == {1, 2} and tags.inv[2] == {"open", "done"}
+      tags.inv.remove(2, "open")
+      assert tags["open"] == {1}
+      del tags["done"]
+      assert 2 not in tags.inv and tags.inv.inv is tags
+
+  - name: boltons-repeated-hour
+    set: fifteenth
+    before: "8789df2cc35a4d9ddfebfa59c14f3e80e34234e1"
+    after: "19bd337cad0760945dfe0245434d8253156ee390"
+    request: |
+      Converting our UTC logs to a USTimeZone loses the distinction
+      between the two occurrences of 1 a.m. when daylight saving ends.
+      Honor datetime.fold in both directions, including older records
+      under the package's earlier transition rules. During the skipped
+      spring hour use the pre-transition offset for fold=0 and the later
+      offset for fold=1. UTC conversions should skip that hour entirely.
+    example: |
+      from datetime import datetime, timezone
+      from boltons.timeutils import Eastern
+
+      noon = datetime(2024, 7, 4, 12, tzinfo=timezone.utc)
+      assert noon.astimezone(Eastern).hour == 8
+    check: |
+      from datetime import datetime, timedelta, timezone
+      from boltons.timeutils import Eastern, Pacific
+
+      for zone, west in ((Eastern, 5), (Pacific, 8)):
+          for day in ((2024, 11, 3), (2003, 10, 26), (1983, 10, 30)):
+              wall = datetime(*day, 1, 37, 14, 500)
+              for fold in (0, 1):
+                  offset = timedelta(hours=1 - fold - west)
+                  local = wall.replace(tzinfo=zone, fold=fold)
+                  assert local.utcoffset() == offset
+                  utc = (wall - offset).replace(tzinfo=timezone.utc)
+                  restored = utc.astimezone(zone)
+                  assert restored.replace(tzinfo=None) == wall
+                  assert restored.fold == fold and restored.astimezone(timezone.utc) == utc
+
+          gap = datetime(2024, 3, 10, 2, 20, tzinfo=zone)
+          assert gap.utcoffset() == timedelta(hours=-west)
+          assert gap.replace(fold=1).utcoffset() == timedelta(hours=1 - west)
+          switch = datetime(2024, 3, 10, 2 + west, tzinfo=timezone.utc)
+          assert (switch - timedelta(minutes=1)).astimezone(zone).hour == 1
+          assert switch.astimezone(zone).hour == 3
+    preserve: |
+      from datetime import datetime, timedelta, timezone
+      from boltons.timeutils import Central
+
+      for year, month, name, hours in ((1966, 7, "CST", -6), (2000, 7, "CDT", -5), (2024, 1, "CST", -6)):
+          local = datetime(year, month, 10, 12, tzinfo=Central)
+          assert local.tzname() == name and local.utcoffset() == timedelta(hours=hours)
+          assert local.astimezone(timezone.utc).astimezone(Central) == local
+
+      try:
+          Central.fromutc(datetime(2024, 7, 1, tzinfo=timezone.utc))
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("fromutc accepted a different zone")
+
+  - name: boltons-wrapper-options
+    set: sixteenth
+    before: "95119027207b61692ab85edf16ccdf7def0db5e3"
+    after: "37ba6b2a3adde5795dee9195b255a4cb1d342a7b"
+    request: |
+      Our adapter injects one positional-only argument and adds options.
+      Keep the remaining positional-only restriction in the generated
+      signature and at call time, including functions made directly with
+      FunctionBuilder. Let wraps and update_wrapper mix (name, default,
+      kwonly) triples with existing expected entries. A true flag makes
+      the option keyword-only, with NO_DEFAULT for a required option.
+    example: |
+      from boltons.funcutils import wraps
+
+      def render(row):
+          return row.upper()
+
+      @wraps(render, expected=[("prefix", "")])
+      def labelled(row, prefix):
+          return prefix + render(row)
+
+      assert labelled("tea", prefix="#") == "#TEA"
+    check: |
+      from inspect import Parameter, signature
+      from boltons.funcutils import FunctionBuilder, NO_DEFAULT, update_wrapper, wraps
+
+      def render(row, context, /, scale=1, *, compact=False):
+          pass
+
+      builder = FunctionBuilder.from_func(render)
+      builder.remove_arg("context")
+      assert signature(builder.get_func()).parameters["row"].kind == Parameter.POSITIONAL_ONLY
+
+      def adapter(row, scale, width, *, compact, color, label):
+          return row, scale, width, compact, color, label
+
+      options = [("width", 8, False), ("color", "blue", True), ("label", NO_DEFAULT, True)]
+      wrapped = update_wrapper(adapter, render, injected="context", expected=options)
+      params = signature(wrapped, follow_wrapped=False).parameters
+      assert params["row"].kind == Parameter.POSITIONAL_ONLY
+      assert params["color"].kind == params["label"].kind == Parameter.KEYWORD_ONLY
+      assert wrapped(9, label="a") == (9, 1, 8, False, "blue", "a")
+      assert wrapped(8, 3, 4, compact=True, color="red", label="b") == (8, 3, 4, True, "red", "b")
+      for call in (lambda: wrapped(row=9, label="a"), lambda: wrapped(9),
+                   lambda: wrapped(9, 1, 2, "red", label="a")):
+          try:
+              call()
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("wrapper accepted an invalid call")
+
+      @wraps(render, injected=["row", "context"], expected=[("pad", 0), ("trim", True, True)])
+      def small(**kwargs):
+          return kwargs
+
+      assert small(scale=3, trim=False) == {"scale": 3, "compact": False, "pad": 0, "trim": False}
+    preserve: |
+      from inspect import signature
+      from boltons.funcutils import wraps
+
+      def log(item, *rest, level=1, **extra):
+          pass
+
+      @wraps(log, expected={"prefix": ""})
+      def tagged(item, prefix, *rest, **kwargs):
+          return item, prefix, rest, kwargs
+
+      assert signature(tagged) == signature(log)
+      assert tagged(2, "tag", 3, 4, source="x") == (2, "tag", (3, 4), {"level": 1, "source": "x"})
+      assert tagged(2, level=0) == (2, "", (), {"level": 0})
+
+  - name: boltons-report-order
+    set: sixteenth
+    before: "6270b5e35ed902859df6188970eec5bee5ab73d1"
+    after: "2873144dc5646331e9466893424fd7b42334d25e"
+    request: |
+      Asking Stats for the median before the mode changes which tied
+      value wins in our reports. Keep the original order visible and
+      break ties by first appearance regardless of which measures ran.
+      After edits and clear_cache, recompute from the current data even
+      if we originally supplied is_sorted=True.
+    example: |
+      from boltons.statsutils import Stats
+
+      sample = Stats([9, 2, 2, 9])
+      assert sample.mode == 9
+      assert sample.median == 5.5
+    check: |
+      from boltons.statsutils import Stats
+
+      readings = [8, 1, 4, 1, 8]
+      for measure in ("median", "iqr", "median_abs_dev"):
+          sample = Stats(iter(readings))
+          assert getattr(sample, measure) == {"median": 4, "iqr": 7, "median_abs_dev": 3}[measure]
+          assert sample.mode == 8 and list(sample) == readings
+          sample.data[:] = [5, 3, 3, 5]
+          sample.clear_cache()
+          assert sample.get_quantile(0.25) == 3
+          assert sample.median == 4 and sample.mode == 5
+          assert list(sample) == [5, 3, 3, 5]
+
+      sample = Stats([2, 7, 10], is_sorted=True)
+      assert sample.median == 7
+      sample.data.append(1)
+      sample.clear_cache()
+      assert sample.median == 4.5 and sample.get_quantile(1) == 10
+      sample.data.append(2)
+      sample.clear_cache()
+      assert sample.mode == sample.median == 2
+      assert list(sample) == [2, 7, 10, 1, 2]
+    preserve: |
+      from boltons.statsutils import Stats
+
+      data = [7, 3, 8]
+      live = Stats(data, use_copy=False)
+      saved = Stats(data)
+      assert live.get_quantile(0.5) == 7
+      data.append(1)
+      live.clear_cache()
+      assert live.get_quantile(0.5) == 5 and data == [7, 3, 8, 1]
+      assert saved.count == 3 and saved.median == 7
+      assert Stats([], default=-1).get_quantile(0.5) == -1
+      assert Stats(["tea", "jam", "tea", "jam"]).mode == "tea"
+
+  - name: boltons-queue-pages
+    set: sixteenth
+    before: "979fa9b613fa8c0a455ae16ea6f2ec91c11ecafe"
+    after: "609cabe932a1ea1423b24568644945abb1b8bb84"
+    request: |
+      Pages from an IndexedSet skip pending jobs after we remove completed
+      ones. Count slice bounds against the remaining jobs in both slicing
+      and iter_slice, including negative bounds and bounds past either end.
+      For a negative step keep the existing convention of counting forward
+      through the reversed jobs with the step's magnitude.
+    example: |
+      from boltons.setutils import IndexedSet
+
+      jobs = IndexedSet(range(12))
+      assert list(jobs[2:6]) == [2, 3, 4, 5]
+      assert list(jobs[2:6:-2]) == [9, 7]
+    check: |
+      from boltons.setutils import IndexedSet
+
+      jobs = IndexedSet(range(40))
+      jobs.remove(1)
+      jobs.remove(7)
+      jobs.remove(20)
+      remaining = [n for n in range(40) if n not in (1, 7, 20)]
+      for retried in (None, 7):
+          if retried is not None:
+              jobs.add(retried)
+              remaining.append(retried)
+          for start, stop, step in ((2, 10, 1), (None, 9, 2), (-20, -2, 3),
+                                    (-80, 4, 1), (4, -80, 1), (3, 18, -2),
+                                    (-12, 90, -3), (-7, None, 1)):
+              order = remaining if step > 0 else remaining[::-1]
+              expected = order[start:stop:abs(step)]
+              assert list(jobs.iter_slice(start, stop, step)) == expected
+              page = jobs[start:stop:step]
+              assert isinstance(page, IndexedSet) and list(page) == expected
+          assert list(jobs) == remaining
+    preserve: |
+      from boltons.setutils import IndexedSet
+
+      jobs = IndexedSet(range(30))
+      jobs.remove(3)
+      assert jobs[3] == 4 and jobs[-1] == 29
+      assert jobs.index(4) == 3
+      assert jobs.pop(3) == 4 and jobs[3] == 5
+      assert list(jobs[::-1]) == list(reversed(jobs))
+      try:
+          jobs[1:4:0]
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("zero step unexpectedly accepted")
+    next:
+      - request: |
+          Our retry command takes a single job index. A negative index
+          before the first remaining job can wrap around and pop another
+          job. Raise IndexError on lookup and pop outside the live range,
+          leaving the queue untouched. Keep valid negative indices working.
+        check: |
+          from boltons.setutils import IndexedSet
+
+          for removed in ((), (2, 6)):
+              jobs = IndexedSet(range(32))
+              for job in removed:
+                  jobs.remove(job)
+              pending = list(jobs)
+              for index in (-len(jobs) - 1, -len(jobs) - 4, len(jobs)):
+                  for access in (lambda: jobs[index], lambda: jobs.pop(index)):
+                      try:
+                          access()
+                      except IndexError:
+                          assert list(jobs) == pending
+                      else:
+                          raise AssertionError("out-of-range index wrapped around")
+              assert jobs[-len(jobs)] == pending[0]
+              assert jobs.pop(-len(jobs)) == pending[0]
+              assert list(jobs) == pending[1:]

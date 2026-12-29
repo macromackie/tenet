@@ -1,0 +1,387 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: packaging-post-release-ceiling
+    set: thirteenth
+    before: "c901ded1a6b97acee3b6b1eb17526228129c4645"
+    after: "774047612eb8314d1d22d894eb7a6f1b4c7ce519"
+    request: |
+      With previews enabled, a cap like <4.1.post2 hides release
+      candidates of 4.1 and development builds of 4.1.post1. Exclude
+      previews of the capped post-release itself, but keep earlier
+      previews eligible. Make membership and filtering agree for both
+      Specifier and SpecifierSet. Keep the normal preview policy.
+    example: |
+      from packaging.specifiers import Specifier
+      cap = Specifier("<4.1.post2")
+      assert "4.1.post1" in cap
+      assert not cap.contains("4.1.post2.dev1", prereleases=True)
+    check: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      from packaging.version import Version
+      eligible = ["2!5.dev7", Version("2!5.0rc2+ci"), "2!5.post0.dev0",
+                  "2!5.0.post3.dev9+local"]
+      blocked = ["2!5.post4.dev0", "2!5.0.0.post4.dev8+ci", "2!5.post4", "2!5.post5.dev1"]
+      finals = ["2!5", "2!5.post3+local"]
+      for cap in (Specifier("<2!5.0.post4"), SpecifierSet(">=2!4,<2!5.0.post4")):
+          for value in eligible:
+              assert cap.contains(value, prereleases=True), value
+              assert not cap.contains(value, prereleases=False)
+          assert not any(cap.contains(v, prereleases=True) for v in blocked)
+          assert list(cap.filter(iter(blocked + eligible))) == eligible
+          feed = eligible + blocked + finals
+          assert list(cap.filter(feed, prereleases=True)) == eligible + finals
+          assert list(cap.filter(feed)) == list(cap.filter(feed, prereleases=False)) == finals
+      assert Specifier("<4.1.post0").contains("4.1rc1", prereleases=True)
+    preserve: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      builds = ["3.9rc3", "4.dev0", "4rc1", "4", "4.post0.dev1"]
+      for cap in (Specifier("<4"), SpecifierSet(">=3,<4")):
+          assert list(cap.filter(builds, prereleases=True)) == builds[:1]
+      assert list(Specifier("<4rc2").filter(builds)) == builds[:3]
+    next:
+      - request: |
+          Our lower bound has a similar problem. With >4rc1, exclude
+          post-releases of that candidate, including their development
+          builds, but allow post-releases of later candidates and of
+          the final 4. Keep excluding local builds of the bound itself.
+        check: |
+          from packaging.specifiers import Specifier, SpecifierSet
+          from packaging.version import Version
+          excluded = ["4rc1", "4rc1+ci", "4rc1.post0.dev1", "4.0rc1.post3+site"]
+          later = ["4rc2.post0.dev1", Version("4rc2.post1"), "4.post1+ci"]
+          for floor in (Specifier(">4rc1"), SpecifierSet(">4rc1,<5")):
+              assert list(floor.filter(excluded + later, prereleases=True)) == later
+              assert all(floor.contains(v, prereleases=True) for v in later)
+              assert not any(floor.contains(v, prereleases=True) for v in excluded)
+          assert "4.post1" not in Specifier(">4")
+          assert "4.post2" in Specifier(">4.post1")
+
+  - name: packaging-mixed-path-separators
+    set: thirteenth
+    before: "2aada00b158feb36109d77dc91d62baa91f7d400"
+    after: "fa52d7237a74effdadd4ad2627d4ca413234cac2"
+    request: |
+      Pylock rejects a Windows build cache when a portable directory
+      prefix and the rest of the path use different separators. For
+      wheels and source distributions, take the filename after the
+      last slash or backslash on any host. Keep the recorded path
+      intact and retain the usual precedence of name, path and URL
+      when validating and selecting files.
+    example: |
+      from packaging.pylock import PackageSdist
+      source = PackageSdist(path=r"cache\draw-3.zip", hashes={"sha256": "f" * 64})
+      assert source.filename == "draw-3.zip"
+    check: |
+      from packaging.pylock import PackageSdist, PackageWheel, Pylock
+      from packaging.tags import Tag
+      hashes = {"sha256": "1" * 64}
+      wheel, source = "draw-3-py3-none-any.whl", "draw-3.tar.gz"
+      for directory in ("./cache\\win\\", "C:\\jobs/cache\\old/", "out/a\\b/c\\"):
+          for kind, filename in ((PackageSdist, source), (PackageWheel, wheel)):
+              entry = kind(path=directory + filename, hashes=hashes)
+              assert entry.filename == filename, entry.path
+          files = {"name": "draw", "version": "3",
+                   "wheels": [{"path": directory + wheel, "hashes": hashes,
+                               "url": "https://example.org/unrelated.zip"}],
+                   "sdist": {"path": directory + source, "hashes": hashes}}
+          lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "jobs",
+                                   "packages": [files]})
+          lock.validate()
+          for target, filename in (("py3", wheel), ("py2", source)):
+              [(package, selected)] = lock.select(tags=[Tag(target, "none", "any")])
+              assert selected.filename == filename and selected.path == directory + filename
+          saved = lock.to_dict()["packages"][0]
+          assert saved["wheels"][0]["path"] == directory + wheel
+          assert saved["sdist"]["path"] == directory + source
+    preserve: |
+      from packaging.pylock import PackageWheel, PackageSdist, Pylock, PylockValidationError
+      hashes = {"sha256": "0" * 64}
+      for kind in (PackageWheel, PackageSdist):
+          named = kind(name="chosen", path=r"a/b\other", hashes=hashes)
+          assert named.filename == "chosen"
+          assert kind(url="https://host/pkg%2Bci.zip#build", hashes=hashes).filename == "pkg+ci.zip"
+      wrong = {"path": "cache/other-3.zip", "hashes": hashes}
+      try:
+          Pylock.from_dict({"lock-version": "1.0", "created-by": "jobs",
+                            "packages": [{"name": "draw", "sdist": wrong}]})
+      except PylockValidationError as error:
+          assert error.context == "packages[0].sdist"
+      else:
+          raise AssertionError("accepted another project's source")
+
+  - name: packaging-wheel-cache-workers
+    set: thirteenth
+    before: "2f8fe4c5f2c5e7f2221226c780a78c50113df0fb"
+    after: "8f5bd461e4e7391e5fdb420e701daeda3d5b4710"
+    request: |
+      A worker reopening our pickled wheel index can't look up a tag
+      that compares equal to one in the index. Make Tag objects saved
+      by another Python process interchangeable with fresh tags in
+      sets and dictionaries. Keep existing pickles readable, including
+      tags saved inside collections.
+    example: |
+      from packaging.tags import Tag, parse_tag
+      wheel = parse_tag("cp311.cp312-abi3-win_amd64")
+      assert Tag("CP311", "ABI3", "win_AMD64") in wheel
+    check: |
+      import base64, os, pickle, subprocess, sys
+      from packaging.tags import Tag, parse_tag
+      cached = base64.b64decode(
+          "gASVdAAAAAAAAACMDnBhY2thZ2luZy50YWdzlIwDVGFnlJOUKYGUTn2UKIwEX2FiaZSMBGFiaTOU"
+          "jAVfaGFzaJSKCHGNlG+ZWNKTjAxfaW50ZXJwcmV0ZXKUjAVjcDMxMZSMCV9wbGF0Zm9ybZSMCXdp"
+          "bl9hbWQ2NJR1hpRiLg=="
+      )
+      fresh = Tag("cp311", "abi3", "win_amd64")
+      restored = pickle.loads(cached)
+      assert fresh == restored and {fresh: "win"}.get(restored) == "win"
+
+      produce = """
+      import pickle, sys
+      from packaging.tags import parse_tag
+      tags = parse_tag("py310.py3-none-any.linux_x86_64")
+      pickle.dump((tags, {tag: str(tag) for tag in tags}), sys.stdout.buffer, protocol=4)
+      """
+      expected = parse_tag("py310.py3-none-any.linux_x86_64")
+      for seed in ("37", "562"):
+          data = subprocess.check_output([sys.executable, "-B", "-c", produce],
+                                         env=dict(os.environ, PYTHONHASHSEED=seed))
+          tags, index = pickle.loads(data)
+          assert tags == expected and len(tags | expected) == 4
+          assert all(index.get(tag) == str(tag) for tag in expected)
+          assert fresh not in index
+    preserve: |
+      import copy, pickle
+      from packaging.tags import Tag, parse_tag
+      original = Tag("CP312", "None", "AnY")
+      assert str(original) == "cp312-none-any"
+      assert copy.deepcopy(original) in parse_tag("cp311.cp312-none-any")
+      for protocol in (3, 5):
+          again = pickle.loads(pickle.dumps(original, protocol))
+          assert again == original and hash(again) == hash(original)
+          assert Tag("cp312", "abi3", "any") != again
+
+  - name: packaging-marker-input-errors
+    set: fourteenth
+    before: "adc6f21199435de1903585f98c0277af66ec02f0"
+    after: "6115033aa6469c0d0f78e53be5cc47b1fbd4b3e7"
+    request: |
+      A malformed quoted value in an environment marker can escape our
+      requirements importer as a Python syntax error. Report InvalidMarker
+      for a standalone marker and InvalidRequirement for a dependency.
+      Show the original input and point to the bad quoted value in the
+      usual syntax diagnostic. A bad Requires-Dist should join the
+      other field errors during metadata validation.
+    example: |
+      from packaging.requirements import Requirement
+      requirement = Requirement("scan[cli] ; 'win32' == sys_platform")
+      assert requirement.marker.evaluate({"sys_platform": "win32"})
+    check: |
+      from packaging.markers import InvalidMarker, Marker
+      from packaging.metadata import InvalidMetadata, Metadata
+      from packaging.requirements import InvalidRequirement, Requirement
+
+      def expect_error(parse, expected, source, token):
+          try:
+              parse(source)
+          except expected as error:
+              lines = str(error).splitlines()
+              assert any(source in line for line in lines)
+              row = next(i for i, line in enumerate(lines) if source in line)
+              pointer = lines[row + 1]
+              assert len(pointer) - len(pointer.lstrip()) == lines[row].index(token)
+          except (ValueError, SyntaxError) as error:
+              raise AssertionError(type(error).__name__) from error
+          else:
+              raise AssertionError(source)
+
+      for token in (r"'\x1'", r'"\u123"', "'a\x00b'"):
+          for test in (f"os_name == {token}", f"{token} != os_name"):
+              marker = f"extra == 'cli' and ({test} or sys_platform == 'haiku')"
+              dep = "scan[cli]>=1 ; " + marker
+              expect_error(Marker, InvalidMarker, marker, token)
+              expect_error(Requirement, InvalidRequirement, dep, token)
+      data = {"metadata_version": "2.4", "name": "suite", "version": "oops",
+              "requires_dist": ["core>=1", r"scan ; os_name == '\x'"]}
+      try:
+          Metadata.from_raw(data)
+      except ExceptionGroup as group:
+          assert all(isinstance(e, InvalidMetadata) for e in group.exceptions)
+          assert {e.field for e in group.exceptions} == {"requires-dist", "version"}
+      else:
+          raise AssertionError("bad dependency and version")
+    preserve: |
+      from packaging.markers import Marker
+      from packaging.requirements import Requirement, InvalidRequirement
+      rule = Marker("platform_version == \"vendor's build\"")
+      assert rule.evaluate({"platform_version": "vendor's build"})
+      assert Requirement("scan; extra == 'Dev.CLI'").marker.evaluate({"extra": "dev_cli"})
+      try:
+          Requirement("scan; os_name == 'unfinished")
+      except InvalidRequirement:
+          pass
+      else:
+          raise AssertionError("missing closing quote")
+    next:
+      - request: |
+          Even a well-formed Python escape can change which dependency
+          gets installed. Reject every backslash in a quoted marker
+          value, including doubled backslashes, with the same public
+          errors. Keep accepting ordinary quoted names.
+        check: |
+          from packaging.markers import InvalidMarker, Marker
+          from packaging.requirements import InvalidRequirement, Requirement
+          for condition in (r"os_name == 'n\x74'", r"'a\\b' != os_name",
+                            r'platform_machine == "A\nB"', r"extra == '\u0061'"):
+              for parse, error, prefix in ((Marker, InvalidMarker, ""),
+                                            (Requirement, InvalidRequirement, "core ; ")):
+                  try:
+                      parse(prefix + condition)
+                  except error:
+                      continue
+                  raise AssertionError(condition)
+          assert Marker("'nt' == os_name").evaluate({"os_name": "nt"})
+
+  - name: packaging-saved-release-windows
+    set: fourteenth
+    before: "ecf963ad0dccf246d1e774c7ede599241e9205b0"
+    after: "46167dcdb1c8ae42c2dd72d3fdb91564be65a0db"
+    request: |
+      Our resolver can't copy a VersionRange or resume a job from a
+      pickle. Support shallow and deep copies and pickle round trips.
+      Keep the ranges usable as dictionary keys and in later set
+      operations. Preserve gaps, literal labels, preview policy and
+      the extra state of subclasses. Direct construction should still
+      require a range factory.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      active = SpecifierSet(">=2,!=3.*,<5").to_range()
+      assert "2.7" in active and "3.2" not in active and "4" in active
+    check: |
+      import copy, pickle
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+
+      class Track(VersionRange):
+          pass
+
+      def allowed(text):
+          return SpecifierSet(text).to_range()
+
+      track = Track.from_bounds("2", "4", include_upper=False, prereleases=False)
+      track.names = ["desktop"]
+      windows = [allowed(">1,!=2.*,<=4") | allowed("===snapshot"),
+                 allowed(">=2rc1,<3") | allowed(">=4,<6"),
+                 VersionRange.full() - allowed("===canary"), track,
+                 VersionRange.empty(prereleases=True)]
+      builds = ["1.post1", "1.5", "2rc2", "2", "2.6", "3", "4+ci", "4.5rc1",
+                "5", "SNAPSHOT", "canary", "beta"]
+      index = dict.fromkeys(windows, "saved")
+      for window in windows:
+          for clone in (copy.copy, copy.deepcopy,
+                        lambda w: pickle.loads(pickle.dumps(w, protocol=4)),
+                        lambda w: pickle.loads(pickle.dumps(w, protocol=5))):
+              try:
+                  restored = clone(window)
+              except (TypeError, pickle.PickleError) as error:
+                  raise AssertionError("range could not be restored") from error
+              assert type(restored) is type(window) and index.get(restored) == "saved"
+              assert list(restored.filter(builds)) == list(window.filter(builds))
+              assert [v in restored for v in builds] == [v in window for v in builds]
+              assert (restored - window).is_empty and (window & restored) == window
+              if window is track:
+                  assert restored.names == ["desktop"]
+                  if clone is not copy.copy:
+                      restored.names.append("server")
+                      assert track.names == ["desktop"]
+    preserve: |
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+      try:
+          VersionRange()
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("constructed a range without bounds or a factory")
+      both = SpecifierSet(">=2rc1,<3").to_range() | SpecifierSet(">=4,<6").to_range()
+      assert list(both.filter(["2rc2", "2", "4.5rc1", "5"])) == ["2rc2", "2", "5"]
+      assert "canary" not in (VersionRange.full() - SpecifierSet("===canary").to_range())
+
+  - name: packaging-empty-license-groups
+    set: fourteenth
+    before: "f89652be562e2acd45d4def18977fd9057937c38"
+    after: "2680259b4fa88885962e1b6f1cca9d92a3e605ca"
+    request: |
+      When a license choice is missing, our exporter leaves an empty
+      pair of parentheses. Validation sometimes accepts the expression
+      depending on which side of AND or OR is blank. Reject every empty
+      group, even with whitespace inside it. Report InvalidLicenseExpression
+      directly and InvalidMetadata for the License-Expression field,
+      including with deferred validation.
+    example: |
+      from packaging.licenses import canonicalize_license_expression
+      assert canonicalize_license_expression("(isc or mit) and zlib") == "(ISC OR MIT) AND Zlib"
+    check: |
+      from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
+      from packaging.metadata import Metadata, InvalidMetadata
+      for hole in ("()", "( )", "( \t )"):
+          for value in (f"{hole} OR Zlib", f"ISC AND {hole}", f"MIT OR {hole}",
+                        f"(ISC OR MIT) AND {hole} OR BSD-3-Clause",
+                        f"LicenseRef-Local OR ({hole} AND Zlib)"):
+              try:
+                  canonicalize_license_expression(value)
+              except InvalidLicenseExpression:
+                  pass
+              else:
+                  raise AssertionError(value)
+              data = {"metadata_version": "2.4", "name": "forms", "version": "1",
+                      "license_expression": value}
+              try:
+                  Metadata.from_raw(data)
+              except ExceptionGroup as group:
+                  [error] = group.exceptions
+                  assert isinstance(error, InvalidMetadata) and error.field == "license-expression"
+              else:
+                  raise AssertionError(value)
+              pending = Metadata.from_raw(data, validate=False)
+              assert pending.name == "forms"
+              try:
+                  pending.license_expression
+              except InvalidMetadata as error:
+                  assert error.field == "license-expression"
+              else:
+                  raise AssertionError(value)
+    preserve: |
+      from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
+      value = "licenseref-Office and (mit or apache-2.0 with llvm-exception)"
+      assert canonicalize_license_expression(value) == "LicenseRef-Office AND (MIT OR Apache-2.0 WITH LLVM-exception)"
+      for value in ("Zlib(MIT)", "(ISC) (MIT)", "ISC OR (Unknown-License)"):
+          try:
+              canonicalize_license_expression(value)
+          except InvalidLicenseExpression:
+              continue
+          raise AssertionError(value)
+    next:
+      - request: |
+          Our exporter also wraps whole subexpressions when it combines
+          license choices. Accept adjacent opening parentheses for
+          nested nonempty groups. Keep each level of grouping in the
+          canonical expression and still reject missing operators.
+        check: |
+          from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
+          from packaging.metadata import Metadata
+          for value in ("((ISC OR Zlib) AND MIT)", "MIT OR (((Apache-2.0)))",
+                        "((MIT) OR (Zlib)) AND (ISC OR MIT)"):
+              try:
+                  assert canonicalize_license_expression(value.lower()) == value
+              except InvalidLicenseExpression:
+                  raise AssertionError(value) from None
+              data = {"metadata_version": "2.4", "name": "forms", "version": "1",
+                      "license_expression": value}
+              assert Metadata.from_raw(data).license_expression == value
+          for value in ("((ISC))((MIT))", "((Zlib OR ()))", "MIT ((ISC))"):
+              try:
+                  canonicalize_license_expression(value)
+              except InvalidLicenseExpression:
+                  continue
+              raise AssertionError(value)

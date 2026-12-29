@@ -1,6 +1,7 @@
 // Shows the traces of earlier runs in a browser on this machine.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import theme from "../../design/ui/theme.css" with { type: "text" };
 import page from "./page.html" with { type: "text" };
 import { readJson } from "./memory.ts";
 import { type Recorded, tracesFolder } from "./trace.ts";
@@ -20,6 +21,7 @@ function brief(id: string, { started, branch, files, agents, ms, open, unfinishe
 
 /** Serves the traces in `folder` until it is stopped. They hold code, so only this machine can read them. */
 export function serve(folder: string, port = PORT): Bun.Server<undefined> {
+  const html = page.replace("/* theme */", () => theme);
   const traces = tracesFolder(folder);
   const names = () =>
     existsSync(traces)
@@ -35,7 +37,7 @@ export function serve(folder: string, port = PORT): Bun.Server<undefined> {
       return new Response("Open this page as localhost.", { status: 403 });
     const { pathname } = new URL(url);
     if (pathname === "/")
-      return new Response(page, {
+      return new Response(html, {
         headers: { ...HEADERS, "Content-Type": "text/html; charset=utf-8" },
       });
     if (pathname === "/runs")

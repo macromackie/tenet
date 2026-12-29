@@ -1,232 +1,148 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>How it works · Tenet</title>
-    <meta
-      name="description"
-      content="What happens when you run Tenet: reviewers, checkers and the coordinator."
-    />
-    <link rel="icon" href="/favicon.svg" />
-    <link rel="stylesheet" href="/style.css" />
-    <script defer src="/site.js"></script>
-  </head>
-  <body class="docs">
-    <a class="skip" href="#content">Skip to content</a>
-    <header>
-      <div>
-        <a class="wordmark" href="/">tenet</a>
-        <nav aria-label="Main">
-          <a href="/start">Docs</a><a href="https://github.com/macromackie/tenet">GitHub ↗</a>
-        </nav>
-      </div>
-    </header>
-    <nav class="topics" aria-label="Topics">
-      <a href="/start">Get started</a><a href="/contracts">Contracts</a
-      ><a href="/how-it-works" aria-current="page">How it works</a><a href="/commands">Commands</a>
-    </nav>
-    <main id="content">
-      <h1>How it works</h1>
-      <p>
-        You decide what the code must do. Write those rules as contracts. Tenet uses
-        <a href="/commands#key">OpenRouter</a> to ask reviewers to check the change and a separate checker to
-        challenge their findings.
-      </p>
-      <figure>
-        <svg viewBox="0 0 400 446" role="img" aria-labelledby="fan-title">
-          <title id="fan-title">
-            In this example, four reviewers each check one contract. Two have findings. Checkers challenge
-            those findings and the coordinator groups the ones that stand into issues for you.
-          </title>
-          <g>
-            <rect x="110" y="2" width="180" height="42" />
-            <text x="200" y="28">Your change</text>
-          </g>
-          <path d="M200 44V66H46V88" />
-          <path d="M200 44V66H149V88" />
-          <path d="M200 44V66H251V88" />
-          <path d="M200 44V66H354V88" />
-          <g>
-            <rect x="1" y="88" width="90" height="54" />
-            <text x="46" y="111">Reviewer</text>
-            <text class="small" x="46" y="129">contract 1</text>
-          </g>
-          <g>
-            <rect x="104" y="88" width="90" height="54" />
-            <text x="149" y="111">Reviewer</text>
-            <text class="small" x="149" y="129">contract 2</text>
-          </g>
-          <g>
-            <rect x="206" y="88" width="90" height="54" />
-            <text x="251" y="111">Reviewer</text>
-            <text class="small" x="251" y="129">contract 3</text>
-          </g>
-          <g>
-            <rect x="309" y="88" width="90" height="54" />
-            <text x="354" y="111">Reviewer</text>
-            <text class="small" x="354" y="129">contract 4</text>
-          </g>
-          <text class="kept" x="46" y="168">✓ kept</text>
-          <text class="kept" x="251" y="168">✓ kept</text>
-          <path d="M149 142V190" />
-          <path d="M354 142V190" />
-          <g class="check">
-            <rect x="104" y="190" width="90" height="54" />
-            <text x="149" y="213">Checker</text>
-            <text class="small" x="149" y="231">is it right?</text>
-          </g>
-          <g class="check">
-            <rect x="309" y="190" width="90" height="54" />
-            <text x="354" y="213">Checker</text>
-            <text class="small" x="354" y="231">is it right?</text>
-          </g>
-          <path d="M149 244V268H200V292" />
-          <path d="M354 244V268H200V292" />
-          <g class="main">
-            <rect x="75" y="292" width="250" height="54" />
-            <text x="200" y="315">Coordinator</text>
-            <text class="small" x="200" y="333">puts the findings together</text>
-          </g>
-          <path d="M180 346V398" />
-          <path class="tip" d="M175 392L180 399L185 392" />
-          <path d="M220 402V350" />
-          <path class="tip" d="M215 356L220 349L225 356" />
-          <text class="small end" x="168" y="379">findings</text>
-          <text class="small start" x="232" y="379">reply</text>
-          <g>
-            <rect x="110" y="402" width="180" height="42" />
-            <text x="200" y="428">You or your agent</text>
-          </g>
-        </svg>
-        <figcaption>
-          A run with four contracts. Two are kept at once. The other two have findings, which a checker looks
-          at before you see them.
-        </figcaption>
-      </figure>
-      <h2>One run</h2>
-      <ol>
-        <li>
-          <strong>Tenet takes a snapshot</strong> including uncommitted work. You can test the same files
-          while it works. Later edits need another review.
-        </li>
-        <li>
-          <strong>It picks the contracts.</strong> A contract applies when its path pattern matches a changed
-          file.
-        </li>
-        <li>
-          <strong>Reviewers work in parallel.</strong> Each checks one contract against the files it covers.
-        </li>
-        <li>
-          <strong>A checker challenges new and revised findings.</strong> It checks the consequence and what a
-          fix must preserve.
-        </li>
-        <li><strong>The coordinator puts the rest together</strong> and shows you what to do.</li>
-      </ol>
-      <p>
-        A finding must show how the change breaks a contract. That includes leaving a new requirement unmet on
-        an unchanged path. Unrelated old bugs are outside the review. Use
-        <code>tenet --all src/mail</code> to review existing code in that directory. Tenet keeps those reviews
-        separate.
-      </p>
-      <p>
-        A run stops itself just before two minutes, because coding agents often cut a command off there. Use
-        the printed command to continue. If the code changes, Tenet checks the new snapshot.
-      </p>
-      <h2>The three agents</h2>
-      <h3>Reviewer</h3>
-      <p>
-        Tenet asks each reviewer to trace the same case through other routes even when the first works.
-        Suppose a contract says suspending a membership must block access to that studio. The timeline checks
-        membership, but what if the member opens a link issued before suspension? What happens to that link
-        after restoration? Does the same person keep access to their other studio?
-      </p>
-      <p>
-        Reviewers can look anywhere in the snapshot for evidence, including specifications and tests. Similar
-        code alone tells you little. For a shared decision, look for why the callers must agree, where each
-        decides and which caller a fix in one place would miss. Independent policies can give the same answer
-        today.
-      </p>
-      <h3>Checker</h3>
-      <p>
-        The checker tries to disprove each finding. Can a caller trigger the failure? What happens when one
-        condition changes? The checker can drop a mistaken example and still report a proven design breach.
-        Look for a check under “Done when” that catches an incomplete repair and protects a working case. You
-        choose the implementation unless the contract specifies it.
-      </p>
-      <h3>Coordinator</h3>
-      <p>
-        The coordinator groups findings that one edit can settle under one issue number. The summary should
-        keep each example, its result and what the fix must preserve. The coordinator puts the most harmful
-        issues first and answers your questions. If two rules conflict, the owner decides which should apply.
-      </p>
-      <h2>After an edit</h2>
-      <p>
-        Reviewers check the full selected diff. To close a finding, they must explain how the code meets “Done
-        when” or why the claim was mistaken. A different fix can meet the same requirement. Check the original
-        example through each caller and try a nearby case that the same rule covers.
-      </p>
-      <p>
-        Suppose a sender and a queue both retry. Removing the sender’s loop stops the extra requests. If the
-        sender now hides failures, the queue drops the job. The same issue can stay open with a new
-        explanation. An unrelated bug on that line gets its own issue. For a late finding, look for what
-        changed or what the earlier review missed.
-      </p>
-      <h2 id="reply">When you reply</h2>
-      <p>
-        Use <code>tenet reply</code> to ask a question, correct a claim or explain an exception. It checks the
-        latest files using the last review’s paths and comparison on this branch. You can address several
-        issue numbers at once.
-      </p>
-      <pre class="out"><strong>$ tenet reply "I removed the loop. Where do failed jobs retry now?"
-</strong><span>
-</span><span>Failed jobs retry in `deliver()` in `src/queue/worker.ts`. It calls `send()` again if it throws,
-</span><span>stops on success, and rethrows the error on the third failed attempt.
-</span><span class="ok">Issue 1 fixed · ✓ All 6 contracts passed · whole change since main · 1 file · 6s · $0.01 · tree 491f636
-</span></pre>
-      <p>
-        A checker considers your reason only for the original findings still open after the edits. One
-        contract can allow the exception while another still requires a fix.
-      </p>
-      <p>
-        Suppose a finding says the sender retries both HTTP errors and failed connections. You show that
-        connection failures already reach the queue. If the checker confirms only the HTTP retries remain, fix
-        those retries and keep the test for connection failures. “Narrowed” means only part of the finding
-        remains. Follow the updated “Done when” under the same number.
-      </p>
-      <p>
-        A fix removes the problem. An accepted exception allows it while the reason holds. The summary lists
-        accepted reasons and marks any Tenet could not verify. A new caller or a change to the rule can reopen
-        an issue. An exception for a sender used only for interactive requests needs another look when a queue
-        starts using it. If the problem goes away and returns later, Tenet checks it again.
-      </p>
-      <p>
-        A finding stays open until a reviewer confirms a fix, a reason is accepted, the file leaves the change
-        or the contract is removed. In the last two cases Tenet says why it closed. A narrower review leaves
-        issues elsewhere open.
-      </p>
-      <h2>See what the agents did</h2>
-      <p>
-        <code>tenet serve</code> prints the address of a page with your last 50 runs. It shows what each agent
-        looked up and said, how long it took and what it cost. Only your own machine can open it.
-      </p>
-      <img
-        class="shot"
-        src="/serve.png"
-        width="1280"
-        height="800"
-        alt="The page that tenet serve shows: a list of runs, and for one of them the time that each reviewer, checker and the coordinator took."
-      />
-      <h2>What it does not do</h2>
-      <p>
-        Tenet does not change your code, run your tests or block a merge. It reviews, and you decide what
-        happens next.
-      </p>
-      <p>
-        The <a href="https://github.com/macromackie/tenet/blob/main/.context/design.md">design page</a> in the
-        repository has the details.
-      </p>
-    </main>
-    <footer><a href="https://github.com/macromackie/tenet">GitHub ↗</a><span>Tenet</span></footer>
-  </body>
-</html>
+<h1>How it works</h1>
+<p>
+  Tenet takes a snapshot of your diff and checks the matching <a href="/contracts">contracts</a>
+  in parallel. You can run your tests while it works.
+</p>
+<figure>
+  <svg viewBox="0 0 400 446" role="img" aria-labelledby="fan-title">
+    <title id="fan-title">
+      Four reviewers each check one contract. Two raise findings. Checkers challenge the findings, then the
+      coordinator groups those that stand into issues.
+    </title>
+    <g>
+      <rect x="110" y="2" width="180" height="42" />
+      <text x="200" y="28">Your change</text>
+    </g>
+    <path d="M200 44V66H46V88" />
+    <path d="M200 44V66H149V88" />
+    <path d="M200 44V66H251V88" />
+    <path d="M200 44V66H354V88" />
+    <g>
+      <rect x="1" y="88" width="90" height="54" />
+      <text x="46" y="111">Reviewer</text>
+      <text class="small" x="46" y="129">contract 1</text>
+    </g>
+    <g>
+      <rect x="104" y="88" width="90" height="54" />
+      <text x="149" y="111">Reviewer</text>
+      <text class="small" x="149" y="129">contract 2</text>
+    </g>
+    <g>
+      <rect x="206" y="88" width="90" height="54" />
+      <text x="251" y="111">Reviewer</text>
+      <text class="small" x="251" y="129">contract 3</text>
+    </g>
+    <g>
+      <rect x="309" y="88" width="90" height="54" />
+      <text x="354" y="111">Reviewer</text>
+      <text class="small" x="354" y="129">contract 4</text>
+    </g>
+    <text class="kept" x="46" y="168">✓ passed</text>
+    <text class="kept" x="251" y="168">✓ passed</text>
+    <path d="M149 142V190" />
+    <path d="M354 142V190" />
+    <g class="check">
+      <rect x="104" y="190" width="90" height="54" />
+      <text x="149" y="213">Checker</text>
+      <text class="small" x="149" y="231">is it right?</text>
+    </g>
+    <g class="check">
+      <rect x="309" y="190" width="90" height="54" />
+      <text x="354" y="213">Checker</text>
+      <text class="small" x="354" y="231">is it right?</text>
+    </g>
+    <path d="M149 244V268H200V292" />
+    <path d="M354 244V268H200V292" />
+    <g class="main">
+      <rect x="75" y="292" width="250" height="54" />
+      <text x="200" y="315">Coordinator</text>
+      <text class="small" x="200" y="333">groups related findings</text>
+    </g>
+    <path d="M180 346V398" />
+    <path class="tip" d="M175 392L180 399L185 392" />
+    <path d="M220 402V350" />
+    <path class="tip" d="M215 356L220 349L225 356" />
+    <text class="small end" x="168" y="379">issues</text>
+    <text class="small start" x="232" y="379">reply</text>
+    <g>
+      <rect x="110" y="402" width="180" height="42" />
+      <text x="200" y="428">You or your agent</text>
+    </g>
+  </svg>
+</figure>
+<h2 id="findings">From diff to issue</h2>
+<p>In the <a href="/start#review">mail example</a>, both the queue and the sender retry a failed delivery.</p>
+<ol>
+  <li>
+    <strong>A reviewer checks one contract.</strong> It traces a failed delivery through both loops. If each
+    loop tries three times, one job sends nine requests.
+  </li>
+  <li>
+    <strong>A checker tries to disprove the finding.</strong> Can both loops actually run? What happens on
+    success? “Done when” tells you how to check the fix.
+  </li>
+  <li>
+    <strong>The coordinator groups findings that share a fix.</strong> Reply using one issue number. If rules
+    conflict, the report asks the owner to choose.
+  </li>
+</ol>
+<p>
+  Reviewers can read tests, specs and other files anywhere in the snapshot. They report problems tied to the
+  diff. To check existing code in a folder, run <code>tenet --all src/mail</code>.
+</p>
+<h2 id="edits">After an edit</h2>
+<p>
+  Fix related issues together and run <code>tenet</code> once. Tenet saves decisions in <code>.tenet/</code>.
+  Fresh reviewers use them to check the repair and the full selected diff.
+</p>
+<p>
+  Removing the sender’s loop stops the extra requests. But if the sender swallows the error, the queue loses
+  the job. The issue can stay open under the same number until the failure reaches the queue.
+</p>
+<p>
+  If a run approaches two minutes, Tenet pauses. Use the printed command to continue. When the whole diff
+  passes and your tests agree, finish.
+</p>
+<h2 id="reply">Reply to an issue</h2>
+<p>
+  Ask a question, correct a claim or explain an exception. A reply also reviews your edits using the last
+  review’s paths and comparison on this branch.
+</p>
+<pre><code><span class="command">tenet</span> reply "In 1, send() already reports connection failures on the first attempt."</code></pre>
+<p>A reply can address several issues. The report shows the latest decision for each open finding.</p>
+<dl>
+  <dt>Fixed</dt>
+  <dd>The code now meets the rule.</dd>
+  <dt>Narrowed</dt>
+  <dd>
+    Part of the finding still stands. Follow the updated “Done when”. Here, connection failures reach the
+    queue but the sender may still retry HTTP errors.
+  </dd>
+  <dt>Refused</dt>
+  <dd>The finding stands. Fix it or bring new evidence.</dd>
+  <dt>Accepted</dt>
+  <dd>
+    The exception lasts while its reason holds. A new caller or a change to the contract can reopen it. The
+    summary flags reasons Tenet could not verify.
+  </dd>
+</dl>
+<p>
+  Before reversing a fix or changing a test, check the request and original behavior. If reviews disagree,
+  reply once with the rule and observed result. Leave unresolved choices open for the owner.
+</p>
+<h2 id="runs">Inspect a run</h2>
+<p>
+  Run <code>tenet serve</code> and open the printed address on your machine. See what each agent read and
+  said, how long it took and what it cost across your last 50 runs.
+</p>
+<img
+  class="shot"
+  src="/serve.png"
+  width="1360"
+  height="880"
+  loading="lazy"
+  alt="Tenet’s run viewer showing the mail review, its timeline and the recheck."
+/>
+<p>
+  <a href="https://github.com/macromackie/tenet/blob/main/.context/design.md">What Tenet remembers →</a>
+</p>

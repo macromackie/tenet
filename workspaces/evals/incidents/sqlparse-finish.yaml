@@ -1,0 +1,350 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sqlparse-guarded-ddl
+    set: thirteenth
+    before: "149bebf06c788e93a9b0dbee0e5abbc8e347b8e6"
+    after: "e92a032c81d51a6645b4f8c32470481894818ba0"
+    request: |
+      Our runner sends the next command as part of a procedure or task
+      definition when the body uses DROP TABLE IF EXISTS or CREATE
+      TABLE IF NOT EXISTS. Keep each definition intact and return later
+      commands separately in parse and split, including split with
+      strip_semicolon=True. Allow mixed case and line breaks in those
+      clauses, including inside a real IF block.
+    example: |
+      import sqlparse
+      proc = "CREATE PROCEDURE refresh() BEGIN DROP TABLE staging; END;"
+      assert sqlparse.split(proc + "\nCALL refresh();") == [proc, "CALL refresh();"]
+    check: |
+      import sqlparse
+      for action in ("DROP TABLE IF EXISTS staging;",
+                     "CREATE TABLE if\n  NoT\tEXISTS staging (sku int);",
+                     "IF flag=1 THEN DROP TABLE If ExIsTs staging; END IF;"):
+          proc = f"CREATE PROCEDURE refresh() BEGIN {action} SELECT 'END;'; END;"
+          expected = [proc, "CALL refresh();", "SELECT 4;"]
+          script = "\n".join(expected)
+          assert sqlparse.split(script) == expected
+          assert sqlparse.split(script, strip_semicolon=True) == [s[:-1] for s in expected]
+          assert [str(s).strip() for s in sqlparse.parse(script)] == expected
+      task = ("CREATE TASK rollup AS BEGIN DROP TABLE if\nexists tmp;"
+              " CREATE TABLE IF NOT EXISTS tmp (sku int); END;")
+      assert sqlparse.split(task + " EXECUTE TASK rollup;") == [task, "EXECUTE TASK rollup;"]
+    preserve: |
+      import sqlparse
+      proc = ("CREATE PROCEDURE mark() BEGIN IF exists_flag = 1 THEN "
+              "SELECT 'IF EXISTS'; SELECT 2; END IF; SELECT 3; END;")
+      expected = [proc, "CALL mark();", "DROP TABLE IF EXISTS staging;"]
+      script = "\n".join(expected)
+      assert sqlparse.split(script) == expected
+      assert [str(s).strip() for s in sqlparse.parse(script)] == expected
+    next:
+      - request: |
+          Some procedures use IF EXISTS (SELECT ...) or IF NOT EXISTS
+          (SELECT ...) THEN to start a conditional. Keep the statements
+          after END IF in the procedure too. A guarded DROP inside that
+          conditional should still work.
+        check: |
+          import sqlparse
+          for guard in ("IF EXISTS", "if not exists"):
+              proc = (f"CREATE PROCEDURE archive() BEGIN {guard} (SELECT 1 FROM logs) THEN "
+                      "DROP TABLE IF EXISTS scratch; END IF; SELECT 9; END;")
+              expected = [proc, "CALL archive();"]
+              script = "\n".join(expected)
+              assert sqlparse.split(script) == expected
+              assert [str(s).strip() for s in sqlparse.parse(script)] == expected
+
+  - name: sqlparse-predicate-aliases
+    set: thirteenth
+    before: "7f8846b43aca5994983651bbcbe18f22386358fe"
+    after: "dff274ca46e8a38b2f1615b99a799e3266dc8c5e"
+    request: |
+      Our report builder loses headings on comparison columns. Return
+      an aliased comparison as a sql.Identifier whose get_alias gives
+      the heading. Keep the complete sql.Comparison inside it, with
+      neither operand taking the alias. Support both AS and implicit
+      aliases alongside ordinary fields and unaliased comparisons.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select net + tax as gross from tx")
+      field = next(t for t in stmt if isinstance(t, sql.Identifier))
+      assert field.get_alias() == "gross"
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      for expr, alias in [("tx.net>=tx.gross", " AS overpaid"),
+                          ("tax>0", " taxed"),
+                          ("sum(cost) >= threshold", " high_spend"),
+                          ("qty<floor(capacity)", " as spare")]:
+          query = f"select sku, {expr}{alias}, price<budget from tx"
+          stmt, = sqlparse.parse(query)
+          columns = next(t for t in stmt if isinstance(t, sql.IdentifierList))
+          sku, field, bare = columns.get_identifiers()
+          assert str(sku) == "sku" and isinstance(field, sql.Identifier)
+          assert field.get_alias() == alias.split()[-1]
+          predicate = field.token_first()
+          assert isinstance(predicate, sql.Comparison) and str(predicate) == expr
+          assert isinstance(bare, sql.Comparison) and str(bare) == "price<budget"
+          assert str(stmt) == query
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      query = "select cost as net, cost+tax gross from tx where paid>=cost"
+      stmt, = sqlparse.parse(query)
+      fields = next(t for t in stmt if isinstance(t, sql.IdentifierList))
+      assert [t.get_alias() for t in fields.get_identifiers()] == ["net", "gross"]
+      where = next(t for t in stmt if isinstance(t, sql.Where))
+      assert [str(t) for t in where if isinstance(t, sql.Comparison)] == ["paid>=cost"]
+    next:
+      - request: |
+          The same reports now compare fields to TRUE and FALSE. Include
+          the boolean literal in the comparison on either side. Keep
+          aliases on the projected column and comparisons in WHERE intact.
+        check: |
+          import sqlparse
+          from sqlparse import sql
+          for expr in ("enabled=true", "FALSE <> archived"):
+              query = f"select {expr} AS visible from tx where approved = False"
+              stmt, = sqlparse.parse(query)
+              field = next(t for t in stmt if isinstance(t, sql.Identifier))
+              assert field.get_alias() == "visible"
+              assert isinstance(field.token_first(), sql.Comparison)
+              assert str(field.token_first()) == expr
+              where = next(t for t in stmt if isinstance(t, sql.Where))
+              assert [str(t) for t in where if isinstance(t, sql.Comparison)] == ["approved = False"]
+
+  - name: sqlparse-leading-commas
+    set: thirteenth
+    before: "4430c5c163d8b6ffc89d83b506c8a478037d26ea"
+    after: "4d05b441fcb801d320ac52ce90465b74d419ceac"
+    request: |
+      We use tabs in our SQL editor. Add a boolean comma_first option
+      to sqlparse.format for reindented lists. Put a wrapped comma after
+      the indentation and one space before the next field. Honor wrap_after
+      and leave inline separators and quoted commas alone. Keep the current
+      layout by default.
+    example: |
+      import sqlparse
+      query = "select sku, qty from stock"
+      assert sqlparse.format(query, reindent=True, indent_tabs=True) == "select sku,\n\tqty\nfrom stock"
+    check: |
+      import sqlparse
+      from sqlparse.exceptions import SQLParseError
+      def tabbed(query, wrap=0):
+          return sqlparse.format(query, reindent=True, indent_tabs=True, comma_first=True, wrap_after=wrap)
+      query = """select sku, 'a,b' as note,tx.net as due, "old,sku" from tx order by sku,due;"""
+      expected = ("select sku\n\t, 'a,b' as note\n\t, tx.net as due\n"
+                  '\t, "old,sku"\nfrom tx\norder by sku\n\t, due;')
+      assert tabbed(query) == expected
+      assert tabbed(expected) == expected
+      assert tabbed("select a, b, total_cost, c,d from tx", 6) == "select a, b\n\t, total_cost, c,d\nfrom tx"
+      assert tabbed("select sku,qty from tx", 80) == "select sku,qty\nfrom tx"
+      try:
+          sqlparse.format(query, comma_first="yes")
+      except SQLParseError:
+          pass
+      else:
+          raise AssertionError("comma_first requires a boolean")
+    preserve: |
+      import sqlparse
+      query = "select x,y from t order by x, y"
+      expected = "select x,\n\ty\nfrom t\norder by x,\n\ty"
+      assert sqlparse.format(query, reindent=True, indent_tabs=True) == expected
+      assert sqlparse.format(query, reindent=True, indent_tabs=True, comma_first=False) == expected
+      assert sqlparse.format(query, comma_first=True) == query
+    next:
+      - request: |
+          Make this style available on stdin through sqlformat. Add
+          --indent_tabs and let --comma_first work as a flag with no
+          argument. Keep trailing commas if only tabs are requested.
+        check: |
+          from subprocess import run
+          import sys
+          for flags, columns in [(["--comma_first"], "sku\n\t, qty"), ([], "sku,\n\tqty")]:
+              result = run([sys.executable, "-m", "sqlparse", "-r", "--indent_tabs", *flags, "-"],
+                           input="select sku,qty from sales", text=True, capture_output=True)
+              assert result.returncode == 0, result.stderr
+              assert result.stdout == "select " + columns + "\nfrom sales"
+
+  - name: sqlparse-rule-actions
+    set: fourteenth
+    before: "ff8d5982e83bab7023ffc6f3380cb9901be3443a"
+    after: "71fd89b23d6619467634c25dc690c20d6f6b1253"
+    request: |
+      Our PostgreSQL importer breaks a CREATE RULE into several jobs
+      when DO ALSO or DO INSTEAD contains a parenthesized list of SQL
+      actions. Keep the entire rule together in split, parse and
+      parsestream. Allow nested calls, subqueries and comments in the
+      list. Resume normal splitting after the rule, even in a script
+      with several rules.
+    example: |
+      import sqlparse
+      rule = "CREATE RULE audit AS ON INSERT TO stock DO ALSO NOTIFY changed;"
+      assert sqlparse.split(rule + "\nSELECT 1;") == [rule, "SELECT 1;"]
+    check: |
+      from io import StringIO
+      import sqlparse
+      insert = ("CREATE RULE audit AS ON INSERT TO stock DO ALSO ("
+                "INSERT INTO events VALUES (coalesce(new.sku,'(;'), now());"
+                " -- replay );\n NOTIFY changed;);")
+      update = ("CREATE OR REPLACE RULE amend AS ON UPDATE TO stock DO INSTEAD ("
+                "INSERT INTO history SELECT * FROM (SELECT old.sku) q; "
+                "/* ); */ UPDATE totals SET qty = new.qty WHERE sku = old.sku;);")
+      for expected in ([insert, "NOTIFY done;"], ["SELECT 1;", update, insert, "SELECT 2;"]):
+          script = "\n".join(expected)
+          assert sqlparse.split(script) == expected
+          assert [str(s).strip() for s in sqlparse.parse(script)] == expected
+          assert [str(s).strip() for s in sqlparse.parsestream(StringIO(script))] == expected
+    preserve: |
+      import sqlparse
+      statements = ["SELECT coalesce(nullif(label, ')'), '(;') FROM tx;",
+                    "SELECT * FROM (SELECT 1 AS n) q;", "SELECT 3;"]
+      script = "\n".join(statements)
+      assert sqlparse.split(script) == statements
+      assert [str(s).strip() for s in sqlparse.parse(script)] == statements
+    next:
+      - request: |
+          We now annotate each rule with block comments on the same
+          line after its final semicolon. Keep those comments with the
+          preceding statement in split and parse, as for a trailing
+          line comment. A block comment starting on the next line
+          still belongs to the next query.
+        check: |
+          import sqlparse
+          rule = "CREATE RULE log_sale AS ON INSERT TO sales DO ALSO (SELECT 1; NOTIFY booked;);"
+          for suffix in (" /* booked */", "/* id: 2; */ /* approved */", " -- saved"):
+              first = rule + suffix
+              second = "/* audit */\nSELECT 4;"
+              script = first + "\n" + second
+              assert sqlparse.split(script) == [first, second]
+              assert [str(s).strip() for s in sqlparse.parse(script)] == [first, second]
+
+  - name: sqlparse-cast-operands
+    set: fourteenth
+    before: "08862d24091faa2bfe80972df142e12575b7790c"
+    after: "f0754a6b6540e37c8aa270975194101024d4b2f8"
+    request: |
+      An expression like sum(net)::numeric/count(*) splits our SELECT
+      list in two. Keep arithmetic with casts in one sql.Operation.
+      Each :: cast belongs to its own operand, whether that's a field
+      or a call. Keep the whole expression under its column alias,
+      with or without AS, and let us read the type from each cast
+      operand with get_typecast.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select sum(net)::numeric as revenue, sku from sales")
+      fields = next(t for t in stmt if isinstance(t, sql.IdentifierList))
+      first, second = fields.get_identifiers()
+      assert first.get_typecast() == "numeric" and first.get_alias() == "revenue"
+      assert str(second) == "sku"
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      for expr, alias, casts in [
+          ("sum(net)::numeric/count(*)", " AS avg_net", ["numeric", None]),
+          ("net::float / units::float", " ratio", ["float", "float"]),
+          ("qty + fee::int", " AS total", [None, "int"]),
+          ("max(price)::decimal-min(price)::decimal", " span", ["decimal", "decimal"]),
+      ]:
+          query = f"select sku, {expr}{alias}, region from sales"
+          stmt, = sqlparse.parse(query)
+          lists = [t for t in stmt if isinstance(t, sql.IdentifierList)]
+          assert len(lists) == 1
+          fields = list(lists[0].get_identifiers())
+          assert [str(t) for t in fields] == ["sku", expr + alias, "region"]
+          assert fields[1].get_alias() == alias.split()[-1]
+          op = fields[1].token_first()
+          assert isinstance(op, sql.Operation) and str(op) == expr
+          for operand, cast in zip((op[0], op[-1]), casts):
+              if cast is not None:
+                  assert isinstance(operand, sql.Identifier) and operand.get_typecast() == cast
+          assert str(stmt) == query
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      query = "select sum(net)/count(*) as mean_net, qty::float, fee from sales"
+      stmt, = sqlparse.parse(query)
+      fields = next(t for t in stmt if isinstance(t, sql.IdentifierList))
+      avg, qty, fee = fields.get_identifiers()
+      assert avg.get_alias() == "mean_net" and isinstance(avg.token_first(), sql.Operation)
+      assert str(avg.token_first()) == "sum(net)/count(*)"
+      assert qty.get_typecast() == "float" and fee.get_typecast() is None
+    next:
+      - request: |
+          Some sources cast the same value twice. Use the final cast as
+          the result of get_typecast for a chain, both on a standalone
+          column and inside arithmetic. Keep the alias and original SQL.
+        check: |
+          import sqlparse
+          from sqlparse import sql
+          query = "select qty::int::text as label, sum(net)::int::float / count(*) as ratio from tx"
+          stmt, = sqlparse.parse(query)
+          fields = next(t for t in stmt if isinstance(t, sql.IdentifierList))
+          label, ratio = fields.get_identifiers()
+          assert label.get_typecast() == "text" and label.get_alias() == "label"
+          op = ratio.token_first()
+          assert isinstance(op, sql.Operation) and op[0].get_typecast() == "float"
+          assert ratio.get_alias() == "ratio" and str(stmt) == query
+
+  - name: sqlparse-variable-exports
+    set: fourteenth
+    before: "d7a290c43708b3a743472db34e0519159d8ee134"
+    after: "097478e47fbc0423118f82a0a7b458c2e9dbea7b"
+    request: |
+      Parsing our MySQL exports raises IndexError when a SELECT from
+      a table assigns several aggregates to variables with := and
+      ends in a semicolon. Return the full SELECT and any query on the
+      next line separately, with their statement types intact. Make
+      strip_comments work on these assignments too. Keep separate
+      assignments on unterminated SELECTs and keep the semicolon
+      on standalone SET assignments.
+    example: |
+      import sqlparse
+      query = "SELECT @lowest:=min(cost), @highest:=max(cost) FROM invoices"
+      stmt, = sqlparse.parse(query)
+      assert stmt.get_type() == "SELECT" and str(stmt) == query
+    check: |
+      import sqlparse
+      for fields in ("@lowest:=min(cost), @highest:=max(cost)",
+                     "@subtotal := sum(net), @entries := count(*), @mean := avg(net)"):
+          query = f"select {fields} from invoices;"
+          try:
+              stmt, = sqlparse.parse(query)
+              assert stmt.get_type() == "SELECT" and str(stmt) == query
+              script = query + "\nSELECT 'a;b';"
+              parts = sqlparse.parse(script)
+              assert [s.get_type() for s in parts] == ["SELECT", "SELECT"]
+              assert [str(s).strip() for s in parts] == [query, "SELECT 'a;b';"]
+              annotated = f"select {fields} from invoices /* archived */;"
+              cleaned = sqlparse.format(annotated, strip_comments=True, keyword_case="upper")
+              assert cleaned.rstrip().endswith(";")
+              assert cleaned.rstrip()[:-1].strip() == f"SELECT {fields} FROM invoices"
+          except IndexError as exc:
+              raise AssertionError("terminated variable assignments must parse and format") from exc
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      query = "SELECT @low:=min(net), @high:=max(net) FROM sales"
+      stmt, = sqlparse.parse(query)
+      assert [str(t) for t in stmt if isinstance(t, sql.Assignment)] == ["@low:=min(net)", "@high:=max(net)"]
+      stmt, = sqlparse.parse("SET @sku := 'a;b';")
+      assert [str(t) for t in stmt if isinstance(t, sql.Assignment)] == ["@sku := 'a;b';"]
+    next:
+      - request: |
+          The inspector also needs each variable assignment separately.
+          Give terminated SELECTs the same top-level sql.Assignment
+          groups as unterminated ones. Keep the FROM clause and final
+          semicolon outside the assignments. Leave SET as it is.
+        check: |
+          import sqlparse
+          from sqlparse import sql, tokens as T
+          for fields in (["@lo:=min(net)", "@hi:=max(net)"],
+                         ["@amount := sum(net)", "@n := count(*)", "@mean := avg(net)"]):
+              query = "SELECT " + ", ".join(fields) + " FROM bills;"
+              stmt, = sqlparse.parse(query)
+              assert [str(t) for t in stmt if isinstance(t, sql.Assignment)] == fields
+              assert any(t.match(T.Keyword, "FROM") for t in stmt)
+              assert stmt[-1].match(T.Punctuation, ";")
+              assert str(stmt) == query

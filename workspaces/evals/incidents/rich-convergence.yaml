@@ -1,0 +1,349 @@
+repo: Textualize/rich
+source: rich
+cases:
+  - name: rich-grid-gutters
+    set: eleventh
+    before: "fe55a131c2780fa856464ad04d7d6dc8a1079b72"
+    after: "1c5e03eb32020011f5b13174e186c588d09d749c"
+    request: |
+      Our borderless Table.grid leaves extra space after fixed-width
+      columns. With pad_edge=False, leave room only for the gaps between
+      columns. Symmetric horizontal padding should give one gap when
+      collapsed. With collapse_padding=False, add both sides of each
+      gap, even if the sides differ. Keep the specified widths available
+      for content, including min_width and max_width limits. Measurement
+      and printed width should agree even for a single column.
+    example: |
+      from rich.console import Console
+      from rich.table import Table
+      grid = Table.grid(padding=(0, 2))
+      grid.add_row("a", "b")
+      assert Console(width=30).measure(grid).maximum == 4
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.table import Table
+      for padding, collapse, gap in [((0, 2), True, 2), ((0, 1, 0, 3), False, 4)]:
+          grid = Table.grid(padding=padding, collapse_padding=collapse)
+          grid.add_column(width=3)
+          grid.add_row("one")
+          c = Console(file=StringIO(), width=48)
+          assert c.measure(grid) == (3, 3)
+          grid = Table.grid(padding=padding, collapse_padding=collapse)
+          grid.add_column(width=3)
+          grid.add_column(min_width=3, max_width=3)
+          grid.add_column(width=2)
+          grid.add_row("two", "x", "ok")
+          row = (" " * gap).join(["two", "x  ", "ok"])
+          assert c.measure(grid).maximum == len(row)
+          c.print(grid)
+          assert c.file.getvalue() == row + "\n"
+          limits = Table.grid(padding=padding, collapse_padding=collapse)
+          limits.add_column(min_width=4)
+          limits.add_column(max_width=5)
+          limits.add_row("id", "long description")
+          assert c.measure(limits).maximum == 4 + gap + 5
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.table import Table
+      grid = Table.grid(padding=(0, 1, 0, 2), collapse_padding=False, pad_edge=True)
+      grid.add_column(width=2)
+      grid.add_column(width=1)
+      grid.add_row("ID", "4")
+      c = Console(file=StringIO(), width=48)
+      assert c.measure(grid) == (9, 9)
+      c.print(grid)
+      assert c.file.getvalue() == "  ID   4 \n"
+    next:
+      - request: |
+          We now use collapsed padding with unequal sides. Give each
+          interior gap the larger of the two sides. With pad_edge=True
+          retain each outer margin at its own width. Keep the fixed
+          content widths and measurement accurate with either setting.
+        check: |
+          from io import StringIO
+          from rich.console import Console
+          from rich.table import Table
+          for edge in [False, True]:
+              for left, right in [(3, 1), (1, 3)]:
+                  grid = Table.grid(padding=(0, right, 0, left), pad_edge=edge)
+                  for _ in range(3):
+                      grid.add_column(width=2)
+                  grid.add_row("ab", "cd", "ef")
+                  row = "ab   cd   ef"
+                  if edge:
+                      row = " " * left + row + " " * right
+                  c = Console(file=StringIO(), width=48)
+                  assert c.measure(grid) == (len(row), len(row))
+                  c.print(grid)
+                  assert c.file.getvalue() == row + "\n"
+  - name: rich-deferred-fields
+    set: eleventh
+    before: "b6f2f7aa5b27f612f391cd28212aff51ad0d42d1"
+    after: "6055e2d8ef98e5487949b9c6e5d0dfce6a5b9e28"
+    request: |
+      Our logs sometimes show a dataclass before every init=False
+      field has been filled in. Rich's pretty printer can lose the
+      whole message. Skip unavailable fields, keeping the others in
+      declaration order with normal punctuation. Show an empty instance
+      as Name(). Handle nested and slotted records, and include a field
+      as soon as it gets a value, even None. Keep repr=False fields
+      hidden and respect custom repr methods.
+    example: |
+      from dataclasses import dataclass
+      from rich.pretty import pretty_repr
+      @dataclass
+      class Result:
+          count: int
+      assert pretty_repr(Result(2)) == "Result(count=2)"
+    check: |
+      from dataclasses import dataclass, field
+      from rich.pretty import pretty_repr
+      @dataclass(slots=True)
+      class Item:
+          key: str = field(init=False)
+          size: int
+          alias: str = field(init=False)
+          valid: bool
+          memo: str = field(init=False)
+      @dataclass
+      class Batch:
+          note: str = field(init=False)
+      item, batch = Item(0, False), Batch()
+      try:
+          report = pretty_repr([item, batch])
+      except AttributeError as exc:
+          raise AssertionError("Log failed on unfinished record") from exc
+      assert report == "[Item(size=0, valid=False), Batch()]"
+      item.alias = None
+      batch.note = "done"
+      assert pretty_repr(item) == "Item(size=0, alias=None, valid=False)"
+      assert pretty_repr(batch) == "Batch(note='done')"
+      del item.size
+      assert pretty_repr(item) == "Item(alias=None, valid=False)"
+    preserve: |
+      from dataclasses import dataclass, field
+      from rich.pretty import pretty_repr
+      @dataclass
+      class Row:
+          key: int
+          payload: str = field(repr=False)
+      @dataclass
+      class Note:
+          body: str
+          def __repr__(self):
+              return "<note>"
+      assert pretty_repr([Row(7, "text"), Note("raw")]) == "[Row(key=7), <note>]"
+      assert pretty_repr([Row(2, "data")], max_depth=1) == "[Row(...)]"
+  - name: rich-validation-styles
+    set: eleventh
+    before: "4d6d631a3d2deddf8405522d4b8c976a6d35726c"
+    after: "95fe8ff59249d9ac0534a82af7c746826a5999f4"
+    request: |
+      We disable markup on our console to log literal bracketed names.
+      Invalid answers now show raw style tags. Render markup in string
+      validation messages, including choice errors and custom prompts.
+      Keep the existing wording and leave styled Text messages literal.
+      Retry normally and leave markup disabled for subsequent log lines.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.prompt import IntPrompt
+      c = Console(file=StringIO(), markup=False)
+      assert IntPrompt.ask("Jobs", console=c, stream=StringIO("3\n")) == 3
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.prompt import IntPrompt
+      from rich.text import Text
+      c = Console(file=StringIO(), markup=False, highlight=False, width=100)
+      answer = IntPrompt.ask("Jobs", choices=["2", "4"], console=c,
+                             stream=StringIO("bad\n6\n4\n"))
+      assert answer == 4
+      c.print("[bold]job[/]")
+      log = c.file.getvalue()
+      assert log.count("Jobs") == 3 and "[prompt." not in log
+      assert log.count("Please enter a valid integer number") == 1
+      assert log.count("Please select one of the available options") == 1
+      assert log.endswith("[bold]job[/]\n")
+      class Trials(IntPrompt):
+          validate_error_message = "[italic]Retry[/]"
+      c = Console(file=StringIO(), markup=False, highlight=False, force_terminal=True)
+      assert Trials.ask("How many", console=c, stream=StringIO("x\n1\n")) == 1
+      line = Text.from_ansi(c.file.getvalue())
+      assert "[italic]" not in line.plain
+      assert line.get_style_at_offset(c, line.plain.index("Retry")).italic
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.prompt import IntPrompt
+      from rich.text import Text
+      class Count(IntPrompt):
+          validate_error_message = Text("[n] expected", style="bold")
+      for markup in [True, False]:
+          c = Console(file=StringIO(), markup=markup, force_terminal=True)
+          assert Count.ask("Size", console=c, stream=StringIO("?\n2\n")) == 2
+          text = Text.from_ansi(c.file.getvalue())
+          assert text.plain.count("[n] expected") == 1
+          assert text.get_style_at_offset(c, text.plain.index("[n]")).bold
+  - name: rich-mixed-cell-cuts
+    set: twelfth
+    before: "66074922edabeac684434b4d87ee994fb97b0627"
+    after: "4f40703e4fa01a749b306b2161a425a314b85606"
+    request: |
+      In our scrolling report, clipping a styled Segment with a wide
+      label and a long narrow suffix sometimes removes the wrong
+      characters. Make split_cells cut at the requested display column.
+      Only a cut inside a two-cell glyph should replace that glyph with
+      one space on each side. Leave neighbors, styles and total width
+      intact when we split the remainder again.
+    example: |
+      from rich.segment import Segment
+      left, right = Segment("zone界").split_cells(5)
+      assert (left.text, right.text) == ("zone ", " ")
+    check: |
+      from rich.segment import Segment
+      from rich.style import Style
+      label, suffix = "東京大阪京都", "/reports/2026/weekly.csv"
+      style = Style(color="cyan", italic=True)
+      full = Segment(label + suffix, style)
+      for cut in range(5, 18):
+          left, right = full.split_cells(cut)
+          assert left.cell_length == cut
+          assert left.cell_length + right.cell_length == full.cell_length
+          if cut < 12:
+              i, extra = divmod(cut, 2)
+              assert left.text == label[:i] + " " * extra
+              assert right.text == " " * extra + label[i + extra:] + suffix
+          else:
+              assert left.text == label + suffix[:cut - 12]
+              assert right.text == suffix[cut - 12:]
+          assert left.style == right.style == style
+      head, body = full.split_cells(8)
+      city, path = body.split_cells(4)
+      assert (head.text, city.text, path.text) == (label[:4], "京都", suffix)
+    preserve: |
+      from rich.segment import Segment
+      from rich.style import Style
+      for text in ["record", "ok東西", ""]:
+          source = Segment(text, Style(bold=True))
+          start, rest = source.split_cells(0)
+          assert start.text == "" and rest == source
+          full, end = source.split_cells(source.cell_length + 4)
+          assert full == source and end.text == "" and end.style == source.style
+      a, b = Segment("x界y").split_cells(2)
+      assert (a.text, b.text) == ("x ", " y")
+  - name: rich-empty-live-frame
+    set: twelfth
+    before: "6764b24739b580c0c32ff5ef0b971ed4cfcf4f75"
+    after: "b08e00fce2c8bd48a69953c15e2c624ac6cf0ab4"
+    request: |
+      Our dashboard leaves blank lines in the terminal when the last
+      widget disappears. When Live stops, add a closing newline only
+      if the final render took up a line. A widget can render zero
+      lines despite being a real object. Earlier frames may have had
+      content. Keep cursor restoration, repeated stops and subsequent
+      displays working for both transient and persistent dashboards.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.live import Live
+      c = Console(file=StringIO(), force_terminal=True)
+      with Live("ready", console=c, auto_refresh=False):
+          pass
+      assert c.file.getvalue().count("\n") == 1
+    check: |
+      from io import StringIO
+      from rich.console import Console, Group
+      from rich.live import Live
+      class EmptyWidget:
+          def __rich_console__(self, console, options):
+              yield from ()
+      for transient in [False, True]:
+          c = Console(file=StringIO(), force_terminal=True, width=60)
+          for start, final in [(Group(), Group()), ("busy", EmptyWidget())]:
+              with Live(start, console=c, auto_refresh=False, transient=transient) as live:
+                  live.update(final)
+              assert not live.is_started and "\n" not in c.file.getvalue()
+              assert "\x1b[?25h" in c.file.getvalue()
+              previous = c.file.getvalue()
+              live.stop()
+              assert c.file.getvalue() == previous
+          with Live(EmptyWidget(), console=c, auto_refresh=False) as live:
+              live.update("finished")
+          assert c.file.getvalue().count("\n") == 1
+          assert "finished\n" in c.file.getvalue()
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.live import Live
+      for transient in [False, True]:
+          c = Console(file=StringIO(), force_terminal=True)
+          live = Live("top\nbottom", console=c, auto_refresh=False, transient=transient)
+          live.start()
+          live.stop()
+          c.print("after")
+          output = c.file.getvalue()
+          assert "top\nbottom\n" in output and output.endswith("after\n")
+          assert output.count("\n") == 3
+  - name: rich-checkpoint-progress
+    set: twelfth
+    before: "fd981823644ccf50d685ac9c0cfe8e1e56c9dd35"
+    after: "0060a9eb7d0d130b7073f363840688983968f192"
+    request: |
+      We resume exports from a saved count with auto_refresh=False.
+      Add a completed keyword to track and Progress.track so a new task
+      starts at that count. We pass the full total and only the remaining
+      records. Yield every record and advance as usual. For an existing
+      task keep its own completed count even when a checkpoint is passed.
+      Default to zero for new work.
+    example: |
+      from rich.progress import Progress
+      p = Progress(auto_refresh=False)
+      assert list(p.track(["a", "b"], total=5)) == ["a", "b"]
+      assert p.tasks[0].completed == 2
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.progress import Progress, track
+      p = Progress(auto_refresh=False)
+      try:
+          items = iter(p.track(["x", "y"], total=8, completed=6))
+          first = next(items)
+      except TypeError as exc:
+          raise AssertionError("Can't start at a checkpoint") from exc
+      task = p.tasks[0]
+      assert first == "x" and task.completed == 6 and task.total == 8
+      assert next(items) == "y" and task.completed == 7
+      assert list(items) == [] and task.completed == 8 and task.finished
+      job = p.add_task("export", completed=3, total=9)
+      assert list(p.track(["z"], task_id=job, completed=6, total=9)) == ["z"]
+      assert p.tasks[1].completed == 4
+      c = Console(file=StringIO(), width=100)
+      assert list(track(["a", "b"], console=c, total=10, completed=4,
+                        auto_refresh=False)) == ["a", "b"]
+      assert "60%" in c.file.getvalue()
+    preserve: |
+      from rich.progress import Progress
+      p = Progress(auto_refresh=False)
+      assert list(p.track([], total=8)) == []
+      assert p.tasks[0].completed == 0
+      assert list(p.track(range(3))) == [0, 1, 2]
+      assert p.tasks[1].completed == p.tasks[1].total == 3
+    next:
+      - request: |
+          We switched to background refresh. A resumed task now loses
+          its checkpoint when iteration ends. Keep the count accurate
+          after the final refresh, including for existing tasks and
+          batches that yielded no records.
+        check: |
+          from rich.progress import Progress
+          p = Progress(auto_refresh=True)
+          assert list(p.track([1, 2], total=6, completed=4)) == [1, 2]
+          assert p.tasks[0].completed == 6 and p.tasks[0].finished
+          job = p.add_task("export", total=9, completed=5)
+          assert list(p.track([], total=9, task_id=job)) == []
+          assert p.tasks[1].completed == 5
+          assert list(p.track(["row"], total=9, task_id=job)) == ["row"]
+          assert p.tasks[1].completed == 6

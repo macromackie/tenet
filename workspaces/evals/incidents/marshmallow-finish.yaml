@@ -1,0 +1,443 @@
+repo: marshmallow-code/marshmallow
+source: src/marshmallow
+cases:
+  - name: marshmallow-catalog-schemes
+    set: thirteenth
+    before: "880d87f6acc389aa80c223dae4013f7eed05ab13"
+    after: "a45329dfde2f46bcea67b384912b21ca39fcfbd6"
+    request: |
+      Our catalog used to save allowed schemes in uppercase. The same link
+      passes in a new catalog and fails in an old one. Match schemes without
+      regard to case in both the configuration and the link. Cover URL fields
+      and standalone validators, including custom schemes. Preserve the
+      original text and keep each catalog's restrictions separate.
+    example: |
+      from marshmallow import fields
+
+      link = "HTTPS://archive.example/Films/A"
+      assert fields.Url(schemes=["https"]).deserialize(link) == link
+    check: |
+      from marshmallow import Schema, fields, validate
+
+      schemes = ["HtTpS", "VID+HD"]
+      class Film(Schema):
+          stream = fields.Url(schemes=schemes, error_messages={"invalid": "bad {input}"})
+          site = fields.Url(schemes={"HTTPS"}, relative=True)
+
+      films = Film()
+      hd = "vId+hd://Films.example/A7?Track=EN"
+      web = "https://Films.example/A7"
+      for link in (hd, web, "VID+HD://Films.example/A7"):
+          row = {"stream": link, "site": "/A7"}
+          assert films.validate(row) == {}
+          assert films.load(row) == row
+      assert films.validate({"stream": "ftp://media.example/A7", "site": hd}) == {
+          "stream": ["bad ftp://media.example/A7"], "site": ["Not a valid URL."]
+      }
+      assert films.load({"stream": hd, "site": web}) == {"stream": hd, "site": web}
+      check = validate.URL(schemes=("VID+hd", "Https"))
+      assert [check(url) for url in (web, hd, web)] == [web, hd, web]
+      assert schemes == ["HtTpS", "VID+HD"]
+    preserve: |
+      from marshmallow import Schema, fields, validate
+
+      class Film(Schema):
+          public = fields.Url()
+          local = fields.Url(absolute=False, relative=True, schemes=["https"])
+
+      page = Film()
+      row = {"public": "ftp://media.example/A7", "local": "/Films/A7"}
+      assert page.load(row) == row
+      for link in ("vid+hd://media.example/A7", "https://bad host/A7", "/Films/A7"):
+          assert page.validate({"public": link})
+      assert page.validate({"local": "HTTPS://media.example/A7"})
+      assert validate.URL(schemes=[])("http://media.example") == "http://media.example"
+    next:
+      - request: |
+          Our offline catalog also has local file URLs with an empty host.
+          Accept any case of the file scheme in links like FILE:///Films/A7
+          when enabled. Leave the spelling alone and still enforce the
+          absolute URL setting, allowed schemes and path checks.
+        check: |
+          from marshmallow import Schema, fields, validate
+
+          class Film(Schema):
+              local = fields.Url(schemes={"FiLe"})
+              remote = fields.Url(schemes={"https"})
+              relative = fields.Url(schemes={"file"}, relative=True, absolute=False)
+
+          page = Film()
+          check = validate.URL(schemes=["file"])
+          for link in ("FILE:///Films/A7", "FiLe:///Films/Mix%20Tape?Track=EN"):
+              assert page.validate({"local": link}) == {}
+              assert page.load({"local": link}) == {"local": link}
+              assert check(link) == link
+              assert set(page.validate({"remote": link, "relative": link})) == {"remote", "relative"}
+          for invalid in ("FiLe:///two words", "FILE://", "HTTPS:///Films/A7"):
+              assert page.validate({"local": invalid})
+
+  - name: marshmallow-status-names
+    set: thirteenth
+    before: "2a3812d5049c83e98db60a0869919521f97cd77d"
+    after: "ca869e4886756b9772efa22f468b13417351283f"
+    request: |
+      We imported a status called "caption" and got a method in the result.
+      When loading an Enum by name, accept only declared member names,
+      including aliases. Treat other class attributes like any unknown
+      choice. Keep the configured messages, item positions and usable
+      values. Preserve native members and lookup by value.
+    example: |
+      from enum import Enum
+      from marshmallow import fields
+
+      class Status(Enum):
+          WAITING = 1
+
+      assert fields.Enum(Status).deserialize("WAITING") is Status.WAITING
+    check: |
+      from enum import Enum
+      from marshmallow import Schema, ValidationError, fields
+
+      class Status(Enum):
+          OPEN = 1
+          ACTIVE = 1
+          DONE = 2
+
+          def caption(self):
+              return self.name.lower()
+
+      class Ticket(Schema):
+          history = fields.List(fields.Enum(Status, error_messages={"unknown": "pick {choices}"}),
+                                data_key="states")
+
+      schema = Ticket(many=True)
+      rows = [{"states": ["ACTIVE", "caption", "DONE", "__members__"]},
+              {"states": [Status.DONE, "OPEN"]}, {"states": ["name", "open", "ACTIVE"]}]
+      error = ["pick OPEN, ACTIVE, DONE"]
+      try:
+          schema.load(rows)
+      except ValidationError as exc:
+          assert exc.messages == {0: {"states": {1: error, 3: error}},
+                                  2: {"states": {0: error, 1: error}}}
+          assert exc.valid_data == [{"history": [Status.OPEN, Status.DONE]},
+                                    {"history": [Status.DONE, Status.OPEN]}, {"history": [Status.OPEN]}]
+      else:
+          raise AssertionError("accepted nonmember names")
+      assert fields.Enum(Status).deserialize(b"ACTIVE") is Status.OPEN
+    preserve: |
+      from enum import Enum
+      from marshmallow import Schema, fields
+
+      class Level(Enum):
+          name = 0
+          HIGH = 3
+          TOP = 3
+
+      class Ticket(Schema):
+          level = fields.Enum(Level)
+          code = fields.Enum(Level, by_value=fields.Int())
+
+      ticket = Ticket()
+      record = ticket.load({"level": "name", "code": "3"})
+      assert record == {"level": Level.name, "code": Level.HIGH}
+      assert ticket.dump({"level": Level.TOP, "code": Level.name}) == {"level": "HIGH", "code": 0}
+      assert set(ticket.validate({"level": "3", "code": "HIGH"})) == {"level", "code"}
+
+  - name: marshmallow-calendar-fields
+    set: thirteenth
+    before: "d2d26a13acd6d69a144ccbefad2bc8231382e280"
+    after: "68c68e3a562591a5b705907d948faac843e216c7"
+    request: |
+      Our scheduling plugin needs to declare a custom Field[date] and use
+      it in a List[date]. Make these generic over the loaded value and item
+      type respectively, with Field.deserialize exposing the value type
+      in its return annotation. Our plugin also dispatches timezone handling
+      by isinstance. Date and Time must no longer count as DateTime fields.
+      Keep both aware and naive datetime fields in that group and preserve
+      calendar formats and null handling.
+    example: |
+      from datetime import date
+      from marshmallow import fields
+
+      days = fields.List(fields.Date(format="%d.%m.%Y"))
+      assert days.deserialize(["03.07.2026"]) == [date(2026, 7, 3)]
+    check: |
+      from datetime import date
+      from typing import get_args, get_origin, get_type_hints
+      from marshmallow import Schema, fields
+
+      try:
+          class Workday(fields.Field[date]):
+              def _deserialize(self, value, attr, data, **kwargs):
+                  return date.fromisoformat(value)
+              def _serialize(self, value, attr, obj, **kwargs):
+                  return value.isoformat() if value else None
+
+          days = fields.List[date](Workday(allow_none=True))
+      except TypeError as exc:
+          raise AssertionError("could not register typed calendar fields") from exc
+
+      value_type, = fields.Field.__parameters__
+      result = get_type_hints(fields.Field.deserialize)["return"]
+      assert result == value_type or set(get_args(result)) == {value_type, type(None)}
+      assert get_origin(fields.List[date]) is fields.List
+      assert get_args(fields.List[date]) == (date,)
+      calendar = Schema.from_dict({"days": days})()
+      raw = {"days": ["2026-07-03", None, "2026-07-06"]}
+      loaded = calendar.load(raw)
+      assert loaded == {"days": [date(2026, 7, 3), None, date(2026, 7, 6)]}
+      assert calendar.dump(loaded) == raw
+
+      class OfficeTime(fields.Time):
+          pass
+
+      kinds = [fields.Date(), fields.Time(), OfficeTime(), fields.DateTime(),
+               fields.AwareDateTime(), fields.NaiveDateTime()]
+      assert [isinstance(field, fields.DateTime) for field in kinds] == [False] * 3 + [True] * 3
+    preserve: |
+      from datetime import date, time, datetime, timezone
+      from marshmallow import Schema, fields
+
+      class Slot(Schema):
+          class Meta:
+              dateformat = "%d/%m/%Y"
+              timeformat = "%H.%M"
+
+          day = fields.Date()
+          opens = fields.Time()
+          logged = fields.AwareDateTime()
+
+      slot = Slot()
+      row = {"day": "04/05/2026", "opens": "09.15", "logged": "2026-05-04T09:15:00+00:00"}
+      loaded = slot.load(row)
+      assert loaded == {"day": date(2026, 5, 4), "opens": time(9, 15),
+                        "logged": datetime(2026, 5, 4, 9, 15, tzinfo=timezone.utc)}
+      assert slot.dump(loaded) == row
+      assert set(slot.validate({"day": "31/02/2026", "opens": "24.01",
+                                "logged": "2026-05-04T09:15:00"})) == set(row)
+
+  - name: marshmallow-deep-attributes
+    set: fourteenth
+    before: "c7b559a1fa3aba57ca6dba0ab336841c5038a782"
+    after: "fcb0f9abd63822defd588ac0550dbfd960b391de"
+    request: |
+      We export a few columns from deeply nested survey records. A dotted
+      attribute path longer than Python's recursion limit crashes dump.
+      Support these paths through both Schema.dump and utils.get_value
+      without changing that limit. Keep handling a mix of dictionaries
+      and objects, including missing values. Advertise the lookup key as
+      a string in get_value's type hints.
+    example: |
+      from marshmallow import Schema, fields
+
+      class Survey(Schema):
+          grade = fields.Int(attribute="result.grade")
+
+      assert Survey().dump({"result": {"grade": 0}}) == {"grade": 0}
+    check: |
+      import sys
+      from types import SimpleNamespace
+      from typing import get_type_hints
+      from marshmallow import Schema, fields, utils
+
+      limit = sys.getrecursionlimit()
+      parts = ["left", "right"] * (limit // 2 + 40)
+      prefix = ".".join(parts)
+      record = {"grade": 0, "comment": None}
+      for step in reversed(parts):
+          record = {"left": record} if step == "left" else SimpleNamespace(right=record)
+
+      class Survey(Schema):
+          score = fields.Int(attribute=prefix + ".grade", data_key="points")
+          comment = fields.Str(attribute=prefix + ".comment", dump_default="unknown")
+          reviewer = fields.Str(attribute=prefix + ".reviewer")
+
+      try:
+          assert utils.get_value(record, prefix + ".grade", -1) == 0
+          assert utils.get_value(record, prefix + ".reviewer", "absent") == "absent"
+          rows = Survey(many=True).dump([record, {}, record])
+      except RecursionError as exc:
+          raise AssertionError("deep attribute lookup ran out of stack") from exc
+      full = {"points": 0, "comment": None}
+      assert rows == [full, {"comment": "unknown"}, full]
+      assert sys.getrecursionlimit() == limit
+      assert get_type_hints(utils.get_value)["key"] is str
+    preserve: |
+      from marshmallow import utils
+
+      class Entry(dict):
+          tag = "from attribute"
+          active = False
+
+      item = {"row": Entry(tag="from key", **{"0": ""})}
+      assert utils.get_value(item, "row.tag") == "from key"
+      assert utils.get_value(item, "row.active", True) is False
+      assert utils.get_value(item, "row.0") == ""
+      assert utils.get_value(item, "row.notes", "none") == "none"
+    next:
+      - request: |
+          The survey editor now writes changes back through Schema.load.
+          Support equally deep dotted paths when setting values, including
+          utils.set_value. Keep sibling columns under their shared parent
+          and reject attempts to descend through an existing scalar.
+        check: |
+          import sys
+          from marshmallow import Schema, fields, utils
+
+          limit = sys.getrecursionlimit()
+          path = "section." * (limit + 60)
+          class Survey(Schema):
+              score = fields.Int(attribute=path + "grade", data_key="points")
+              comment = fields.Str(attribute=path + "comment")
+
+          schema = Survey()
+          try:
+              updated = schema.load({"points": "4", "comment": "retry"})
+              utils.set_value(updated, path + "archived", False)
+          except RecursionError as exc:
+              raise AssertionError("deep write ran out of stack") from exc
+          assert utils.get_value(updated, path + "archived") is False
+          assert schema.dump(updated) == {"points": 4, "comment": "retry"}
+          try:
+              utils.set_value(updated, path + "grade.raw", "5")
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("overwrote a scalar grade")
+          assert utils.get_value(updated, path + "grade") == 4
+          assert sys.getrecursionlimit() == limit
+
+  - name: marshmallow-optional-extracts
+    set: fourteenth
+    before: "fc8726244820b9f08fb7d02e007ed8d378a46c7b"
+    after: "2b84b56e9a80d07b65d74811673e8e5cf46cd0f1"
+    request: |
+      Our Function fields extract an optional label from older records and
+      return marshmallow.missing if there's no match. Length validation
+      crashes on those rows. Give missing a length of zero for built-in
+      and custom checks. A minimum of one must still fail. Omit missing
+      results after validation but keep real empty strings. Leave absent
+      input and defaults alone.
+    example: |
+      from marshmallow import Schema, fields, missing
+
+      class Card(Schema):
+          label = fields.Function(deserialize=lambda row: row.get("title", missing))
+
+      assert Card().load({"label": {}}) == {}
+    check: |
+      from marshmallow import Schema, ValidationError, fields, missing, validate
+
+      def extract(tags):
+          return next((tag["text"] for tag in tags if tag["lang"] == "en"), missing)
+
+      inspected = []
+      def count(label):
+          inspected.append((label is missing, len(label)))
+
+      class Card(Schema):
+          label = fields.Function(deserialize=extract, validate=[validate.Length(max=8), count])
+          heading = fields.Function(deserialize=extract, validate=validate.Length(min=1, error="blank"))
+
+      old = [{"lang": "fr", "text": "liste"}]
+      empty = [{"lang": "en", "text": ""}]
+      current = [{"lang": "en", "text": "list"}]
+      rows = [{"label": old}, {"label": empty, "heading": old}, {"heading": current}, {}]
+      try:
+          Card(many=True).load(rows)
+      except ValidationError as exc:
+          assert exc.messages == {1: {"heading": ["blank"]}}
+          assert exc.valid_data == [{}, {"label": ""}, {"heading": "list"}, {}]
+      except TypeError as exc:
+          raise AssertionError("could not check the length of a missing label") from exc
+      else:
+          raise AssertionError("a missing heading passed the minimum length")
+      assert inspected == [(True, 0), (False, 0)]
+      assert validate.Length(equal=0)(missing) is missing
+    preserve: |
+      from copy import copy, deepcopy
+      from marshmallow import Schema, fields, missing, validate
+
+      class Card(Schema):
+          label = fields.Str(load_default="", validate=validate.Length(min=1))
+          heading = fields.Str(required=True)
+
+      card = Card()
+      assert card.load({"heading": "List"}) == {"heading": "List", "label": ""}
+      assert set(card.validate({"label": ""})) == {"label", "heading"}
+      assert card.load({}, partial=True) == {}
+      assert not missing and copy(missing) is missing and deepcopy(missing) is missing
+
+  - name: marshmallow-incomplete-plugins
+    set: fourteenth
+    before: "546be2f728faca68a88130a6406c20994355c853"
+    after: "ce168e6361b094a5f74cb04303079b8de5bcf53a"
+    request: |
+      Our field picker uses inspect.isabstract to skip unfinished plugins.
+      Number and Mapping slip through and fail only when a record arrives.
+      Make both abstract and reject construction with TypeError until a
+      subclass supplies num_type or mapping_type respectively. Concrete
+      plugins can provide the type directly or inherit it. Keep built-in
+      numeric and dictionary fields working.
+    example: |
+      from marshmallow import fields
+
+      prices = fields.Dict(keys=fields.Int, values=fields.Float())
+      assert prices.deserialize({"17": "3.5"}) == {17: 3.5}
+    check: |
+      from collections import OrderedDict
+      import inspect
+      from marshmallow import Schema, fields
+
+      class Amount(fields.Number[int]):
+          pass
+
+      class Buckets(fields.Mapping[OrderedDict]):
+          pass
+
+      class Count(Amount):
+          num_type = int
+
+      class Inventory(Buckets):
+          mapping_type = OrderedDict
+
+      class Stock(Inventory):
+          pass
+
+      plugins = [fields.Number, fields.Mapping, Amount, Buckets, Count, Inventory, Stock]
+      assert [cls for cls in plugins if not inspect.isabstract(cls)] == [Count, Inventory, Stock]
+      for cls in (fields.Number, fields.Mapping, Amount, Buckets):
+          try:
+              cls()
+          except TypeError:
+              pass
+          else:
+              raise AssertionError(cls)
+
+      class Report(Schema):
+          stock = Stock(keys=fields.Str, values=Count(as_string=True))
+
+      report = Report()
+      raw = {"stock": {"s": "0", "m": "8"}}
+      loaded = report.load(raw)
+      assert isinstance(loaded["stock"], OrderedDict)
+      assert list(loaded["stock"].items()) == [("s", 0), ("m", 8)]
+      assert report.dump(loaded) == raw
+    preserve: |
+      from decimal import Decimal
+      from marshmallow import Schema, fields, ValidationError
+
+      class Costs(Schema):
+          prices = fields.Dict(keys=fields.Int, values=fields.Decimal(as_string=True))
+          rate = fields.Float()
+
+      costs = Costs()
+      try:
+          costs.load({"prices": {"2": "3.50", "x": "1", "4": "n/a"}, "rate": "0.2"})
+      except ValidationError as exc:
+          errors = exc.messages["prices"]
+          assert set(errors) == {"x", "4"}
+          assert "key" in errors["x"] and "value" in errors["4"]
+          assert exc.valid_data == {"prices": {2: Decimal("3.50")}, "rate": 0.2}
+      else:
+          raise AssertionError("accepted invalid prices")

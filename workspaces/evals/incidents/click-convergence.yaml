@@ -1,0 +1,384 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-runner-settings
+    set: eleventh
+    before: "dd149eb3129d887a22202c3fafa5ceb0e0d7018d"
+    after: "fdb65f4809719580436acb067410cec64433e5de"
+    request: >
+      Our test runner needs to set Context.color independently of the
+      color switch on CliRunner.invoke. Accept an optional context_settings
+      mapping on invoke. Its values override the command's settings for
+      that call only. Keep unrelated settings and extra arguments intact.
+      The same mapping and command may be reused across tests.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command(context_settings={"color": True})
+      @click.pass_context
+      def render(ctx):
+          click.echo(ctx.color)
+
+      assert CliRunner().invoke(render, color=False).output == "True\n"
+    check: |
+      from types import MappingProxyType
+      import click
+      from click.testing import CliRunner
+
+      @click.command(context_settings={"color": False, "terminal_width": 64})
+      @click.pass_context
+      def render(ctx):
+          return ctx.color, ctx.terminal_width, ctx.max_content_width, ctx.obj
+
+      runner = CliRunner()
+      settings = MappingProxyType({"color": True, "max_content_width": 42})
+      for tag in ("preview", "print"):
+          result = runner.invoke(render, color=False, context_settings=settings,
+                                 obj=tag, standalone_mode=False)
+          assert result.return_value == (True, 64, 42, tag)
+          plain = runner.invoke(render, color=True, standalone_mode=False)
+          assert plain.return_value[:2] == (False, 64)
+          assert plain.return_value[2] != 42
+    preserve: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.pass_context
+      def render(ctx):
+          click.echo(click.style(ctx.info_name, bold=True))
+          return ctx.obj
+
+      runner = CliRunner()
+      for color in (False, True):
+          result = runner.invoke(render, color=color, prog_name="page",
+                                 obj=0, standalone_mode=False)
+          assert result.return_value == 0
+          expected = click.style("page", bold=True) if color else "page"
+          assert result.output == expected + "\n"
+    next:
+      - request: >
+          Our helper always passes terminal_width directly. If a setting
+          also appears as an extra keyword, use the direct keyword as the
+          final override. Leave both the mapping and the command untouched.
+        check: |
+          import click
+          from click.testing import CliRunner
+
+          @click.command(context_settings={"terminal_width": 88})
+          @click.pass_context
+          def render(ctx):
+              click.echo((ctx.terminal_width, ctx.obj, ctx.color))
+
+          runner = CliRunner()
+          options = {"terminal_width": 56, "obj": "defaults", "color": True}
+          result = runner.invoke(render, terminal_width=36, obj=False,
+                                 context_settings=options)
+          assert result.output == "(36, False, True)\n"
+          assert options == {"terminal_width": 56, "obj": "defaults", "color": True}
+          again = runner.invoke(render, context_settings=options)
+          assert again.output == "(56, 'defaults', True)\n"
+          assert render.context_settings == {"terminal_width": 88}
+
+  - name: click-terminal-controls
+    set: eleventh
+    before: "8a4ce842564ae94ab050062db8525196ad476c19"
+    after: "71f2bafa541e7f798834e74076786ff4281ac83e"
+    request: >
+      Plain logs retain terminal controls from another renderer, including
+      colon-separated colors and mouse events. Strip complete ESC [
+      sequences in unstyle and non-color echo. A sequence has zero or more
+      parameter bytes (0x30–0x3f), then zero or more intermediate bytes
+      (0x20–0x2f), then one final byte (0x40–0x7e). Leave malformed or
+      unfinished controls, literal brackets and color-enabled output alone.
+    example: |
+      import click
+      assert click.unstyle(click.style("done", fg="red")) == "done"
+    check: |
+      from io import StringIO
+      import click
+
+      controls = ["\x1b[38:2::8:10:9m", "\x1b[<0;17;3M", "\x1b[4 $~",
+                  "\x1b[>2q", "\x1b[1@", "\x1b[2;3!p", "\x1b[~"]
+      for control in controls:
+          message = "a" + control + "b" + control + control + "[ok]"
+          assert click.unstyle(message) == "ab[ok]"
+          stream = StringIO()
+          click.echo(message, file=stream, color=False)
+          assert stream.getvalue() == "ab[ok]\n"
+    preserve: |
+      from io import StringIO
+      import click
+
+      raw = "scan\x1b[38:2::1:2:3m[zone]\x1b[0m"
+      stream = StringIO()
+      click.echo(raw, file=stream, color=True)
+      assert stream.getvalue() == raw + "\n"
+      for message in ("[ok]", "\x1b[12", "\x1b[?2\nA", "\x1b[ 2m", "\x1b[2é"):
+          assert click.unstyle(message) == message
+
+  - name: click-repeat-switches
+    set: eleventh
+    before: "d34d31f6dde4350f9508f0327698f851c595d91c"
+    after: "b36e3ede781b388ae8135af61e83269e211acdf1"
+    request: >
+      Our recorder needs the sequence of switches supplied, including
+      repeated and negated ones. Accept multiple=True on flags. Return a
+      tuple of values in command-line order, empty when an optional flag
+      with no explicit default is absent. Enforce required flags and
+      honor explicit boolean defaults. Keep count options working as
+      before.
+    example: |
+      import click
+
+      opt = click.Option(["--record/--skip"])
+      cmd = click.Command("track", params=[opt])
+      with cmd.make_context("track", ["--record", "--skip"]) as ctx:
+          assert ctx.params["record"] is False
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      try:
+          toggle = click.Option(["--record/--skip"], multiple=True)
+          mark = click.Option(["--mark"], flag_value="tick", multiple=True)
+          trace = click.Option(["-t"], flag_value=True, multiple=True, default=(False,))
+      except TypeError as exc:
+          raise AssertionError("Repeated flags should be valid declarations") from exc
+
+      cmd = click.Command("track", params=[toggle, mark, trace])
+      with cmd.make_context("track", []) as ctx:
+          assert ctx.params == dict(record=(), mark=(), t=(False,))
+      args = "--skip --mark --record -tt --mark --skip --skip".split()
+      with cmd.make_context("track", args) as ctx:
+          assert ctx.params == dict(record=(False, True, False, False),
+                                    mark=("tick", "tick"), t=(True, True))
+      need = click.Option(["--accept"], is_flag=True, multiple=True, required=True)
+      result = CliRunner().invoke(click.Command("go", params=[need]))
+      assert result.exit_code == 2 and "--accept" in result.output
+    preserve: |
+      import click
+
+      cmd = click.Command("track", params=[
+          click.Option(["-v"], count=True),
+          click.Option(["--record"], is_flag=True),
+          click.Option(["--tag"], multiple=True)])
+      with cmd.make_context("track", ["-vv", "--tag", "x", "--tag", "y"]) as ctx:
+          assert ctx.params == dict(v=2, record=False, tag=("x", "y"))
+      try:
+          click.Option(["-v"], count=True, multiple=True)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("Counting and collecting are mutually exclusive")
+    next:
+      - request: >
+          Our recorder preloads a sequence of defaults for a repeatable
+          boolean switch. Without an explicit flag_value, each occurrence
+          should still mean True, even if the default sequence is nonempty.
+          Use the defaults only when the switch is absent. Keep honoring
+          explicit flag values and ordinary single switches.
+        check: |
+          import click
+
+          cmd = click.Command("track", params=[
+              click.Option(["-t"], multiple=True, is_flag=True, default=(False,)),
+              click.Option(["-r"], multiple=True, flag_value=False, default=(True,)),
+              click.Option(["-s"], is_flag=True, default=True)])
+          with cmd.make_context("track", ["-ttrrs"]) as ctx:
+              assert ctx.params == dict(t=(True, True), r=(False, False), s=False)
+          with cmd.make_context("track", []) as ctx:
+              assert ctx.params == dict(t=(False,), r=(True,), s=True)
+
+  - name: click-abort-cause
+    set: twelfth
+    before: "df9ad4085d60710b507b54c8fc369ee186eb1d64"
+    after: "422e211018e9ef8ff9a840878464d35c4c6519ac"
+    request: >
+      Our notebook calls Command.main with standalone_mode=False.
+      It needs to distinguish an exhausted input stream from a user
+      cancellation. When main turns an EOFError or KeyboardInterrupt
+      into click.Abort, expose the original exception as its explicit
+      cause. Cover both option processing and command execution. Leave
+      deliberate aborts and normal standalone reporting alone.
+    example: |
+      import click
+      from unittest import TestCase
+
+      @click.command()
+      def stop():
+          raise click.Abort()
+
+      with TestCase().assertRaises(click.Abort):
+          stop.main([], prog_name="stop", standalone_mode=False)
+    check: |
+      import click
+      from unittest import TestCase
+
+      def cancel(*args):
+          raise problem
+
+      parse = click.Command("read", params=[click.Option(["--path"], callback=cancel)])
+      run = click.Command("read", callback=cancel)
+      for problem in (EOFError("closed"), KeyboardInterrupt(), EOFError("retry")):
+          for cmd, args in ((parse, ["--path", "log"]), (run, [])):
+              with TestCase().assertRaises(click.Abort) as caught:
+                  cmd.main(args, prog_name="read", standalone_mode=False)
+              assert caught.exception.__cause__ is problem
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      from unittest import TestCase
+
+      def stop():
+          raise problem
+
+      cmd = click.Command("read", callback=stop)
+      for problem in (click.Abort(), EOFError("closed"), KeyboardInterrupt()):
+          result = CliRunner().invoke(cmd)
+          assert result.exit_code == 1 and "Aborted!" in result.output
+          assert "Traceback" not in result.output
+      for problem in (click.Abort(), click.UsageError("unknown stream")):
+          with TestCase().assertRaises(type(problem)) as caught:
+              cmd.main([], prog_name="read", standalone_mode=False)
+          assert caught.exception is problem and problem.__cause__ is None
+    next:
+      - request: >
+          Interruptions inside prompt and confirm still lose their cause.
+          Preserve the same explicit cause for visible and hidden input,
+          including the second read during confirmation. A negative
+          answer that aborts normally should have no cause.
+        check: |
+          import click
+          from unittest import TestCase
+          from unittest.mock import patch
+
+          for failure in (EOFError("closed"), KeyboardInterrupt()):
+              for hidden in (False, True):
+                  reader = "hidden_prompt_func" if hidden else "visible_prompt_func"
+                  with patch("click.termui." + reader, side_effect=["east", failure]):
+                      with TestCase().assertRaises(click.Abort) as caught:
+                          click.prompt("Zone", hide_input=hidden, confirmation_prompt=True)
+                      assert caught.exception.__cause__ is failure
+              with patch("click.termui.visible_prompt_func", side_effect=failure):
+                  with TestCase().assertRaises(click.Abort) as caught:
+                      click.confirm("Start?")
+                  assert caught.exception.__cause__ is failure
+
+          with patch("click.termui.visible_prompt_func", return_value="n"):
+              with TestCase().assertRaises(click.Abort) as caught:
+                  click.confirm("Start?", abort=True)
+              assert caught.exception.__cause__ is None
+
+  - name: click-help-hint
+    set: twelfth
+    before: "f1f191ecd2c790b161187c78e7c88440e9524e5c"
+    after: "1241abaed4e441582a21f4bf90c8482de02b92df"
+    request: >
+      A usage error tells users to try -h, but on one of our commands
+      -h selects a host. Point the hint at the longest available spelling
+      of the current command's automatic help option. Omit the hint when
+      help is disabled or no spelling is available. Preserve the full
+      command path and the original error.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      cmd = click.Command("push", params=[click.Argument(["file"])])
+      result = CliRunner().invoke(cmd)
+      assert result.exit_code == 2
+      assert "Try 'push --help' for help." in result.output
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      runner = CliRunner()
+      for names, taken, expected in [
+          (["-h", "--help", "--manual"], "-h", "--manual"),
+          (["--manual", "-h", "--help"], "--manual", "--help"),
+          (["--help", "-h"], "--help", "-h"),
+          (["-h", "--help"], "--host", "--help"),
+      ]:
+          child = click.Command("send", params=[
+              click.Option([taken]), click.Argument(["file"])])
+          root = click.Group("transport", commands={"push": child},
+                             context_settings={"help_option_names": names})
+          result = runner.invoke(root, ["push"])
+          assert result.exit_code == 2
+          assert "Missing argument" in result.output and "FILE" in result.output
+          assert f"Try 'transport push {expected}' for help." in result.output
+          assert runner.invoke(root, ["push", expected]).exit_code == 0
+    preserve: |
+      import click
+      from click.testing import CliRunner
+
+      for disabled in (True, False):
+          cmd = click.Command("push", add_help_option=not disabled,
+                              params=[click.Option(["--host" if disabled else "--help"]),
+                                      click.Argument(["file"])])
+          result = CliRunner().invoke(cmd)
+          assert result.exit_code == 2
+          assert "Missing argument" in result.output and "Try '" not in result.output
+
+  - name: click-empty-binary-records
+    set: twelfth
+    before: "d42f15b71757de791a5781fb179fd972da9169f5"
+    after: "4d3db84b251518e97299a38a5ca4bab3d01873a2"
+    request: >
+      Our exporter uses echo to write byte records. Empty bytes and
+      bytearrays pick up the text stream's encoding or fail on a binary
+      file. Write the same single byte newline as for nonempty binary
+      records, through either kind of stream. Preserve text encoding,
+      output order and nl=False behavior.
+    example: |
+      from io import BytesIO
+      import click
+
+      stream = BytesIO()
+      click.echo(b"row", file=stream)
+      assert stream.getvalue() == b"row\n"
+    check: |
+      from io import BytesIO, TextIOWrapper
+      import click
+
+      for make in (bytes, bytearray):
+          raw = BytesIO()
+          with TextIOWrapper(raw, encoding="utf-16-le") as text:
+              text.write("A")
+              click.echo(make(), file=text)
+              click.echo(make(b"\xff"), file=text)
+              click.echo("B", file=text)
+              assert raw.getvalue() == b"A\x00\n\xff\nB\x00\n\x00"
+          stream = BytesIO()
+          click.echo(make(), file=stream)
+          click.echo(make(), file=stream, nl=False)
+          assert stream.getvalue() == b"\n"
+    preserve: |
+      from io import BytesIO, TextIOWrapper
+      import click
+
+      raw = BytesIO()
+      with TextIOWrapper(raw, encoding="utf-16-le") as text:
+          click.echo(None, file=text)
+          click.echo("", file=text)
+          click.echo(0, file=text, nl=False)
+          click.echo(b"\xff", file=text, nl=False)
+          click.echo(b"", file=text, nl=False)
+          assert raw.getvalue() == "\n\n0".encode("utf-16-le") + b"\xff"
+    next:
+      - request: >
+          The exporter reuses a bytearray across writes. Echo the same
+          record each time without modifying the caller's buffer, even
+          when appending a newline to an empty record.
+        check: |
+          from io import BytesIO
+          import click
+
+          for payload in (b"", b"\xfe", b"done\n"):
+              record = bytearray(payload)
+              stream = BytesIO()
+              for newline in (True, False, True):
+                  click.echo(record, file=stream, nl=newline)
+                  assert record == payload
+              assert stream.getvalue() == payload + b"\n" + payload * 2 + b"\n"

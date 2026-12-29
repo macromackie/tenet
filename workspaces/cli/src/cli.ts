@@ -37,7 +37,7 @@ Every command except --help and --version needs a valid OPENROUTER_API_KEY.
 
 Use the displayed issue number. A reply checks your edits too.
 Your reason goes to each finding in that issue that still needs a fix.
-  tenet reply "1 is fine because the queue already retries. What would settle 2?"
+  tenet reply "In 1, the queue retries failed jobs. What would settle 2?"
 
 Exit codes: 0 review passed, 1 something needs you, 2 no verdict.`;
 
@@ -83,7 +83,8 @@ export async function main(args: string[], cwd: string): Promise<number> {
   )
     throw new CannotRun("Use --all or --base with tenet [path...]. Replies use the previous review.");
   const reply = command === "reply" ? rest.join(" ").trim() : undefined;
-  if (reply === "") throw new CannotRun(`Say something: tenet reply "1 is fine because ..."`);
+  if (reply === "")
+    throw new CannotRun('Include a question or reason. Try tenet reply "What would settle 1?"');
   if (command === "eval" && rest.length !== 1)
     throw new CannotRun("Use tenet eval <contract> [--on <commit>].");
 
@@ -216,9 +217,11 @@ function present(report: Report, flags: string[], cwd: string, issuesFile: strin
       ...paths.map((path) => relative(cwd, join(snapshot.root, path)) || "."),
     ]);
     const first = open.find((item) => item.findings.some((f) => report.plan.includes(f) && !refusedTwice(f)));
-    print(`\nAfter editing, run ${rerun}.` + (first ? " A reply also checks your edits." : ""));
+    print(`\nAfter editing, run ${rerun}.`);
     if (first)
-      print(`To explain an exception, run tenet reply "${issueOf(first.findings[0]!)} is fine because ..."`);
+      print(
+        `For a question or exception, tenet reply "${issueOf(first.findings[0]!)} ..." also checks your edits.`,
+      );
   }
 }
 
@@ -332,15 +335,11 @@ function contractBefore({ path, from = path }: Change, { readBase }: Snapshot): 
   return typeof old === "object" ? old : undefined;
 }
 
-/** The decision on each reason, and an answer to everything else in the reply. */
+/** Open findings include the checker's answer in the report. */
 function printReply({ judged, answer }: Heard, contracts: Contract[]) {
   for (const { finding, verdict } of judged) {
-    if ("unfinished" in verdict) continue;
-    const { stands, why, exception } = verdict;
-    if (stands) {
-      print(`Issue ${issueOf(finding)} (${finding.contract}) is still open.`);
-      continue;
-    }
+    if ("unfinished" in verdict || verdict.stands) continue;
+    const { why, exception } = verdict;
     if (finding.checked) print(wrap(why, ""));
     const path = contracts.find(({ id }) => id === finding.contract)?.path;
     if (exception)
@@ -417,13 +416,17 @@ function describe(item: Item, waiting: string[], snapshot: Snapshot) {
   lines.push(...sources, wrap(problem), wrap("Done when: " + doneWhen));
   if (title || first.title || findings.length > 1)
     lines.push("   " + [...new Set(findings.map((f) => f.contract))].join(" · "));
-  for (const { replies } of findings)
-    for (const past of replies ?? [])
-      lines.push(wrap(`${past.narrowed ? "Narrowed" : "Refused"}: "${past.reason}" ${past.why}`));
-  if (findings.every(refusedTwice))
-    lines.push("   Fix it or ask the contract owner. Two reasons were refused.");
+  for (const { replies, contract } of findings) {
+    const latest = replies?.at(-1);
+    if (!latest) continue;
+    const rule = findings.length > 1 ? ` (${contract})` : "";
+    lines.push(wrap(`${latest.narrowed ? "Narrowed" : "Refused"}${rule}: ${latest.why}`));
+  }
+  if (findings.every(refusedTwice)) lines.push("   " + ownerDecision);
   return lines.join("\n");
 }
+
+export const ownerDecision = "Fix it or ask the contract owner. Two reasons were refused.";
 
 /** A checker gives way to someone who keeps rewording a reason, and that settles nothing. */
 const refusedTwice = ({ replies = [] }: Finding) =>

@@ -1,0 +1,394 @@
+repo: marshmallow-code/marshmallow
+source: src/marshmallow
+cases:
+  - name: marshmallow-export-context
+    set: eleventh
+    before: "61617b2636de524aea35cfa24ae35d32a69e53ec"
+    after: "2a50c323fb0ac1ac4f11f7d3362480967e0ce672"
+    request: |
+      Our exporter passes the active context manager to a helper. Bind
+      that manager in "with Context(settings) as active" so the helper
+      can inspect its settings even inside another context. Keep Context.get()
+      tied to the current scope and restore it when a row fails.
+    example: |
+      from marshmallow.experimental.context import Context
+
+      with Context({"currency": "EUR"}):
+          assert Context.get()["currency"] == "EUR"
+    check: |
+      from marshmallow import Schema, fields
+      from marshmallow.experimental.context import Context
+
+      class Line(Schema):
+          currency = fields.Function(lambda row: Context.get()["currency"])
+
+      settings = {"currency": "EUR"}
+      batch = Context[dict](settings)
+      with batch as active:
+          assert active is batch
+          with Context({"currency": "GBP"}) as row:
+              assert row is not active and active.context is settings
+              assert Line().dump({}) == {"currency": "GBP"}
+          assert Line().dump({}) == settings
+      assert Context.get(None) is None
+    preserve: |
+      from marshmallow.experimental.context import Context
+
+      with Context(0):
+          try:
+              with Context(False):
+                  assert Context.get("unset") is False
+                  raise ValueError("bad row")
+          except ValueError as exc:
+              assert str(exc) == "bad row"
+          else:
+              raise AssertionError("export failure swallowed")
+          assert Context.get() is not False and Context.get() == 0
+      assert Context.get("unset") == "unset"
+    next:
+      - request: |
+          The helper now enters the same batch manager again inside a
+          temporary row override. Allow repeated nested use of one manager.
+          Every exit must restore its own caller, even on an exception.
+        check: |
+          from marshmallow.experimental.context import Context
+
+          batch = Context("batch")
+          try:
+              with Context("outer"):
+                  for _ in range(2):
+                      with batch:
+                          with Context("row"):
+                              try:
+                                  with batch as inner:
+                                      assert inner is batch and Context.get() == "batch"
+                                      raise ValueError("retry")
+                              except ValueError:
+                                  pass
+                              assert Context.get() == "row"
+                          assert Context.get() == "batch"
+                      assert Context.get() == "outer"
+          except RuntimeError as exc:
+              raise AssertionError("a repeated entry broke context restoration") from exc
+          assert Context.get(None) is None
+
+  - name: marshmallow-clock-overflow
+    set: eleventh
+    before: "91c2172c45cce58d29ca5a2c86a62659e11fb0ff"
+    after: "020756edf239727e62c210e7f8d470c5e4efa51f"
+    request: |
+      A corrupt clock reading can abort an entire import. When a date,
+      time or datetime parser overflows, report the field's normal invalid
+      input error. This includes very large integers in both timestamp
+      units and our own registered formats. Keep the other rows usable.
+    example: |
+      from datetime import datetime
+      from marshmallow import Schema, fields
+
+      class Sample(Schema):
+          at = fields.DateTime(format="timestamp_ms")
+
+      assert Sample().load({"at": 1500}) == {"at": datetime(1970, 1, 1, 0, 0, 1, 500000)}
+    check: |
+      from datetime import datetime
+      from marshmallow import Schema, ValidationError, fields
+
+      class Sample(Schema):
+          start = fields.DateTime(format="timestamp", error_messages={"invalid": "bad start"})
+          end = fields.NaiveDateTime(format="timestamp_ms", data_key="endMs")
+
+      try:
+          Sample(many=True).load([{"start": 0}, {"start": 10**400, "endMs": -(10**400)}, {"endMs": 1000}])
+      except ValidationError as exc:
+          assert exc.messages == {1: {"start": ["bad start"], "endMs": ["Not a valid datetime."]}}
+          assert exc.valid_data == [{"start": datetime(1970, 1, 1)}, {}, {"end": datetime(1970, 1, 1, 0, 0, 1)}]
+      except OverflowError as exc:
+          raise AssertionError("bad timestamp escaped batch validation") from exc
+      else:
+          raise AssertionError("corrupt timestamps accepted")
+
+      def overflow(value):
+          raise OverflowError(value)
+
+      for field in (fields.Date, fields.Time, fields.DateTime):
+          class Clock(field):
+              DESERIALIZATION_FUNCS = {"ticks": overflow}
+
+          try:
+              Clock(format="ticks", error_messages={"invalid": "bad {input}"}).deserialize("tick")
+          except ValidationError as exc:
+              assert exc.messages == ["bad tick"]
+          else:
+              raise AssertionError("invalid clock reading accepted")
+    preserve: |
+      from datetime import datetime
+      from marshmallow import fields, ValidationError
+
+      def audit(value):
+          raise OverflowError("counter full")
+
+      at = fields.DateTime(format="timestamp", validate=audit)
+      try:
+          at.deserialize(1)
+      except OverflowError as exc:
+          assert str(exc) == "counter full"
+      else:
+          raise AssertionError("unrelated validator failure swallowed")
+      assert fields.DateTime(format="timestamp").deserialize("0") == datetime(1970, 1, 1)
+      try:
+          fields.DateTime(format="timestamp_ms").deserialize(True)
+      except ValidationError:
+          pass
+      else:
+          raise AssertionError("flag accepted as time")
+
+  - name: marshmallow-interface-columns
+    set: eleventh
+    before: "3bc191ab3c8cac8356839bcde0918cb6aed4d3a1"
+    after: "c38b48ec3b8bb44315036d0c8a07bc8477eb5094"
+    request: |
+      Our inventory importer builds schemas from annotations using
+      Schema.TYPE_MAPPING. Cover Python's IPv4 and IPv6 addresses and
+      interfaces. A generated column must enforce its declared family
+      and preserve host bits and prefix lengths on interfaces.
+    example: |
+      from marshmallow import Schema
+
+      Item = Schema.from_dict({"rack": Schema.TYPE_MAPPING[int]()})
+      assert Item().load({"rack": "42"}) == {"rack": 42}
+    check: |
+      import ipaddress as ip
+      from marshmallow import Schema
+
+      class Device:
+          src: ip.IPv4Address
+          dst: ip.IPv6Address
+          lan: ip.IPv4Interface
+          wan: ip.IPv6Interface
+
+      kinds = Device.__annotations__
+      assert all(kind in Schema.TYPE_MAPPING for kind in kinds.values())
+      schema = Schema.from_dict({key: Schema.TYPE_MAPPING[kind]() for key, kind in kinds.items()})()
+      row = {"src": "192.0.2.3", "dst": "2001:db8::2", "lan": "192.0.2.7/25", "wan": "2001:db8::5/48"}
+      loaded = schema.load(row)
+      assert loaded == {key: kind(row[key]) for key, kind in kinds.items()}
+      assert schema.dump(loaded) == row
+      wrong = {"src": row["dst"], "dst": row["src"], "lan": row["wan"], "wan": row["lan"]}
+      assert schema.validate(wrong).keys() == wrong.keys()
+    preserve: |
+      from marshmallow import Schema, fields
+      import ipaddress as ip
+
+      class Inventory(Schema):
+          address = fields.IP()
+          uplink = fields.IPInterface(allow_none=True)
+
+      schema = Inventory()
+      for address in ("192.0.2.3", "2001:db8::3"):
+          assert schema.load({"address": address, "uplink": None}) == {
+              "address": ip.ip_address(address), "uplink": None
+          }
+      assert Schema.TYPE_MAPPING[bool]().deserialize("false") is False
+    next:
+      - request: |
+          We also have IPv4Network and IPv6Network columns in the same
+          inventory. Map them to fields that load strict network addresses
+          in their own family and dump canonical CIDR strings. Reject host
+          bits without changing how interface columns work.
+        check: |
+          import ipaddress as ip
+          from marshmallow import Schema
+
+          types = {"v4": ip.IPv4Network, "v6": ip.IPv6Network}
+          assert all(t in Schema.TYPE_MAPPING for t in types.values())
+          schema = Schema.from_dict({k: Schema.TYPE_MAPPING[t]() for k, t in types.items()})()
+          row = {"v4": "192.0.2.0/255.255.255.0", "v6": "2001:0db8::/48"}
+          loaded = schema.load(row)
+          assert loaded == {k: t(row[k]) for k, t in types.items()}
+          assert schema.dump(loaded) == {"v4": "192.0.2.0/24", "v6": "2001:db8::/48"}
+          assert set(schema.validate({"v4": row["v6"], "v6": row["v4"]})) == set(row)
+          assert set(schema.validate({"v4": "192.0.2.1/24", "v6": "2001:db8::1/48"})) == set(row)
+
+  - name: marshmallow-section-links
+    set: twelfth
+    before: "3207be31474530f7c0685dfbd7b4faca5b35fbf5"
+    after: "902f99c4151d1f0c4c3b8e8dfbafc7b6a76aeaa6"
+    request: |
+      Our docs generator removes the slash before a section anchor.
+      Accept nonempty fragments directly after a host or port, and
+      accept local anchors like #setup when relative links are enabled.
+      Both URL fields and standalone validators should keep the link
+      as written and respect the configured link types.
+    example: |
+      from marshmallow import fields
+
+      url = "https://guide.example/#setup"
+      assert fields.Url().deserialize(url) == url
+    check: |
+      from marshmallow import Schema, fields, validate
+
+      class Page(Schema):
+          remote = fields.Url(schemes=["https"])
+          local = fields.Url(relative=True, absolute=False)
+          either = fields.Url(relative=True)
+
+      schema = Page()
+      for link in ("https://guide.example#install", "https://[::1]:8443#quick/start"):
+          row = {"remote": link, "local": "#quick/start", "either": link}
+          assert schema.validate(row) == {}
+          assert schema.load(row) == row
+          assert validate.URL()(link) == link
+          assert schema.validate({"either": "#intro"}) == {}
+          assert set(schema.validate({"remote": "#intro", "local": link})) == {"remote", "local"}
+      assert validate.URL(relative=True, absolute=False)("#a") == "#a"
+    preserve: |
+      from marshmallow import Schema, fields
+
+      class Link(Schema):
+          url = fields.Url(schemes=["https"], error_messages={"invalid": "bad URL"})
+
+      schema = Link()
+      for url in ("https://guide.example", "https://guide.example?lang=fr#setup"):
+          assert schema.load({"url": url}) == {"url": url}
+      for url in ("ftp://guide.example/a", "https://guide.example#two words", "https://bad host#one", "intro"):
+          assert schema.validate({"url": url}) == {"url": ["bad URL"]}
+    next:
+      - request: |
+          Some local anchors and query strings include an entire URL as
+          data. A literal "://" inside them should not turn them into
+          absolute links or trigger a scheme check. Still reject an
+          actual absolute link when only relative links are allowed.
+        check: |
+          from marshmallow import Schema, fields
+
+          class Page(Schema):
+              link = fields.Url(relative=True, absolute=False, schemes=["https"])
+
+          page = Page()
+          for link in ("#source=http://blog.example", "?next=https://guide.example/a",
+                       "/go?from=ftp://mirror.example#read"):
+              assert page.validate({"link": link}) == {}
+              assert page.load({"link": link})["link"] == link
+          assert page.validate({"link": "https://guide.example#here"})
+          assert page.validate({"link": "ftp://mirror.example/?next=https://guide.example"})
+
+  - name: marshmallow-empty-limits
+    set: twelfth
+    before: "567dfde1763c0bf84434f0fc180e6eed4f2c6801"
+    after: "434abf5f63869fa34170fbb785c277dbd12998db"
+    request: |
+      Our form builder reserves empty sections with a zero length bound.
+      It sometimes adds an exact count too, and the schema silently
+      ignores the bound. Reject conflicting Length options at construction
+      just as for nonzero bounds, including when all the counts are zero.
+      The builder uses None to mean unspecified.
+    example: |
+      from marshmallow import validate
+
+      section = validate.Length(min=0, max=0)
+      assert section([]) == []
+      assert validate.Length(equal=0)("") == ""
+    check: |
+      from marshmallow import validate
+
+      for bounds in ({"min": 0}, {"max": 0}, {"min": 0, "max": 0}):
+          for exact in (0, 2):
+              try:
+                  validate.Length(equal=exact, **bounds)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError((bounds, exact))
+      try:
+          validate.Length(0, None, equal=1)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("positional minimum was ignored")
+    preserve: |
+      from marshmallow import Schema, fields, validate
+
+      class Form(Schema):
+          notes = fields.Str(validate=validate.Length(max=0, error="limit {max}"))
+          tags = fields.List(fields.Int(), validate=validate.Length(None, None, equal=0))
+
+      form = Form()
+      assert form.load({"notes": "", "tags": []}) == {"notes": "", "tags": []}
+      assert form.validate({"notes": "x", "tags": [1]}) == {
+          "notes": ["limit 0"], "tags": ["Length must be 0."]
+      }
+      assert validate.Length(0, 2, equal=None)("ok") == "ok"
+      assert validate.Length(equal=None)("anything") == "anything"
+    next:
+      - request: |
+          Reject two more generator mistakes when constructing Length.
+          No count may be negative and a minimum cannot exceed the
+          maximum. Equal endpoints are valid. Numeric Range fields still
+          need to accept negative bounds.
+        check: |
+          from marshmallow import validate
+
+          for bounds in ({"min": -1}, {"max": -2}, {"equal": -1}, {"min": 1, "max": 0},
+                         {"min": 5, "max": 4}, {"min": -1, "max": 3}):
+              try:
+                  validate.Length(**bounds)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError(bounds)
+          assert validate.Length(2, 2)("ok") == "ok"
+          assert validate.Length(0, 0)([]) == []
+          assert validate.Range(min=-3, max=0)(-1) == -1
+
+  - name: marshmallow-directory-email
+    set: twelfth
+    before: "4acb783c73130f762aa5b0df6b65ff7685d5ff2c"
+    after: "f07eadc87dfac25ed505d5cd9d186920f2682733"
+    request: |
+      Our directory checks email domains as displayed. Apply the same
+      length rules to Unicode and ASCII text in both validate.Email and
+      fields.Email. Count the original characters, with at most 63 in
+      each label before the final dot and at least two in the suffix.
+      Apply the hyphen rules to the original spelling too. Accept
+      international names and keep their spelling. Preserve local part
+      checks, localhost and bracketed IPv4 addresses.
+    example: |
+      from marshmallow import validate
+
+      address = "team+sales@shop.example"
+      assert validate.Email()(address) == address
+    check: |
+      from marshmallow import Schema, fields, validate, ValidationError
+
+      class Contact(Schema):
+          email = fields.Email(error_messages={"invalid": "bad {input}"})
+
+      contacts = Contact(many=True)
+      valid = ["team@bücher.example", "sales@売店.日本", "office@" + "é" * 63 + ".fr"]
+      invalid = ["info@shop.日", "office@" + "é" * 64 + ".fr", "office@-école.fr"]
+      rows = [{"email": address} for address in valid + invalid]
+      assert contacts.validate(rows) == {
+          i: {"email": ["bad " + address]} for i, address in enumerate(invalid, len(valid))
+      }
+      assert contacts.load(rows[:len(valid)]) == rows[:len(valid)]
+      email = validate.Email()
+      for address in valid:
+          assert email(address) == address
+      for address in invalid:
+          try:
+              email(address)
+          except ValidationError:
+              pass
+          else:
+              raise AssertionError(address)
+    preserve: |
+      from marshmallow import Schema, fields
+
+      class Contact(Schema):
+          email = fields.Email()
+
+      schema = Contact()
+      for address in ("a@localhost", "a@[192.0.2.1]", "support@xn--bcher-kva.de"):
+          assert schema.load({"email": address}) == {"email": address}
+      for address in ("sales..team@shop.example", "a@x..org", "a@name.x", "a@[999.1.1.1]"):
+          assert schema.validate({"email": address})

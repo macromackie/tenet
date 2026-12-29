@@ -1,0 +1,301 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+cases:
+  - name: tomlkit-repeated-hour
+    set: thirteenth
+    before: "4bec845b604f899a18da29cd3ea692e1b320354a"
+    after: "40dd59cfdc5b724a8d1256f39f89534265ec1f99"
+    request: |
+      Our shift report subtracts a UTC start time from a local datetime
+      wrapped with item(). After the clocks go back, a shift ending in
+      the second occurrence of a local time comes out too short. Match
+      Python datetime subtraction for both occurrences, including when
+      the start is another TOML item. Keep Python's wall-clock behavior
+      for two times in the same zone and for subtracting a duration.
+    example: |
+      from datetime import datetime, timedelta, timezone
+      from tomlkit import item
+      end = item(datetime(2025, 6, 1, 9, tzinfo=timezone.utc))
+      assert end - datetime(2025, 6, 1, 8, tzinfo=timezone.utc) == timedelta(hours=1)
+    check: |
+      from datetime import datetime, timedelta, timezone
+      from zoneinfo import ZoneInfo
+      from tomlkit import item
+      for name, month, day in (("America/New_York", 11, 3), ("Australia/Lord_Howe", 4, 7)):
+          zone = ZoneInfo(name)
+          for fold in (0, 1):
+              end = datetime(2024, month, day, 1, 45, 30, 1234, tzinfo=zone, fold=fold)
+              wrapped = item(end)
+              utc = end.astimezone(timezone.utc)
+              for delay in (timedelta(minutes=47), timedelta(seconds=-8)):
+                  start = utc - delay
+                  assert wrapped - start == delay
+                  assert wrapped - item(start) == delay
+              assert wrapped.fold == fold and wrapped.as_string() == end.isoformat()
+    preserve: |
+      from datetime import datetime, timedelta
+      from zoneinfo import ZoneInfo
+      from tomlkit import item
+      zone = ZoneInfo("America/New_York")
+      late = datetime(2024, 11, 3, 1, 25, tzinfo=zone, fold=1)
+      assert item(late) - late.replace(fold=0) == timedelta()
+      earlier = item(late) - timedelta(minutes=5)
+      assert earlier.fold == 0 and earlier.as_string() == "2024-11-03T01:20:00-04:00"
+      try:
+          item(late) - datetime(2024, 11, 3)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("Mixed naive and aware datetimes")
+    next:
+      - request: |
+          The payroll exporter now calls unwrap() on the shift and
+          its clock time. Preserve the occurrence in both plain Python
+          objects, including when unwrapping the whole document.
+        check: |
+          from datetime import datetime, time
+          from zoneinfo import ZoneInfo
+          from tomlkit import document
+          for fold in (1, 0):
+              end = datetime(2024, 11, 3, 1, 12, 0, 55, tzinfo=ZoneInfo("America/New_York"), fold=fold)
+              doc = document()
+              doc["end"] = end
+              doc["bell"] = end.time()
+              for record in (doc.unwrap(), {k: doc[k].unwrap() for k in doc}):
+                  assert type(record["end"]) is datetime and type(record["bell"]) is time
+                  assert record["end"].timestamp() == end.timestamp()
+                  assert record["end"].fold == record["bell"].fold == fold
+                  assert record["bell"] == end.time()
+  - name: tomlkit-leading-commas
+    set: thirteenth
+    before: "ce58a1dbf8692c631bd64826e60f09c45fa7fb25"
+    after: "f8ce14b39c3bfe57f20f75fbc29cb9e5586811e7"
+    request: |
+      Our route lists put a comment after the first stop and start
+      the next line with a comma immediately followed by the stop
+      name. Inserting or appending a stop can leave two commas
+      between stops. Let us make several edits before saving. Keep
+      the leading commas, indentation and comment.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse('stops = ["bay", "oak"]\n')
+      doc["stops"].insert(1, "hill")
+      assert parse(dumps(doc))["stops"] == ["bay", "hill", "oak"]
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for sep in ("\n  ,", "\n\t,"):
+          first = 'stops = [\n  "bay" # start'
+          tail = '\n]\nline = 8\n'
+          doc = parse(first + sep + '"oak"' + tail)
+          stops = doc["stops"]
+          stops.insert(-1, "hill")
+          stops.append("town")
+          stops.insert(2, "pier")
+          expected = ["bay", "hill", "pier", "oak", "town"]
+          saved = dumps(doc)
+          assert saved == first + "".join(sep + f'"{s}"' for s in expected[1:]) + tail
+          assert list(stops) == expected and tomllib.loads(saved) == {"stops": expected, "line": 8}
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for raw in ("[3, 8]", "[\n  3, # start\n  8,\n]", "[3,8,]"):
+          doc = parse("ids = " + raw)
+          doc["ids"].insert(1, 4)
+          doc["ids"].append(9)
+          saved = dumps(doc)
+          assert tomllib.loads(saved)["ids"] == [3, 4, 8, 9]
+          assert "# start" not in raw or "3, # start" in saved
+    next:
+      - request: |
+          Another depot puts spaces after each leading comma. Allow
+          the same edits there. Keep the spacing on both sides of
+          the comma when adding a stop.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          for sep in ("\n  , ", "\n\t,  "):
+              first = 'stops = [\n  "mill" # start'
+              doc = parse(first + sep + '"gate"\n]\n')
+              doc["stops"].insert(1, "shop")
+              doc["stops"].append("park")
+              saved = dumps(doc)
+              assert saved == first + sep + sep.join(['"shop"', '"gate"', '"park"']) + "\n]\n"
+              assert tomllib.loads(saved)["stops"] == ["mill", "shop", "gate", "park"]
+  - name: tomlkit-calendar-spacing
+    set: thirteenth
+    before: "e7a182469cb15a23332a093a278205181c8b4ff5"
+    after: "cb65540be3e66635ed3b400cb49d9a866e49222e"
+    request: |
+      When we change a calendar title, saving the file also strips
+      spaces after dates in arrays and inline tables. Keep the exact
+      spacing before commas, closing brackets, braces and comments,
+      including tabs. Some entries have a time separated from the
+      date by a space. Keep those as timestamps and preserve their
+      spacing too.
+    example: |
+      from tomlkit import parse, dumps
+      text = "days = [2024-03-01, 2024-04-01]\n"
+      assert dumps(parse(text)) == text
+    check: |
+      import tomllib
+      from tomlkit import parse, dumps
+      for when in ("2024-02-29", "2024-02-29 09:42:00", "2024-02-29 09:42:00-03:00"):
+          for gap in ("   ", " \t "):
+              entry = when + gap
+              text = ('title = "old"\n'
+                      f'days = [{entry}, {entry}]\n'
+                      f'shift = {{from = {entry}, to = {entry}}}\n'
+                      f'breaks = [\n  {entry}# lunch\n]\n')
+              doc = parse(text)
+              assert doc.unwrap() == tomllib.loads(text)
+              doc["title"] = "new"
+              saved = dumps(doc)
+              assert saved == text.replace("old", "new")
+              assert dumps(parse(saved)) == saved
+    preserve: |
+      from datetime import date, datetime
+      from tomlkit import dumps, parse
+      from tomlkit.exceptions import ParseError
+      text = "a = 2024-02-29  # close\r\nb = 2024-03-01 01:02:03.123Z\r\n"
+      doc = parse(text)
+      assert type(doc.unwrap()["a"]) is date and type(doc.unwrap()["b"]) is datetime
+      assert dumps(doc) == text
+      try:
+          parse("days = [2024-03-01 25:00:00]")
+      except ParseError:
+          pass
+      else:
+          raise AssertionError("Invalid time was accepted")
+  - name: tomlkit-column-order
+    set: fourteenth
+    before: "446d6fab132ef38a2ec052a5b2124e04b427dea6"
+    after: "a963fe16d67afaa5293a2c21cfaf9bba666d5647"
+    request: |
+      Our report builder passes Python lists and tuples to item()
+      and dumps(). In a mixed array, a row rendered as an inline table
+      puts columns with dict values last. Keep each row's columns in
+      insertion order by default, including rows in a nested array.
+      With sort_keys=True, sort the columns of a mixed array row by
+      name regardless of value type. Keep ordinary arrays of tables
+      valid when a subtable comes before a scalar in the input.
+    example: |
+      import tomllib
+      from tomlkit import dumps
+      raw = dumps({"rows": [0, {"zone": "A", "cost": 7}]})
+      assert list(tomllib.loads(raw)["rows"][1]) == ["zone", "cost"]
+    check: |
+      import tomllib
+      from tomlkit import dumps, item
+      row = {"zone": {"id": 3}, "due": 8, "address": {"zip": 1}, "cost": 7}
+      columns = list(row)
+      for rows in ([row, 0], (row, "end")):
+          for sort in (True, False):
+              saved = dumps({"rows": rows}, sort_keys=sort)
+              parsed = tomllib.loads(saved)["rows"]
+              assert list(parsed[0]) == (sorted(columns) if sort else columns)
+              assert parsed == list(rows)
+          nested = item([rows])
+          saved = tomllib.loads("grid = " + nested.as_string())
+          assert list(saved["grid"][0][0]) == columns
+          assert list(nested[0][0]) == columns
+      assert list(row) == columns
+    preserve: |
+      import tomllib
+      from tomlkit import dumps
+      data = {"rows": [{"address": {"zip": 3}, "fee": 7}, {"address": {"zip": 8}, "fee": 1}]}
+      for sort in (False, True):
+          saved = dumps(data, sort_keys=sort)
+          assert sum(line.lstrip().startswith("[[") for line in saved.splitlines()) == 2
+          assert tomllib.loads(saved) == data
+    next:
+      - request: |
+          A column now contains a group of columns, some with dict
+          values of their own. Apply the same alphabetical order
+          inside each inline group on sorted export. Keep input order
+          at every level in the ordinary export.
+        check: |
+          import tomllib
+          from tomlkit import dumps
+          address = {"zip": 7, "area": {"zone": 1, "city": "X"}, "street": "Elm"}
+          row = {"zone": 2, "address": address, "cost": 7}
+          data = {"rows": [0, row]}
+          for sort in (True, False):
+              result = tomllib.loads(dumps(data, sort_keys=sort))
+              assert result == data
+              saved = result["rows"][1]
+              order = sorted if sort else list
+              assert list(saved) == order(row)
+              assert list(saved["address"]) == order(address)
+              assert list(saved["address"]["area"]) == order(address["area"])
+  - name: tomlkit-child-only-records
+    set: fourteenth
+    before: "fefb29f7471ad3df3df79b4821d5edef57892e3d"
+    after: "f14e9c78b452b103efb1966262f496cc765c0283"
+    request: |
+      We export a Python list of parcels with dumps(). A parcel can
+      contain just an address or just a list of scans. The file can
+      lose the parcel header and reload as a single object, or merge
+      two parcels. Give every entry its own array-of-tables header
+      at every level. Keep ordinary table parents as tables.
+    example: |
+      import tomllib
+      from tomlkit import dumps
+      data = {"parcel": [{"weight": 1}, {"weight": 7}]}
+      assert tomllib.loads(dumps(data)) == data
+    check: |
+      import tomllib
+      from tomlkit import dumps
+      addressed = {"address": {"city": "Bath"}}
+      scanned = {"scan": [{"location": {"id": 1}}, {"location": {"id": 9}}]}
+      for entries in ([addressed], [scanned], [addressed, {"weight": 2}, scanned, addressed]):
+          data = {"parcel": entries}
+          saved = dumps(data)
+          count = len(entries) + sum(len(entry.get("scan", [])) for entry in entries)
+          assert sum(line.lstrip().startswith("[[") for line in saved.splitlines()) == count
+          assert tomllib.loads(saved) == data
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      data = {"depot": {"address": {"city": "Bath"}}, "parcel": [{"weight": 5, "tax": {"rate": 3}}]}
+      assert tomllib.loads(dumps(data)) == data
+      raw = "[[parcel]] # first\n[parcel.address]\nzip = 3\n[[parcel]]\nweight = 2\n"
+      assert dumps(parse(raw)) == raw
+  - name: tomlkit-aligned-headers
+    set: fourteenth
+    before: "b2821370ca8a7ead712287d7ec856b36165aaef7"
+    after: "49069361a41d2050086b7ec0f69a38a548802867"
+    request: |
+      Our form writes each section back to its own slot, even if
+      nothing changed. Saving the same table object again strips
+      alignment and quoting from its dotted headers. Keep the original
+      headers, including nested sections, across repeated saves and
+      value edits. A replacement from a different path still needs
+      to use the destination path, even if the contents are equal.
+    example: |
+      from tomlkit import dumps, parse
+      raw = "[fleet]\nsize = 5\n"
+      doc = parse(raw)
+      doc["fleet"] = doc["fleet"]
+      assert dumps(doc) == raw
+    check: |
+      from tomlkit import dumps, parse
+      raw = ('[fleet]\n[ fleet . "east" ]  # local\n'
+             "[ fleet  . 'east' . 'van.2' ]\nlimit = 3 # mph\n")
+      for path in (("fleet",), ("fleet", "east"), ("fleet", "east", "van.2")):
+          doc = parse(raw)
+          parent = doc
+          for key in path[:-1]:
+              parent = parent[key]
+          for limit in (3, 8):
+              doc["fleet"]["east"]["van.2"]["limit"] = limit
+              parent[path[-1]] = parent[path[-1]]
+              assert dumps(doc) == raw.replace("limit = 3", f"limit = {limit}")
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for limit in (3, 8):
+          doc = parse("[fleet.east]\n[fleet.east.van]\nlimit = 3\n")
+          other = parse(f"[fleet.west]\n[fleet.west.van]\nlimit = {limit}\n")
+          doc["fleet"]["east"] = other["fleet"]["west"]
+          assert tomllib.loads(dumps(doc)) == {"fleet": {"east": {"van": {"limit": limit}}}}

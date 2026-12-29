@@ -5,3 +5,4 @@ bin/
 .DS_Store
 workspaces/evals/results/
 workspaces/web/dist/
+.wrangler/

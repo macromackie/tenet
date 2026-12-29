@@ -4,7 +4,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["workspaces/web/**"]
+    paths: ["workspaces/web/**", "workspaces/design/**", ".github/actions/website/**", "package.json", "bun.lock"]
   workflow_dispatch:
 
 permissions:

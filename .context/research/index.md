@@ -6,8 +6,11 @@ wrong before changing a contract, a prompt or a model.
 | What happened? | What to check |
 | --- | --- |
 | The grader misjudged a visible issue | [Check the expected answer and the grader](grading.md) |
+| The finding is hard to act on | [Check the wording and the example](diagnostics.md) |
+| Authors disagree before seeing the review | [Replay the opening tests](interruptions.md#did-the-authors-test-the-same-thing) |
 | A faulty change passed | [Check the rule and the evidence](evidence.md#check-the-rule-first) |
 | Reviews disagree | [Separate fresh reviews from changes on one branch](evidence.md#repeat-the-review) |
+| An objection returns after a reply | [Check the earlier decision and its premise](interruptions.md#what-justifies-a-reversal) |
 | The expected answers missed an issue | [Check whether it warrants a fix](grading.md#check-unexpected-issues) |
 | A true finding disappeared or the checker accepted a weak reason | [Replay the checker's decision](grading.md#check-the-checker-separately) |
 | The author got good advice and still made a bad edit | [Compare the actual repairs](repair.md) |

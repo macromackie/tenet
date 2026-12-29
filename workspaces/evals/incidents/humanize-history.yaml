@@ -1,0 +1,146 @@
+repo: python-humanize/humanize
+source: src/humanize
+# https://github.com/python-humanize/humanize/blob/0c177f7d44c2e9c4007c9afd4b81604338ac5221/src/humanize/time.py#L399-L465
+# https://github.com/python-humanize/humanize/blob/0c177f7d44c2e9c4007c9afd4b81604338ac5221/tests/test_time.py#L424-L605
+contract: |
+  ---
+  applies: humanize/time.py
+  ---
+
+  # Keep the whole duration in precisedelta
+
+  Render the magnitude of a duration in the largest allowed units that
+  preserve its precision. When a unit is suppressed, express its share
+  in the remaining units. Put any fraction in the smallest allowed unit
+  and round it using the caller's format. If the whole duration rounds
+  to zero, show zero in that unit.
+
+  ## Bad
+
+  With hours suppressed, 2 hours and 15 minutes becomes `15 minutes`.
+
+  ## Good
+
+  With hours suppressed, 2 hours and 15 minutes becomes `135 minutes`.
+
+# The build generates humanize._version. Each script supplies only that missing version string.
+cases:
+  - name: precisedelta-carry
+    set: history
+    before: "58d10b43175a22eb9ece2c6f3dcff6b6b681e2df"
+    after: "0f5d2948d674a88a611f8e341c0df520767b1b80"
+    request: |
+      Our timer shows 60 minutes after rounding in precisedelta. Honor
+      fractional seconds for numeric inputs as well as timedeltas. Apply
+      the chosen format to the smallest displayed unit before choosing
+      singular or plural and omitting zero parts. Carry a rounded full
+      unit into its larger neighbor when allowed, continuing as needed.
+      Keep %d truncation distinct from %.0f rounding.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import precisedelta
+      assert precisedelta(8100, suppress=["hours"]) == "135 minutes"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import timedelta
+      from humanize import precisedelta
+
+      edge = timedelta(hours=2, milliseconds=-40)
+      for elapsed in (edge, edge.total_seconds(), -edge, -edge.total_seconds()):
+          assert precisedelta(elapsed, format="%.1f") == "2 hours"
+          assert precisedelta(elapsed, format="%d") == "1 hour, 59 minutes and 59 seconds"
+          assert precisedelta(elapsed, suppress=["hours"], format="%.1f") == "120 minutes"
+      last_tick = timedelta(days=1, microseconds=-400)
+      assert precisedelta(last_tick, minimum_unit="milliseconds", format="%.0f") == "1 day"
+      assert precisedelta(7267, minimum_unit="minutes", format="%.0f") == "2 hours and 1 minute"
+      assert precisedelta(7207, minimum_unit="minutes", format="%.0f") == "2 hours"
+      assert precisedelta(0.04, format="%.1f") == "0 seconds"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import timedelta
+      from humanize import precisedelta
+      span = timedelta(minutes=127, milliseconds=350)
+      assert precisedelta(span, suppress=["hours"]) == "127 minutes and 0.35 seconds"
+      assert precisedelta(span, minimum_unit="milliseconds") == "2 hours, 7 minutes and 350 milliseconds"
+      assert precisedelta(4500, suppress=["seconds", "minutes"]) == "1.25 hours"
+    next:
+      - request: |
+          Our compact display skips minutes. Carry rounded totals across
+          suppressed units to the next available unit, even when several
+          consecutive units are hidden. Keep the remainder in the smallest
+          allowed unit when the total falls short.
+        check: |
+          import sys, types
+          sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+          from datetime import timedelta
+          from humanize import precisedelta
+          for hidden in (["minutes"], ["minutes", "hours"]):
+              edge = timedelta(days=1, milliseconds=-30)
+              assert precisedelta(edge, suppress=hidden, format="%.1f") == "1 day"
+          assert precisedelta(7185.4, suppress=["minutes"], format="%.0f") == "1 hour and 3585 seconds"
+
+  - name: precisedelta-distant-future
+    set: history
+    before: "d16e6352c9785c5ab86de0133222bd22e89b0db2"
+    after: "318888db38ac12e5aaf3144546a11b8ebe60555d"
+    request: |
+      A far-future expiry can raise OverflowError even when the date
+      fits in Python's datetime range. Make precisedelta show the full
+      distance for large negative timedeltas and equivalent seconds.
+      Keep naturaltime working for the same future dates and intervals
+      relative to an explicit when, including the direction.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import datetime, timedelta
+      from humanize import naturaltime, precisedelta
+      span = timedelta(days=-3)
+      assert precisedelta(span) == "3 days"
+      assert naturaltime(span, when=datetime(2035, 5, 1)) == "3 days from now"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import datetime, timedelta
+      from humanize import naturaltime, precisedelta
+
+      start = datetime(4100, 7, 1)
+      span = timedelta(days=3400 * 365 + 6, hours=13, milliseconds=250)
+      try:
+          for value in (-span, -span.total_seconds()):
+              assert precisedelta(value) == "3,400 years, 6 days, 13 hours and 0.25 seconds"
+              assert precisedelta(value, suppress=["days"]) == "3,400 years, 157 hours and 0.25 seconds"
+          for value in (start + span, -span):
+              assert naturaltime(value, when=start) == "3,400 years from now"
+      except OverflowError as exc:
+          raise AssertionError("could not display a representable expiry") from exc
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from datetime import datetime, timedelta
+      from humanize import naturaltime, precisedelta
+      start = datetime(2035, 5, 1)
+      gap = timedelta(seconds=73, milliseconds=125)
+      assert precisedelta(-gap, format="%.3f") == "1 minute and 13.125 seconds"
+      assert naturaltime(start - gap, when=start, future=True) == "a minute ago"
+      assert naturaltime(73, when=start, future=True) == "a minute from now"
+    next:
+      - request: |
+          We also report simulation durations longer than the entire
+          datetime range. Let precisedelta format positive and negative
+          intervals and second counts even when no date could represent
+          their endpoint. Keep the usual suppression options.
+        check: |
+          import sys, types
+          sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+          from datetime import timedelta
+          from humanize import precisedelta
+          span = timedelta(days=14000 * 365 + 3, minutes=17)
+          for value in (span, -span, span.total_seconds(), -span.total_seconds()):
+              try:
+                  assert precisedelta(value) == "14,000 years, 3 days and 17 minutes"
+                  assert precisedelta(value, suppress=["days"]) == "14,000 years, 72 hours and 17 minutes"
+              except OverflowError as exc:
+                  raise AssertionError("duration exceeded the calendar") from exc

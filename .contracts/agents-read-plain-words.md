@@ -2,28 +2,23 @@
 applies: "{README.md,AGENTS.md,.context/**,skills/**,workspaces/cli/src/{cli,question,coordinator}.ts}"
 ---
 
-# Whoever reads it knows what to do next
+# Tell the reader what happened and what to do next
 
-Text that a person or an agent will read says what happened, what it means for them, and what they can do, in words that need
-nothing else to be understood. One thing has one name everywhere: contract, change, finding, reviewer, checker, coordinator, reason.
-An issue is the group of findings that share one fix and one reply number.
+Give people and agents enough context to act on the message alone.
+Use contract, change, finding, reviewer, checker, coordinator and reason consistently.
+An issue groups findings that share one fix and one reply number.
 
-For a wording finding, show the specific wrong action or misunderstanding the text would cause. For example, promising
-that a check covers the current files when it covers an older snapshot could lead someone to merge unchecked work.
+Flag wording only when you can show what the reader would misunderstand or do wrong.
 
 ## Why
 
-An agent that has to work out what a message means tries things, and each try costs a minute.
+If a review covered an older snapshot, saying the current files passed could lead someone to merge unchecked edits.
 
 ## Bad
-
-Names that only the person who wrote this knows:
 
     print(`E_LANE_STALE: ${lane.id} receipt mismatch`);
 
 ## Good
-
-What happened, and what to do:
 
     print(`Not finished: ${contract.id}\nRun tenet again to continue.`);
 

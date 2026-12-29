@@ -1,24 +1,27 @@
 import { expect, test } from "bun:test";
 import { author } from "../src/incidents/author.ts";
 import { selectIncidents } from "../src/incidents/cases.ts";
-import { inputs, sessionContracts } from "../src/incidents/experiment.ts";
+import { contractsFor, inputs } from "../src/incidents/experiment.ts";
 import { frozenDrafts } from "../src/incidents/sessions.ts";
 
 const task = selectIncidents("tune", [], false)[0]!;
 const { name, repo, before, request, example } = task;
 const path = "pkg/main.py";
 const base = { [path]: "count = 1" };
-const source = { request, example, base, files: base, contracts: sessionContracts };
+const source = { request, example, base, files: base, contracts: contractsFor(task, "session") };
 const empty = { edits: [], read: [], search: [], probe: "" };
 const deadline = () => performance.now() + 10_000;
 
-function firstEdit() {
+function firstEdit(next?: "edit" | "finish") {
   return author({ ...source, firstEdit: true }, deadline(), 0, {
     async submit({ last }) {
       if (!last) return { cost: 0, answer: { ...empty, read: [path] } };
       const replace = last.error ? "1" : "missing";
       const edits = [{ path, replace, with: "2" }];
-      return { cost: 0, answer: { ...empty, edits, search: ["count"], probe: "print(count)" } };
+      return {
+        cost: 0,
+        answer: { ...empty, ...(next && { next }), edits, search: ["count"], probe: "print(count)" },
+      };
     },
     async execute(files) {
       return { ok: true, output: files[path]! };
@@ -59,6 +62,30 @@ test("all continuations inherit the first applied edit and the author's view bef
   expect(() => frozenDrafts([{ ...draft, changes: base }], undefined, [])).toThrow();
 });
 
+test("a ready batch with its test already supplied waits for review and still needs a decision", async () => {
+  const { files, ...resume } = await firstEdit("finish");
+  const session = {
+    authorLed: true,
+    async review(draft: typeof files) {
+      expect(draft).toEqual(files);
+      return { cost: 0.01, feedback: "Pass", clear: true };
+    },
+  };
+  const result = await author({ ...source, files, resume, session }, deadline(), 0, {
+    async submit(input) {
+      expect(input.review).toBe("Pass");
+      expect(input.last?.probe?.output).toBe("count = 2");
+      return { cost: 0, answer: { ...empty, escalate: "Need a decision" } };
+    },
+    async execute() {
+      throw new Error("The supplied test already ran.");
+    },
+  });
+  expect(result.stop).toBe("owner");
+  expect(result.cost).toBe(0.01);
+  expect(result.openingWaitSeconds).toBeGreaterThanOrEqual(0);
+});
+
 test("an empty capture keeps the earlier test result through later reads", async () => {
   const { files, ...capture } = await author({ ...source, firstEdit: true }, deadline(), 0, {
     async submit() {
@@ -88,7 +115,7 @@ test("an empty capture keeps the earlier test result through later reads", async
 });
 
 test("the author can use a captured test immediately but still needs a pass on the submitted files", async () => {
-  const { files, ...resume } = await firstEdit();
+  const { files, ...resume } = await firstEdit("edit");
   for (const assisted of [false, true]) {
     let reviews = 0;
     async function review() {
@@ -99,6 +126,7 @@ test("the author can use a captured test immediately but still needs a pass on t
     const result = await author({ ...source, files, resume, session }, deadline(), 0, {
       async submit(input) {
         expect(input.independent).toBeFalsy();
+        if (input.last?.applied.length) expect(input.last.next).toBe("edit");
         expect(input.last?.probe?.output).toBe("count = 2");
         return { cost: 0, answer: { ...empty, verify: !!input.last?.error } };
       },

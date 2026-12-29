@@ -1,0 +1,330 @@
+repo: Python-Markdown/markdown
+source: markdown
+cases:
+  - name: markdown-metadata-boundaries
+    set: fifteenth
+    before: "ff92750af29fb1f07666cb3ab46a842a45286933"
+    after: "b0c93672fa16296f6b88c875f878eae93d981b20"
+    request: |
+      The meta extension drops an opening horizontal rule or a first
+      line of prose that starts with an ellipsis. Recognize
+      --- at the start of a header and --- or ... at its end only when
+      the marker stands alone or is followed by whitespace. Keep lines
+      like ---- and ...later as Markdown, including after metadata.
+    example: |
+      from markdown import Markdown
+      md = Markdown(extensions=["markdown.extensions.meta"])
+      assert md.convert("---\nTitle: Walk\n...\n*Start*") == "<p><em>Start</em></p>"
+      assert md.Meta == {"title": ["Walk"]}
+    check: |
+      from markdown import Markdown
+      md = Markdown(extensions=["markdown.extensions.meta"])
+      for line in ["-----", "...again", "---draft", "....", "---!"]:
+          source = line + "\nOwner: Jo\n\n*End*"
+          assert md.reset().convert(source) == Markdown().convert(source)
+          assert md.Meta == {}
+      for opening in ["", "---\n"]:
+          for line in ["---pending", "...*continued*", "----"]:
+              body = line + "\nDate: Friday\n\n# Plan"
+              page = md.reset().convert(opening + "Team: A\n    B\n" + body)
+              assert page == Markdown().convert(body)
+              assert md.Meta == {"team": ["A", "B"]}
+    preserve: |
+      from markdown import Markdown
+      md = Markdown(extensions=["markdown.extensions.meta"])
+      for end in ["---", "...", "--- finished", "...\tfinished"]:
+          src = "--- header\nTeam: A\nteam: B\n" + end + "\nTeam: C"
+          assert md.reset().convert(src) == "<p>Team: C</p>"
+          assert md.Meta == {"team": ["A", "B"]}
+      assert md.reset().convert("Note: old\n\n---\n\nEnd") == "<hr />\n<p>End</p>"
+      assert md.Meta == {"note": ["old"]}
+    next:
+      - request: |
+          Some articles begin with a heading like Status: Live followed
+          by an equals underline. Outside an explicit --- header, keep
+          that line as a level-one Setext heading even after metadata.
+          Keep earlier fields. An ordinary field above a line of dashes
+          should still end the metadata as before.
+        check: |
+          from markdown import Markdown
+          md = Markdown(extensions=["markdown.extensions.meta"])
+          assert md.reset().convert("Status: Live\n---\nBody") == "<p>Body</p>"
+          assert md.Meta == {"status": ["Live"]}
+          assert md.reset().convert("---\nStatus: Live\n===\nBody") == "<p>===\nBody</p>"
+          assert md.Meta == {"status": ["Live"]}
+          for prefix, expected in [("", {}), ("Owner: Sal\n", {"owner": ["Sal"]})]:
+              page = md.reset().convert(prefix + "Status: *Live*\n=====\n\nNotes")
+              assert page == "<h1>Status: <em>Live</em></h1>\n<p>Notes</p>"
+              assert md.Meta == expected
+
+  - name: markdown-punctuated-emphasis
+    set: fifteenth
+    before: "2258b48e551d0df7b149ea9c33969bea7c7a0a2b"
+    after: "97233efa01b888ee0fa84b60ab2601bc72182277"
+    request: |
+      Our Korean and Japanese translations lost emphasis around product
+      names in parentheses. Restore single and double asterisks when
+      punctuation just inside a delimiter touches a word outside it,
+      on either side. Include non-ASCII punctuation and text with inline
+      links. Keep spaces from opening or closing emphasis on the wrong
+      side and preserve underscores inside identifiers.
+    example: |
+      from markdown import markdown
+      assert markdown("**新製品**です") == "<p><strong>新製品</strong>です</p>"
+    check: |
+      from markdown import Markdown
+      md = Markdown()
+      for mark, tag in [("*", "em"), ("**", "strong")]:
+          for before, label, after in [
+              ("", "요금(월)", "입니다"),
+              ("新", "「発売」", "予定"),
+              ("価格", "(税込)", ""),
+              ("新", "「青", ""),
+              ("", "完了！", "です"),
+          ]:
+              src = before + mark + label + mark + after
+              assert md.reset().convert(src) == f"<p>{before}<{tag}>{label}</{tag}>{after}</p>"
+      page = md.reset().convert("新**（[赤](/red)）**色と*白。*次")
+      assert page == '<p>新<strong>（<a href="/red">赤</a>）</strong>色と<em>白。</em>次</p>'
+    preserve: |
+      from markdown import markdown
+      for src in ["新* 白*色", "新**白 **色", "item_code_id", "내부__문자__열"]:
+          assert markdown(src) == f"<p>{src}</p>"
+      assert markdown("A*B*C _note_") == "<p>A<em>B</em>C <em>note</em></p>"
+
+  - name: markdown-address-case
+    set: fifteenth
+    before: "3d2c99c929823dd87b2862f5320a7ac129e8fc9b"
+    after: "17e01d7f2c22e31a9e1a5b83754436a9eff9ea35"
+    request: |
+      Imported address books use angle-bracket email links with MAILTO:
+      in mixed case. Readers see the scheme in the label and a second
+      mailto: in the target. Accept any capitalization of the scheme
+      and render these exactly like bare email addresses. Keep the case
+      of the address, the existing character encoding and ordinary
+      Markdown links intact.
+    example: |
+      from html import unescape
+      from markdown import markdown
+      page = markdown("<mailto:Lee@example.org>")
+      assert unescape(page) == '<p><a href="mailto:Lee@example.org">Lee@example.org</a></p>'
+    check: |
+      from html import unescape
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown()
+      people = ["Sales+EU@Example.net", "MailTo.Team@UK.Example", "Q_A@Docs.org"]
+      plain = " / ".join(f"<{address}>" for address in people)
+      baseline = md.convert(plain)
+      for schemes in [("MAILTO", "mAiLtO", "Mailto"), ("mailto", "MailTO", "MAILTO")]:
+          line = " / ".join(f"<{scheme}:{address}>" for scheme, address in zip(schemes, people))
+          page = md.reset().convert(line)
+          assert page == baseline
+          links = fromstring(unescape(page)).findall("a")
+          assert [(a.get("href"), a.text) for a in links] == [("mailto:" + p, p) for p in people]
+    preserve: |
+      from html import unescape
+      from markdown import markdown
+      page = markdown("<MailToBox@Example.org> [staff](MAILTO:Ops@Example.org)")
+      assert "MailToBox" not in page and "&#" in page
+      assert unescape(page) == (
+          '<p><a href="mailto:MailToBox@Example.org">MailToBox@Example.org</a> '
+          '<a href="MAILTO:Ops@Example.org">staff</a></p>'
+      )
+    next:
+      - request: |
+          Our plain HTML reader prints the numeric entities in mail links.
+          Let us pass obfuscate_email=False to Markdown to emit readable
+          email labels and targets. Keep normal HTML escaping and the
+          current encoded output by default. Keep this setting local to
+          each converter, even after reset.
+        check: |
+          from html import unescape
+          from markdown import Markdown, markdown
+          source = "<MailTo:A&B@Example.org> <Ops@Example.org>"
+          plain = Markdown(obfuscate_email=False)
+          encoded = Markdown()
+          for _ in range(2):
+              page = plain.convert(source)
+              plain.reset()
+              assert "mailto:A&amp;B@Example.org" in page and ">A&amp;B@Example.org</a>" in page
+              assert '<a href="mailto:Ops@Example.org">Ops@Example.org</a>' in page
+              other = encoded.reset().convert(source)
+              assert "Ops@Example.org" not in other and unescape(other) == unescape(page)
+          assert markdown(source, obfuscate_email=False) == page
+
+  - name: markdown-glossary-renderer
+    set: sixteenth
+    before: "d312609bc3b2222f387b0c55c7522748a797d40f"
+    after: "eeb509d6c09b4841a20127babb26bacc3af09433"
+    request: |
+      Our glossary plugin needs keyboard users to be able to focus an
+      abbreviation. Let an AbbrTreeprocessor subclass provide
+      create_element(title, text, tail) to choose the rendered element.
+      Use its result for every match, including text inside and after
+      formatting. Pass the text up to the next match or element as tail.
+      Keep the default markup and let overrides build on it with super().
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension(glossary={"PIN": "Code"})])
+      assert md.convert("PIN.") == '<p><abbr title="Code">PIN</abbr>.</p>'
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrTreeprocessor
+      from xml.etree.ElementTree import Element, fromstring
+
+      class Accessible(AbbrTreeprocessor):
+          def create_element(self, title, text, tail):
+              if text == "HQ":
+                  node = Element("a", {"href": "/office", "title": title})
+                  node.text, node.tail = text, tail
+                  return node
+              node = super().create_element(title, text, tail)
+              node.set("tabindex", "0")
+              return node
+
+      md = Markdown()
+      terms = {"HQ": "Head office", "PO": "Post office"}
+      md.treeprocessors.register(Accessible(md, terms), "offices", 7)
+      source = "PO near HQ and *HQ by PO*, HQ or PO today."
+      p = fromstring(md.convert(source))
+      assert [e.tag for e in p] == ["abbr", "a", "em", "a", "abbr"]
+      assert [e.tag for e in p.find("em")] == ["a", "abbr"]
+      assert "".join(p.itertext()) == source.replace("*", "")
+      for node in p.iter("a"):
+          assert node.get("href") == "/office" and node.get("title") == terms[node.text]
+      for node in p.iter("abbr"):
+          assert node.get("tabindex") == "0" and node.get("title") == terms[node.text]
+      link = fromstring(md.reset().convert("HQ")).find("a")
+      assert link.text == "HQ" and link.get("href") == "/office" and link.get("title") == "Head office"
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension(glossary={"IT": "Tech", "IT Ops": "Support"})])
+      page = md.convert("IT Ops *IT* EXIT IT")
+      assert page == ('<p><abbr title="Support">IT Ops</abbr> <em><abbr title="Tech">IT</abbr></em>'
+                      ' EXIT <abbr title="Tech">IT</abbr></p>')
+      assert md.reset().convert("IT\n\n*[IT]: Italy") == '<p><abbr title="Italy">IT</abbr></p>'
+    next:
+      - request: |
+          Editors now want to choose which terms receive keyboard focus
+          in the stock abbr extension. Accept *[TERM]{tabindex=0}: Title
+          as a definition. Give all occurrences of that term tabindex="0"
+          for that page only. A later plain definition should clear it.
+          Keep ordinary definitions and the shared glossary working.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.abbr import AbbrExtension
+          from xml.etree.ElementTree import fromstring
+          md = Markdown(extensions=[AbbrExtension(glossary={"ID": "Identity"})])
+          def labels(defs):
+              page = md.reset().convert("ID *PK* ID\n\n*[PK]: Key\n" + defs)
+              doc = fromstring("<doc>" + page + "</doc>")
+              assert "".join(doc.itertext()).strip() == "ID PK ID"
+              return [(e.get("title"), e.get("tabindex")) for e in doc.iter("abbr")]
+          focus = "*[ID]{tabindex=0}: Card"
+          assert labels(focus) == [("Card", "0"), ("Key", None), ("Card", "0")]
+          assert labels("") == [("Identity", None), ("Key", None), ("Identity", None)]
+          assert labels(focus + "\n*[ID]: Pass") == [("Pass", None), ("Key", None), ("Pass", None)]
+
+  - name: markdown-bracketed-references
+    set: sixteenth
+    before: "1d41f13c774696d651921601c827ed500e2aa285"
+    after: "af38c42706f8dff93694d4a7572003dbd8b0ddc0"
+    request: |
+      We put bracketed notes before reference definitions. A line like
+      [see [spec]: /draft vanishes. Without /draft it can even swallow
+      the next line. Treat a would-be definition with another opening
+      bracket in its ID as ordinary Markdown. Keep valid definitions
+      around it, including multiline ones. Links can still have bracketed
+      captions.
+    example: |
+      from markdown import markdown
+      assert markdown("[map][floor]\n\n[floor]: /plan") == '<p><a href="/plan">map</a></p>'
+    check: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown()
+      for bad in ["[see [draft]: /temp", "  [[plan]: /temp", "[a[b]:\nMonday"]:
+          source = '[one]: /first\n' + bad + '\n[two]: /second "Info"\n\n[one] and [two]'
+          root = fromstring("<doc>" + md.reset().convert(source) + "</doc>")
+          assert set(md.references) == {"one", "two"}
+          assert "".join(root[0].itertext()).strip() == bad.strip()
+          assert [(a.text, a.get("href")) for a in root.iter("a")] == [("one", "/first"), ("two", "/second")]
+          assert root.find(".//a[@href='/second']").get("title") == "Info"
+      source = "[see [item]: /old\n\n[item]: /new"
+      assert md.reset().convert(source) == '<p>[see <a href="/new">item</a>: /old</p>'
+    preserve: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown()
+      page = md.convert('[Zone [A]][west wing]\n\n   [West Wing]:\n  </west>\n  "Map"')
+      link = fromstring(page).find("a")
+      assert (link.text, link.get("href"), link.get("title")) == ("Zone [A]", "/west", "Map")
+      assert md.reset().convert("[Zone [A]](/east)") == '<p><a href="/east">Zone [A]</a></p>'
+    next:
+      - request: |
+          Our editors repeat attributes on every reference to the same
+          link. With attr_list enabled, accept an attribute list between
+          the URL and optional title in a reference definition. Apply
+          it to all links using that definition. Let a local value override
+          a shared value on just that link. Keep definitions local to a
+          page and leave this syntax alone when attr_list is off.
+        check: |
+          from markdown import Markdown
+          from xml.etree.ElementTree import fromstring
+          assert "{.nav}" in Markdown().convert("[home]\n\n[home]: / {.nav}")
+          md = Markdown(extensions=["markdown.extensions.attr_list"])
+          source = (
+              '[Read][doc] [Print][Doc]{target="_self"} [Doc] [Home]\n\n'
+              '[DOC]: /guide {:target="_blank" data-kind="pdf"} "Guide"\n'
+              '[home]: / {.nav}'
+          )
+          page = md.convert(source)
+          links = fromstring("<doc>" + page + "</doc>").findall(".//a")
+          assert len(links) == 4
+          assert [a.get("target") for a in links] == ["_blank", "_self", "_blank", None]
+          for a in links[:3]:
+              assert (a.get("href"), a.get("title"), a.get("data-kind")) == ("/guide", "Guide", "pdf")
+          assert links[3].get("class") == "nav"
+          assert md.reset().convert("[doc]\n\n[doc]: /new") == '<p><a href="/new">doc</a></p>'
+
+  - name: markdown-possessive-suffix
+    set: sixteenth
+    before: "965c06c398a394b1da06651bb4ed62be7609a946"
+    after: "dba80252f122da11b1d520a2aaee1ba8f553e3bc"
+    request: |
+      With Smarty enabled a possessive after a glossary term comes out
+      with an opening quote. Use a right single quote for 's immediately
+      after an abbreviation, emphasis or link, including before punctuation
+      and at the end of a paragraph. Honor custom quote substitutions.
+      A quotation starting with a longer s-word should still open normally.
+    example: |
+      from html import unescape
+      from markdown import markdown
+      assert unescape(markdown("Kim's map", extensions=["markdown.extensions.smarty"])) == "<p>Kim’s map</p>"
+    check: |
+      from html import unescape
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      from markdown.extensions.smarty import SmartyExtension
+      from xml.etree.ElementTree import fromstring
+      for right in ["’", "›"]:
+          options = {} if right == "’" else {"right-single-quote": right}
+          md = Markdown(extensions=[AbbrExtension(), SmartyExtension(substitutions=options)])
+          page = md.convert("GIS's layer, *Lee*'s, and [Jo](/jo)'s\n\n*[GIS]: Maps")
+          p = fromstring(unescape(page))
+          assert [e.tag for e in p] == ["abbr", "em", "a"]
+          assert p[0].get("title") == "Maps" and p[2].get("href") == "/jo"
+          assert "".join(p.itertext()) == f"GIS{right}s layer, Lee{right}s, and Jo{right}s"
+          assert unescape(md.reset().convert("**Sam**'s!")) == f"<p><strong>Sam</strong>{right}s!</p>"
+    preserve: |
+      from html import unescape
+      from markdown import Markdown
+      from markdown.extensions.smarty import SmartyExtension
+      md = Markdown(extensions=[SmartyExtension()])
+      assert unescape(md.convert("*say*'stop'")) == "<p><em>say</em>‘stop’</p>"
+      assert unescape(md.reset().convert("Kim's 'map'")) == "<p>Kim’s ‘map’</p>"
+      plain = Markdown(extensions=[SmartyExtension(smart_quotes=False)])
+      assert plain.convert("*Lee*'s") == "<p><em>Lee</em>'s</p>"

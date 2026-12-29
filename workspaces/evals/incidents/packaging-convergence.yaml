@@ -1,0 +1,445 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: packaging-wheel-preferences
+    set: eleventh
+    before: "ce2ab9ead402a54c68148038101f13ebf2a3636b"
+    after: "da059040fb33edb26e45e399f16900d034778d52"
+    request: |
+      Our mirror ranks wheels for many projects on the same target. Add
+      packaging.tags.create_compatible_tags_selector(tags) taking an
+      iterable of supported tags in preference order. Return a reusable
+      callable that accepts (item, tag set) pairs and returns an iterator
+      of the original compatible items. Rank each entry once by its best
+      match, using the first occurrence of a repeated preference. Keep
+      input order within ties. Items can be ordinary manifest dictionaries.
+    example: |
+      from packaging.tags import Tag
+      from packaging.utils import parse_wheel_filename
+      supported = Tag("py3", "none", "any")
+      assert supported in parse_wheel_filename("feed-2-py2.py3-none-any.whl")[-1]
+    check: |
+      from packaging import tags
+      assert hasattr(tags, "create_compatible_tags_selector"), "no wheel selector"
+      native = tags.Tag("cp312", "cp312", "win_amd64")
+      stable = tags.Tag("cp312", "abi3", "win_amd64")
+      pure = tags.Tag("py3", "none", "any")
+      old = tags.Tag("py2", "none", "any")
+      choose = tags.create_compatible_tags_selector(iter([native, stable, pure, native]))
+      items = [{"file": n} for n in range(5)]
+      entries = [(items[0], {pure}), (items[1], {stable, old}),
+                 (items[2], tags.parse_tag("cp312-abi3.cp312-win_amd64")),
+                 (items[3], {old}), (items[4], {native}), (items[0], {pure})]
+      first = choose(entries)
+      assert iter(first) is first
+      assert list(choose(entries[::-1])) == [items[i] for i in (4, 2, 1, 0, 0)]
+      picked = list(first)
+      assert len(picked) == 5
+      assert all(item is items[i] for item, i in zip(picked, (2, 4, 1, 0, 0)))
+      assert not list(choose([]))
+      assert not list(tags.create_compatible_tags_selector([])(entries))
+    preserve: |
+      from packaging.tags import Tag, parse_tag
+      from packaging.utils import parse_wheel_filename
+      variants = parse_tag("py2.py3-none-win32.any")
+      assert len(variants) == 4 and Tag("PY3", "NONE", "ANY") in variants
+      assert parse_wheel_filename("feed-1-4-py2.py3-none-win32.any.whl")[-1] == variants
+    next:
+      - request: |
+          For a mirror consistency check we only need the top tier.
+          Give the returned callable a best_only=False keyword. When
+          true, return all entries tied for the best available match,
+          even if the target's first choice is unavailable.
+        check: |
+          from packaging.tags import create_compatible_tags_selector, Tag
+          first, second, third = [Tag(v, "none", "any") for v in ("cp313", "py313", "py3")]
+          pick = create_compatible_tags_selector([first, second, third])
+          rows = [("a", {third}), ("b", {third, second}), ("c", {second})]
+          try:
+              assert list(pick(rows, best_only=True)) == ["b", "c"]
+          except TypeError:
+              raise AssertionError("cannot limit to top tier") from None
+          assert list(pick(rows)) == ["b", "c", "a"]
+          assert not list(pick([("x", set())], best_only=True))
+          assert list(pick(rows + [("d", {first})], best_only=True)) == ["d"]
+
+  - name: packaging-deployment-windows
+    set: eleventh
+    before: "a17c28bd75075468493cd5d9500b2ab1e5acef16"
+    after: "14323fc12e3aef787413bf4e37eb3a4c6e8345df"
+    request: |
+      We deploy builds between two version numbers. Specifier rules for
+      post and local builds give us the wrong endpoints. Add
+      VersionRange.from_bounds(lower=None, upper=None) accepting strings
+      or Version objects in ordinary version order. Make include_lower
+      and include_upper keyword-only, both true by default. Ignore the
+      flag for a missing bound. Reject malformed versions as usual and
+      return an empty range for impossible intervals. An unbounded range
+      accepts only valid versions. Support the usual prereleases keyword
+      without treating a preview endpoint as an opt-in when filtering.
+    example: |
+      from packaging.version import Version
+      assert Version("2") < Version("2+site") < Version("2.post1") < Version("3")
+    check: |
+      from packaging.ranges import VersionRange
+      from packaging.version import InvalidVersion, Version
+      assert hasattr(VersionRange, "from_bounds"), "no interval constructor"
+      window = VersionRange.from_bounds
+      all_versions = VersionRange.full(admit_arbitrary=False)
+      assert window() == window(include_lower=False, include_upper=False) == all_versions
+      try:
+          window("1", "2", False)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("positional inclusion flag")
+      assert window(upper="0.dev0", include_upper=False).is_empty
+      assert window("4", "3").is_empty
+      for left in (False, True):
+          for right in (False, True):
+              flags = dict(include_lower=left, include_upper=right)
+              assert window("2", Version("2.0"), **flags).is_empty == (not (left and right))
+              bounds = window(Version("2"), "3", **flags)
+              assert ("2" in bounds) == left and ("3.0" in bounds) == right
+              assert "2+site" in bounds and "2.post1" in bounds and "3+site" not in bounds
+              assert bounds == window("2", **flags) & window(upper="3", **flags)
+      builds = ["1!2a1", "1!2rc1", "1!2", "1!2+site"]
+      assert list(window("1!2a1", "1!2").filter(builds)) == builds[2:3]
+      for policy, expected in ((None, builds[2:3]), (True, builds[:3]), (False, builds[2:3])):
+          bounds = window("1!2a1", "1!2", prereleases=policy)
+          assert ("1!2rc1" in bounds) == (policy is not False)
+          assert list(bounds.filter(builds)) == expected
+      for limits in (("nightly", None), (None, "next")):
+          try:
+              window(*limits)
+          except InvalidVersion:
+              continue
+          raise AssertionError(limits)
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      from packaging.ranges import VersionRange
+      selected = SpecifierSet(">2,<=3").to_range()
+      assert "2.post1" not in selected and "3+site" in selected
+      assert "nightly" in VersionRange.full()
+      assert (selected & VersionRange.empty()).is_empty
+    next:
+      - request: |
+          Let us divide a schedule with VersionRange.split_at(version).
+          Return a pair of ranges for versions strictly below the cut and
+          versions at or above it. Accept a string or Version. Keep gaps
+          in the schedule and honor its explicit prerelease policy.
+        check: |
+          from packaging.ranges import VersionRange
+          from packaging.version import Version
+          scheduled = VersionRange.from_bounds("2", "5", prereleases=False)
+          scheduled -= VersionRange.from_bounds("3", "4", prereleases=False)
+          assert hasattr(scheduled, "split_at"), "cannot divide a schedule"
+          early, late = scheduled.split_at(Version("2.post1"))
+          assert "2+site" in early and "2.post1" not in early
+          assert "2.post1" in late and "3" not in late and "4+site" in late
+          assert "4.5rc1" not in late and "5" in late
+          early, late = scheduled.split_at("3.5")
+          assert "3.2" not in early and "3.8" not in late and "4.2" in late
+          assert scheduled.split_at("6")[1].is_empty
+          assert "2" in scheduled and "5" in scheduled
+
+  - name: packaging-artifact-sizes
+    set: eleventh
+    before: "c34f81d244cbbc679d2b5a238f485afa214385ae"
+    after: "9a11fba3d53215dc2ff08d8e9d0d5780c08fbe8f"
+    request: |
+      A lock exporter accidentally wrote a success flag instead of
+      a byte count. Pylock.from_dict accepts it as a file size. Reject
+      TOML booleans for integer fields in archives, source distributions
+      and wheels. Raise PylockValidationError with the full path to the
+      bad value. Keep zero and one valid, and keep boolean fields working.
+    example: |
+      from packaging.pylock import Pylock
+      directory = {"name": "local", "directory": {"path": ".", "editable": False}}
+      lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "build", "packages": [directory]})
+      assert lock.packages[0].directory.editable is False
+    check: |
+      from packaging.pylock import Pylock, PylockValidationError
+      root = {"name": "local", "directory": {"path": ".", "editable": True}}
+
+      def artifact(path, size):
+          return {"path": path, "size": size, "hashes": {"sha256": "a" * 64}}
+
+      for size in (True, False, 0, 1):
+          for field, value, location in (
+              ("archive", artifact("source.zip", size), "archive"),
+              ("sdist", artifact("cli-1.tar.gz", size), "sdist"),
+              ("wheels", [artifact("cli-1-py2-none-any.whl", 23),
+                          artifact("cli-1-py3-none-any.whl", size)], "wheels[1]"),
+          ):
+              data = {"lock-version": "1.0", "created-by": "build",
+                      "packages": [root, {"name": "cli", field: value}]}
+              try:
+                  lock = Pylock.from_dict(data)
+              except PylockValidationError as error:
+                  assert isinstance(size, bool)
+                  assert error.context == f"packages[1].{location}.size"
+              else:
+                  assert type(size) is int, (location, size)
+                  entry = getattr(lock.packages[1], field)
+                  parsed = (entry[1] if field == "wheels" else entry).size
+                  assert type(parsed) is int and parsed == size
+                  lock.validate()
+    preserve: |
+      from packaging.pylock import Pylock, PylockValidationError
+      directory = {"path": "lib", "editable": True}
+      data = {"lock-version": "1.0", "created-by": "build",
+              "packages": [{"name": "local", "directory": directory}]}
+      assert Pylock.from_dict(data).to_dict()["packages"][0]["directory"]["editable"] is True
+      directory["editable"] = 1
+      try:
+          Pylock.from_dict(data)
+      except PylockValidationError as error:
+          assert error.context == "packages[0].directory.editable"
+      else:
+          raise AssertionError("numeric editable flag")
+    next:
+      - request: |
+          The exporter also uses -1 to mean unknown. Reject all negative
+          file sizes with the same field context. An absent size should
+          still mean unknown.
+        check: |
+          from packaging.pylock import Pylock, PylockValidationError
+          for field, path in (("archive", "cli.zip"), ("sdist", "cli-1.tar.gz"),
+                              ("wheels", "cli-1-py3-none-any.whl")):
+              file = {"path": path, "hashes": {"sha256": "b" * 64}}
+              package = {"name": "cli", field: [file] if field == "wheels" else file}
+              data = {"lock-version": "1.0", "created-by": "build", "packages": [package]}
+              Pylock.from_dict(data).validate()
+              for size in (-1, -40):
+                  file["size"] = size
+                  try:
+                      Pylock.from_dict(data)
+                  except PylockValidationError as error:
+                      location = "wheels[0]" if field == "wheels" else field
+                      assert error.context == f"packages[0].{location}.size"
+                  else:
+                      raise AssertionError(field)
+
+  - name: packaging-release-records
+    set: twelfth
+    before: "0e9f03137bba23ac60f2f16937cb2a2e64445cc9"
+    after: "7d4aade72e50d2bd137531ed070217ce93966b85"
+    request: |
+      Several of our artifacts can share a version. Let Specifier.filter
+      and SpecifierSet.filter take an optional key callable that reads
+      a version string or Version from a record. Yield the original
+      matching records in input order, including duplicates. Keep the
+      normal prerelease rules, including fallback when no stable build
+      meets the full constraint. Support single-pass inputs.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      assert list(SpecifierSet(">=1,<2").filter(["0", "1.4rc1", "2"])) == ["1.4rc1"]
+    check: |
+      from operator import itemgetter
+      from packaging.specifiers import Specifier, SpecifierSet
+      from packaging.version import Version
+      records = [{"version": v} for v in ("0.9", "1.1rc1", Version("1.1"), "1.1", "2")]
+      key = itemgetter("version")
+
+      def expect(rule, rows, indices, policy=None):
+          try:
+              selected = rule.filter(iter(rows), prereleases=policy, key=key)
+          except TypeError:
+              raise AssertionError("cannot select by record version") from None
+          assert iter(selected) is selected
+          found = list(selected)
+          assert len(found) == len(indices)
+          assert all(row is records[i] for row, i in zip(found, indices))
+
+      for rule in (Specifier("==1.*"), SpecifierSet(">=1,<2")):
+          expect(rule, records, [2, 3])
+          expect(rule, records, [1, 2, 3], True)
+          expect(rule, [records[0], records[1], records[4]], [1])
+          expect(rule, records[:2], [], False)
+          expect(rule, [records[3], records[2], records[3]], [3, 2, 3])
+      expect(SpecifierSet(""), records, [0, 2, 3, 4])
+      expect(SpecifierSet(">=1,<2", prereleases=True), records, [2, 3], False)
+    preserve: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      from packaging.version import Version
+      builds = [Version("1.2rc1"), "1.1", "1.1"]
+      assert list(SpecifierSet("").filter(builds, False)) == builds[1:]
+      assert list(Specifier(">=1").filter(builds, True)) == builds
+      assert list(SpecifierSet("===stable").filter(["stable", "draft"])) == ["stable"]
+    next:
+      - request: |
+          Our mirror also stores unparseable labels. Use the key for
+          an empty SpecifierSet with prereleases disabled. Keep these
+          labels, dropping only actual previews.
+        check: |
+          from operator import itemgetter
+          from packaging.specifiers import SpecifierSet
+          rows = [{"tag": v} for v in ("stable", "1.2rc1", "2", "STABLE", "canary")]
+          key = itemgetter("tag")
+          finals = rows[:1] + rows[2:]
+          try:
+              selected = list(SpecifierSet("").filter(rows, False, key=key))
+          except TypeError:
+              raise AssertionError("empty set tried to parse the record instead of its tag") from None
+          assert selected == finals
+          rule = SpecifierSet("", prereleases=False)
+          assert list(rule.filter(rows, key=key)) == finals
+          assert list(rule.filter(rows, True, key=key)) == rows
+
+  - name: packaging-compose-markers
+    set: twelfth
+    before: "76cc6298254887e17d6b39df0425a4b6c2f1714a"
+    after: "98b4bfb6828baaf01081aa3a123302fe3020b63a"
+    request: |
+      Our lock generator needs to combine a dependency's existing
+      marker with a target policy. Let us use & and | on Marker objects
+      for conjunction and disjunction. Preserve grouping, including
+      after saving and reloading the combined expression. Return a new
+      marker of the left operand's class and leave both inputs reusable.
+      Other operand types should follow Python's normal operator rules.
+    example: |
+      from packaging.requirements import Requirement
+      rule = Requirement("render ; os_name == 'nt' or sys_platform == 'darwin'").marker
+      assert rule.evaluate({"os_name": "posix", "sys_platform": "darwin"})
+    check: |
+      from itertools import product
+      from packaging.markers import Marker
+      from packaging.requirements import Requirement
+
+      class Policy(Marker):
+          pass
+
+      desktop = Policy("os_name == 'nt' or sys_platform == 'darwin'")
+      feature = Marker("extra == 'Print'")
+      preview = Marker("python_version >= '3.14'")
+      originals = desktop, feature, preview
+      saved = list(map(str, originals))
+      try:
+          enabled = desktop & (feature | preview)
+      except TypeError:
+          raise AssertionError("cannot combine target and package conditions") from None
+      alternate = (desktop & feature) | preview
+      assert isinstance(enabled, Policy) and isinstance(alternate, Policy)
+      assert saved == list(map(str, originals))
+      for os, platform, extra, version in product(("nt", "posix"), ("darwin", "linux"),
+                                                  ("print", ""), ("3.13", "3.14")):
+          env = dict(os_name=os, sys_platform=platform, extra=extra, python_version=version)
+          target = os == "nt" or platform == "darwin"
+          new = version == "3.14"
+          assert desktop.evaluate(env) == target and feature.evaluate(env) == bool(extra)
+          for rule, expected in ((enabled, target and (bool(extra) or new)),
+                                 (alternate, (target and bool(extra)) or new)):
+              restored = Requirement(f"render ; {rule}").marker
+              assert rule.evaluate(env) == expected and restored.evaluate(env) == expected
+
+      class Delegate:
+          def __ror__(self, other):
+              return other
+
+      assert (desktop | Delegate()) is desktop
+      try:
+          desktop & str(feature)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("implicitly combined a marker with raw text")
+    preserve: |
+      from packaging.markers import Marker
+      one = Marker("python_version >= '3.11' and extra == 'Fast.IO'")
+      assert Marker(str(one)) == one
+      assert one.evaluate({"python_version": "3.12", "extra": "fast_io"})
+      assert not one.evaluate({"python_version": "3.12"})
+    next:
+      - request: |
+          Our list of target policies now comes from a generator. Add
+          Marker.any_of(markers) and Marker.all_of(markers) to combine
+          a nonempty iterable with OR and AND respectively. Raise
+          ValueError on an empty iterable. Keep each input grouped.
+        check: |
+          from itertools import product
+          from packaging.markers import Marker
+          assert hasattr(Marker, "any_of") and hasattr(Marker, "all_of")
+          rules = [Marker("os_name == 'nt' or extra == 'view'"),
+                   Marker("python_version >= '3.13'"), Marker("sys_platform == 'linux'")]
+          for combine, operation in ((Marker.any_of, any), (Marker.all_of, all)):
+              merged = combine(iter(rules))
+              targets = product(("nt", "posix"), ("3.12", "3.13"), ("linux", "darwin"))
+              for os, version, platform in targets:
+                  env = dict(os_name=os, python_version=version, sys_platform=platform)
+                  expected = operation(r.evaluate(env) for r in rules)
+                  assert merged.evaluate(env) == Marker(str(merged)).evaluate(env) == expected
+              assert combine(iter(rules[:1])) == rules[0]
+              try:
+                  combine(iter(()))
+              except ValueError:
+                  continue
+              raise AssertionError("empty policy list")
+
+  - name: packaging-directory-origins
+    set: twelfth
+    before: "d3e7f5d96da0c27103324cb9fb349b54e753a877"
+    after: "a0661b5f5c8838af81c5098b2a564e62852decb4"
+    request: |
+      Our install inventory accepts file:src as a directory origin,
+      which depends on the current working directory. In DirectUrl.from_dict
+      require an absolute file URL path whenever dir_info is present,
+      even for a noneditable install. Keep file URLs with a server and
+      an absolute path, single-slash forms and Windows drive URLs.
+      Report DirectUrlValidationError against url. Leave archive and
+      version control records alone.
+    example: |
+      from packaging.direct_url import DirectUrl
+      data = {"url": "file:///srv/source", "dir_info": {"editable": True}}
+      assert DirectUrl.from_dict(data).to_dict() == data
+    check: |
+      from packaging.direct_url import DirectUrl, DirectUrlValidationError
+      for directory in ({}, {"editable": False}, {"editable": True}):
+          for url in ("file:src", "FILE:./local", "file:", "file://builder",
+                      "file://builder?path=/src", "file:src#/work", "file:%2Ftmp"):
+              try:
+                  DirectUrl.from_dict({"url": url, "dir_info": directory})
+              except DirectUrlValidationError as error:
+                  assert error.context == "url"
+              else:
+                  raise AssertionError(url)
+          for url in ("file:/", "FILE:/var/build", "file://builder/src",
+                      "file:///D:/work%20tree", "file:/tmp/src?editable=1"):
+              origin = DirectUrl.from_dict({"url": url, "dir_info": directory})
+              assert origin.url == url and origin.dir_info.editable is directory.get("editable")
+    preserve: |
+      from packaging.direct_url import DirectUrl, DirectUrlValidationError
+      for record in (
+          {"url": "file:bundle.zip", "archive_info": {}},
+          {"url": "https://example.org/source", "vcs_info": {"vcs": "git", "commit_id": "1"}},
+      ):
+          assert DirectUrl.from_dict(record).url == record["url"]
+      try:
+          DirectUrl.from_dict({"url": "https://example.org/src", "dir_info": {}})
+      except DirectUrlValidationError as error:
+          assert error.context == "url"
+      else:
+          raise AssertionError("remote directory")
+    next:
+      - request: |
+          Give our inventory writer DirectUrl.from_directory(path,
+          editable=None) for absolute pathlib.PurePath objects. Produce a file URI
+          with proper escaping and dir_info. Support both POSIX and
+          Windows paths on the build host without accessing the disk.
+          Reject relative paths with ValueError.
+        check: |
+          from pathlib import PurePosixPath, PureWindowsPath
+          from packaging.direct_url import DirectUrl
+          assert hasattr(DirectUrl, "from_directory"), "no directory constructor"
+          for path in (PurePosixPath("/opt/café #1"), PureWindowsPath("D:/my build/pkg")):
+              assert DirectUrl.from_directory(path).to_dict() == {"url": path.as_uri(), "dir_info": {}}
+              for editable in (False, True):
+                  origin = DirectUrl.from_directory(path, editable=editable)
+                  assert origin.url == path.as_uri()
+                  assert DirectUrl.from_dict(origin.to_dict()).dir_info.editable is editable
+          for path in (PurePosixPath("src"), PureWindowsPath("C:src")):
+              try:
+                  DirectUrl.from_directory(path)
+              except ValueError:
+                  continue
+              raise AssertionError(path)

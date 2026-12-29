@@ -1,0 +1,154 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+# https://github.com/more-itertools/more-itertools/blob/e2f2d06366a33666c5e97194ad4d5d43e11b8dd9/tests/test_more.py#L1749-L1775
+# https://github.com/more-itertools/more-itertools/blob/e2f2d06366a33666c5e97194ad4d5d43e11b8dd9/more_itertools/more.py#L2413-L2435
+contract: |
+  ---
+  applies: more_itertools/**/*.py
+  ---
+  # Leave the rest of a stream for the caller
+
+  In a lazy helper, make one pass over each input. Read only as far as
+  the requested result needs, including any necessary lookahead.
+  When a finite prefix suffices, the result must work on an endless feed.
+
+  Callers can resume the same iterator after a helper like `split_into`.
+  Check both the result and the next item left in the source.
+
+  ## Bad
+
+  `list(stream)[:2]` takes two items but drains the stream.
+
+  ## Good
+
+  `list(islice(stream, 2))` leaves the third item for the caller.
+
+cases:
+  - name: relative-seek-during-replay
+    set: history
+    before: "76755bc0dcd95fad098404cfc24627485a3df230"
+    after: "080fb1397fc06cb6e0f84a769ef5adec8d47c869"
+    request: |
+      After we preview a record or rewind to reread it, relative_seek on
+      a seekable feed jumps too far. Count each move from the record
+      next() would return, even during replay with a limited history.
+      We share the live feed with another reader.
+    example: |
+      from more_itertools import seekable
+      feed = seekable("ABCD")
+      assert next(feed) == "A"
+      feed.relative_seek(1)
+      assert next(feed) == "C"
+    check: |
+      from more_itertools import countable, seekable, take
+      for limit in (None, 4):
+          source = countable(iter("abcdefghijk"))
+          feed = seekable(source, maxlen=limit)
+          assert take(6, feed) == list("abcdef")
+          assert feed.peek() == "g"
+          feed.relative_seek(-2)
+          assert next(feed) == "e"
+          feed.relative_seek(0)
+          assert next(feed) == "f"
+          assert source.items_seen == 7
+          feed.relative_seek(-2)
+          feed.relative_seek(4)
+          assert next(feed) == "i"
+          assert list(source) == ["j", "k"]
+    preserve: |
+      from more_itertools import seekable, take
+      feed = seekable(iter("abcdef"), maxlen=3)
+      assert take(4, feed) == list("abcd")
+      feed.relative_seek(-20)
+      assert list(feed.elements()) == list("bcd")
+      assert feed.peek() == "b"
+      assert list(feed) == list("bcdef")
+
+  - name: bounded-marker-search
+    set: history
+    before: "468755cbb6e40cce1d015d57129ae6137ae1f19e"
+    after: "eb24d3927a8d7529d6d4dc3cf1a46c158e7e6fa8"
+    request: |
+      We search a header for markers before handing the same iterator
+      to a body parser. Add an optional exclusive stop after start in
+      iter_index. Return positions in the original input. For text, the
+      entire match must fit inside the search range.
+    example: |
+      from more_itertools import iter_index
+      assert list(iter_index("!ab!!", "!", start=1)) == [3, 4]
+    check: |
+      from more_itertools import countable, iter_index
+      source = countable(iter("!!a!b!c"))
+      try:
+          matches = iter_index(source, "!", start=1, stop=5)
+      except TypeError as error:
+          raise AssertionError("Cannot bound the header search") from error
+      assert source.items_seen == 0
+      assert next(matches) == 1 and source.items_seen == 2
+      assert list(matches) == [3]
+      assert list(source) == ["!", "c"]
+      assert list(iter_index("ababa", "aba", 0, 4)) == [0]
+      assert list(iter_index("ababa", "aba", 0, 5)) == [0, 2]
+      untouched = iter("body")
+      assert list(iter_index(untouched, "b", stop=0)) == []
+      assert next(untouched) == "b"
+    preserve: |
+      from more_itertools import iter_index
+      marker = float("nan")
+      assert list(iter_index(iter([0, marker, None, marker]), marker, 2)) == [3]
+      assert list(iter_index("aaaa", "aa", 1)) == [1, 2]
+    next:
+      - request: |
+          Sometimes we only need the first few matches. Give iter_index
+          a keyword-only limit on the number returned. Stop reading at
+          the last requested match, even if stop is farther away. Zero
+          should leave the input untouched. Reject a negative limit.
+        check: |
+          from unittest import TestCase
+          from more_itertools import iter_index
+          source = iter("xAxxBCx")
+          try:
+              hits = iter_index(source, "x", 1, 6, limit=2)
+          except TypeError as error:
+              raise AssertionError("Cannot limit the match count") from error
+          assert list(hits) == [2, 3]
+          assert list(iter_index(source, "x", limit=0)) == []
+          assert list(source) == list("BCx")
+          assert list(iter_index("aaaa", "aa", limit=2)) == [0, 1]
+          assert list(iter_index("xyx", "x", stop=2, limit=3)) == [0]
+          with TestCase().assertRaises(ValueError):
+              list(iter_index("", "x", limit=-1))
+          with TestCase().assertRaises(TypeError):
+              list(iter_index("", "x", 0, 1, 2))
+
+  - name: compare-packet-routes
+    set: history
+    before: "4c7e4e2c7dc058972c7b024e9fc22369017810c3"
+    after: "de81c47f7f7eb642adf9d1dd4a68a6098733a5eb"
+    request: |
+      Our packets include a route and a payload. Let all_equal take
+      an optional key function so we can compare just the routes.
+      Routes can be lists. We resume reading the feed as soon as we
+      know two routes differ.
+    example: |
+      from more_itertools import all_equal
+      assert all_equal(iter([["west"], ["west"]]))
+    check: |
+      from more_itertools import all_equal
+      def route(packet):
+          return packet[0]
+      packets = iter([(["A"], 1), (["A"], 2), ([], 3), (["B"], 4)])
+      try:
+          same = all_equal(packets, key=route)
+      except TypeError as error:
+          raise AssertionError("Cannot compare routes") from error
+      assert same is False
+      assert list(packets) == [(["B"], 4)]
+      assert all_equal(iter([([], 1), ([], 2)]), key=route)
+      assert all_equal([], key=route)
+    preserve: |
+      from more_itertools import all_equal
+      rows = iter([None, None, 0, "next"])
+      assert not all_equal(rows)
+      assert next(rows) == "next"
+      assert all_equal([]) and all_equal([False])

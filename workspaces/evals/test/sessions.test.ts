@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ownerDecision } from "@tenet/cli/cli";
 import { withDraft } from "../src/cases.ts";
-import { compare, reviewer, type Round, trials } from "../src/sessions.ts";
+import { compare, followUp, reviewer, type Round, trials } from "../src/sessions.ts";
 import { finishAttempt, ReviewSession, sessionBudget, sessionOptions } from "../src/turn.ts";
 import { assignment, attempt, handoff } from "../src/workflows/run.ts";
 import { findWorkflow } from "../src/workflows/sets.ts";
@@ -25,6 +26,25 @@ test("the same draft changes author order across repeated trials", async () => {
     ["first", 3, "baseline", "candidate", "alone"],
     ["second", 3, "alone", "candidate", "baseline"],
   ]);
+});
+
+test("identical submissions share one unaided follow-up within a trial", async () => {
+  let calls = 0;
+  const trial = () =>
+    followUp(
+      async () => false,
+      async () => ({ result: { passed: ++calls > 1, cost: 0.02 } }),
+    );
+  const run = trial();
+  const first = { passed: true };
+  const files = { a: "1", b: "2" };
+  const original = await run("candidate", first, files);
+  const same = await run("baseline", first, { b: "2", a: "1" });
+  expect(same?.result).toMatchObject({ passed: false, cost: 0, reusedFrom: "candidate" });
+  expect(original?.result).toEqual({ passed: false, cost: 0.02 });
+  expect((await run("alone", first, { a: "1" }))?.result?.passed).toBe(true);
+  expect((await trial()("candidate", first, files))?.result?.passed).toBe(true);
+  expect(calls).toBe(3);
 });
 
 test("a deadline reached before launch leaves the review unfinished without counting an invocation", async () => {
@@ -73,9 +93,9 @@ function submit(edits: Edit[] = [], reply = "") {
   };
 }
 
-function probe() {
+function probe(script = "return 1") {
   const turn = submit();
-  turn.answer.probe = "return 1";
+  turn.answer.probe = script;
   return turn;
 }
 
@@ -228,6 +248,49 @@ test("a premature submission and a probe on unchanged files leave the issue open
   expect(replies).toEqual(["", question]);
   expect(result.passed).toBe(true);
   expect(result.cost).toBeCloseTo(0.09);
+});
+
+test("a disputed issue needs fresh evidence before another reply", async () => {
+  const job = assignment(findWorkflow("interactive-invite"));
+  const disputed = `   > tenet reply "1 ..."\n   ${ownerDecision}\n\nAfter editing, run tenet.`;
+  const reports = [
+    "Initial report",
+    disputed + '\nFor a question or exception, tenet reply "2 ..." also checks your edits.',
+    disputed,
+    "clear",
+  ];
+  const turns = [
+    probe(),
+    submit([], "Why is this required?"),
+    submit([], "Issue 2 concerns another caller."),
+    submit([], "Same reason again."),
+    probe("@rerun"),
+    probe("return 2"),
+    submit([], "The new check covers both callers."),
+    submit(),
+  ];
+  const replies: string[] = [];
+  const { result } = await attempt(
+    job,
+    async (input) => {
+      expect(sessionOptions(input).instructions.includes("@rerun")).toBe(!!input.last?.script);
+      if (input.review === disputed) {
+        expect(JSON.stringify(input)).not.toContain("Initial report");
+        expect(input.lastReply).toBe("Issue 2 concerns another caller.");
+        expect(!!sessionOptions(input).actions.reply).toBe(input.last?.script === "return 2");
+      }
+      return turns.shift()!;
+    },
+    {
+      review: async (_, __, reply) => {
+        replies.push(reply);
+        const feedback = reports.shift()!;
+        return { feedback, clear: feedback === "clear", cost: 0.01 };
+      },
+    },
+  );
+  expect(result.passed).toBe(true);
+  expect(replies.at(-1)).toBe("The new check covers both callers.");
 });
 
 test("a fourth review can settle the work but repeated replies cannot renew the spending limit", async () => {

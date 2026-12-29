@@ -1,0 +1,362 @@
+repo: Textualize/rich
+source: rich
+cases:
+  - name: rich-recursive-reports
+    set: thirteenth
+    before: "3e33def25df56e5f4d4c82c84bb54139eb667337"
+    after: "8b3f3af1d22d9d5ae9131ce4bae27655d5e8bb48"
+    request: |
+      Our job graph can point back to a parent through a named tuple
+      or an object with __rich_repr__. In pretty_repr, show just ...
+      for that reference, even at a depth limit. Keep the surrounding
+      fields. Shared records in separate branches should still print
+      each time, including dataclasses first seen at the depth limit.
+    example: |
+      from rich.pretty import pretty_repr
+      jobs = ["build"]
+      jobs.append(jobs)
+      assert pretty_repr(jobs) == "['build', ...]"
+    check: |
+      from collections import namedtuple
+      from dataclasses import dataclass
+      from rich.pretty import pretty_repr
+      class Job:
+          def __rich_repr__(self):
+              yield "target", self.target
+              yield "ready", True
+      Edge = namedtuple("Edge", "jobs")
+      job = Job()
+      job.target = job
+      assert pretty_repr(job, max_depth=1) == "Job(target=..., ready=True)"
+      edge = Edge([])
+      edge.jobs.append(edge)
+      assert pretty_repr(edge) == "Edge(jobs=[...])"
+      job.target = Edge([job])
+      shown = "Job(target=Edge(jobs=[...]), ready=True)"
+      assert pretty_repr([job, job], max_width=120) == f"[{shown}, {shown}]"
+      @dataclass
+      class Tag:
+          id: int
+      tag = Tag(4)
+      assert pretty_repr([[tag], tag], max_depth=2) == "[[Tag(...)], Tag(id=4)]"
+    preserve: |
+      from collections import namedtuple
+      from rich.pretty import pretty_repr
+      Node = namedtuple("Node", "value")
+      leaf = Node(9)
+      assert pretty_repr([leaf, leaf]) == "[Node(value=9), Node(value=9)]"
+      assert pretty_repr([leaf], max_depth=1) == "[Node(...)]"
+      graph = {}
+      graph["items"] = [graph]
+      assert pretty_repr(graph) == "{'items': [...]}"
+  - name: rich-cursor-commands
+    set: thirteenth
+    before: "0436c6d852332569d0381f18bedcc2ec49936872"
+    after: "9faafa0ab17ff24a1f066950a4a81b16fc22ac81"
+    request: |
+      When we decode a terminal transcript, a cursor move or erase
+      command can swallow the following message up to an ordinary m
+      or the next color change. Ignore these CSI commands, including
+      cursor visibility toggles, without losing text or changing the
+      active formatting. Keep links, colors and resets working across
+      commands and successive lines.
+    example: |
+      from rich.text import Text
+      assert Text.from_ansi("job \x1b[1mready\x1b[0m").plain == "job ready"
+    check: |
+      from rich.ansi import AnsiDecoder
+      from rich.console import Console
+      from rich.text import Text
+      c = Console()
+      for move in ["\x1b[2K", "\x1b[H", "\x1b[4;16f", "\x1b[?25l\x1b[?25h"]:
+          text = Text.from_ansi(f"\x1b[1mA{move}memo{move}B\x1b[34mC\x1b[mD")
+          assert text.plain == "AmemoBCD"
+          styles = [text.get_style_at_offset(c, i) for i in range(8)]
+          assert all(s.bold and s.color is None for s in styles[:6])
+          assert styles[6].bold and styles[6].color.number == 4
+          assert not styles[7].bold and styles[7].color is None
+      decode = AnsiDecoder().decode_line
+      url = "https://example.org/run"
+      first = decode(f"\x1b]8;;{url}\x1b\\go\x1b[1Ahome")
+      second = decode("\x1b[0Kmore\x1b]8;;\x1b\\done")
+      assert first.plain == "gohome" and second.plain == "moredone"
+      assert first.get_style_at_offset(c, 5).link == url
+      assert second.get_style_at_offset(c, 3).link == url
+      assert second.get_style_at_offset(c, 4).link is None
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      c = Console()
+      text = Text.from_ansi("\x1b[38;2;12;55;91ma\x1b[3mb\x1b[0mc")
+      assert text.plain == "abc"
+      assert text.get_style_at_offset(c, 0).color.triplet == (12, 55, 91)
+      assert text.get_style_at_offset(c, 1).italic
+      assert not text.get_style_at_offset(c, 2).italic
+      assert text.get_style_at_offset(c, 2).color is None
+    next:
+      - request: |
+          Some terminals switch character sets around their line art.
+          Ignore the entire ESC ( B and ESC ( 0 selectors in ANSI
+          input. Keep the following text and its current formatting,
+          even when the selectors occur together.
+        check: |
+          from rich.console import Console
+          from rich.text import Text
+          c = Console()
+          text = Text.from_ansi("A\x1b[3m\x1b(0qq\x1b(BB\x1b[0mC")
+          assert text.plain == "AqqBC"
+          assert all(text.get_style_at_offset(c, i).italic for i in (1, 2, 3))
+          assert not text.get_style_at_offset(c, 4).italic
+          assert Text.from_ansi("(B\x1b(B\x1b(00").plain == "(B0"
+  - name: rich-finished-duration
+    set: thirteenth
+    before: "1ab2fa650fec439647a54cb0c709305d95af39e5"
+    after: "71b1ac60e3fb27cc948bfca3bcdb22fd6fc8b793"
+    request: |
+      We need two independent choices on TimeRemainingColumn, both off
+      by default. With compact=True, show MM:SS below an hour and --:--
+      for an unknown estimate. Keep hours for longer times. With
+      elapsed_when_finished=True, show the duration at completion in
+      the elapsed style until the task is reset. Apply the same compact
+      setting to that duration. Keep accepting table_column.
+    example: |
+      from rich.progress import Progress, TimeRemainingColumn
+      jobs = Progress(auto_refresh=False)
+      jobs.add_task("waiting", start=False)
+      assert TimeRemainingColumn().render(jobs.tasks[0]).plain == "-:--:--"
+    check: |
+      from rich.progress import Progress, TimeRemainingColumn
+      from rich.table import Column
+      try:
+          both = TimeRemainingColumn(compact=True, elapsed_when_finished=True,
+                                     table_column=Column(width=10))
+      except TypeError as exc:
+          raise AssertionError("Can't configure the countdown") from exc
+      assert both.get_table_column().width == 10
+      short = TimeRemainingColumn(compact=True)
+      elapsed = TimeRemainingColumn(elapsed_when_finished=True)
+      now = 10
+      jobs = Progress(auto_refresh=False, get_time=lambda: now)
+      job = jobs.add_task("build", total=65)
+      task = jobs.tasks[0]
+      def expect(column, label, style="progress.remaining"):
+          shown = column.render(task)
+          assert (shown.plain, shown.style) == (label, style)
+      expect(both, "--:--")
+      jobs.advance(job)
+      now += 1
+      jobs.advance(job)
+      expect(both, "01:03")
+      expect(elapsed, "0:01:03")
+      now += 66.5
+      jobs.advance(job, 63)
+      now += 100
+      expect(short, "00:00")
+      expect(both, "01:07", "progress.elapsed")
+      expect(elapsed, "0:01:07", "progress.elapsed")
+      jobs.reset(job, total=3602)
+      expect(both, "--:--")
+      jobs.advance(job)
+      now += 1
+      jobs.advance(job)
+      expect(both, "1:00:00")
+      now += 3601
+      jobs.advance(job, 3600)
+      expect(both, "1:00:02", "progress.elapsed")
+    preserve: |
+      from rich.progress import Progress, TimeRemainingColumn
+      from rich.table import Column
+      now = 0
+      jobs = Progress(auto_refresh=False, get_time=lambda: now)
+      job = jobs.add_task("load", total=5)
+      column = TimeRemainingColumn(table_column=Column(justify="right"))
+      assert column.get_table_column().justify == "right"
+      jobs.advance(job)
+      now = 2
+      jobs.advance(job)
+      assert column.render(jobs.tasks[0]).plain == "0:00:06"
+      jobs.advance(job, 3)
+      result = column.render(jobs.tasks[0])
+      assert (result.plain, result.style) == ("0:00:00", "progress.remaining")
+  - name: rich-overlapping-highlights
+    set: fourteenth
+    before: "c57e1f508af1f042d2777e876f816ea157d7a61b"
+    after: "260508bfa058d9d7e7f782482e91adf7ddf06342"
+    request: |
+      Dividing a Text into columns changes which highlight wins after
+      a cut. We apply overlapping styles in several passes, sometimes
+      repeating a color over a larger range. Keep each character's
+      effective style after Text.divide and Text.split, even if we
+      divide the pieces again. Preserve empty pieces and leave the
+      source text intact.
+    example: |
+      from rich.text import Text
+      row = Text("abcde")
+      assert [x.plain for x in row.divide([2, 4])] == ["ab", "cd", "e"]
+    check: |
+      from rich.console import Console
+      from rich.text import Text
+      console = Console()
+      def colors(text):
+          return [text.get_style_at_offset(console, i) for i in range(len(text))]
+      row = Text("abcd|efgh|ijkl", style="on black")
+      row.stylize("red", 3, 13)
+      row.stylize("blue", 2, 13)
+      row.stylize("red", 0, 13)
+      row.stylize("bold", 1, 7)
+      row.stylize("italic", 6, 12)
+      original = colors(row)
+      for cuts in [[4], [0, 4, 4, 8, 12], [1, 3, 9, len(row)]]:
+          pieces = row.divide(iter(cuts))
+          offsets = [0, *cuts, len(row)]
+          assert [part.plain for part in pieces] == [
+              row.plain[a:b] for a, b in zip(offsets, offsets[1:])
+          ]
+          assert [s for part in pieces for s in colors(part)] == original
+          for part in pieces:
+              halves = part.divide([len(part) // 2])
+              assert [s for half in halves for s in colors(half)] == colors(part)
+      fields = row.split("|")
+      assert [field.plain for field in fields] == ["abcd", "efgh", "ijkl"]
+      assert [colors(field) for field in fields] == [original[:4], original[5:9], original[10:]]
+      assert row.plain == "abcd|efgh|ijkl" and colors(row) == original
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      c = Console()
+      original = Text("ab\ncd\n", justify="right")
+      original.stylize("bold", 1, 4)
+      lines = original.split(allow_blank=True)
+      assert [line.plain for line in lines] == ["ab", "cd", ""]
+      assert lines[0].get_style_at_offset(c, 1).bold
+      assert lines[1].get_style_at_offset(c, 0).bold
+      assert not lines[1].get_style_at_offset(c, 1).bold
+      assert lines[0].justify == lines[1].justify == "right"
+      copy, = original.divide([])
+      copy.append("new")
+      assert original.plain == "ab\ncd\n"
+  - name: rich-quoted-keys
+    set: fourteenth
+    before: "8e3d8e82535e6e128339f9d8c3300de4fd9c0a93"
+    after: "c9b70864e3cf5160cf5f93b9f4637cbe0a6a6d7d"
+    request: |
+      Our compact JSON logs highlight some object keys as ordinary
+      values, especially names containing escaped quotes. Apply
+      json.key to the whole quoted key, even across whitespace before
+      the colon. Leave the colon, the gap and lookalike strings inside
+      arrays or values alone. This should work both in JSONHighlighter
+      and when rendering JSON from data.
+    example: |
+      from rich.highlighter import JSONHighlighter
+      text = JSONHighlighter()('{"tasks": 2}')
+      assert text.plain == '{"tasks": 2}'
+      assert any(s.style == "json.key" for s in text.spans)
+    check: |
+      import json
+      from rich.console import Console
+      from rich.highlighter import JSONHighlighter
+      from rich.json import JSON
+      from rich.theme import Theme
+      c = Console(theme=Theme({"json.key": "reverse"}))
+      def expect(text, keys):
+          marked = {i for i in range(len(text)) if text.get_style_at_offset(c, i).reverse}
+          expected = set()
+          cursor = 0
+          for key in keys:
+              token = json.dumps(key)
+              start = text.plain.index(token, cursor)
+              cursor = start + len(token)
+              expected.update(range(start, cursor))
+          assert marked == expected
+      name = 'zone "A": west'
+      data = {name: [name, '{"trap": 3}', {"": "k:v"}], "count": 3}
+      keys = [name, "", "count"]
+      expect(JSON.from_data(data, indent=None).text, keys)
+      for gap in ["", " ", "\t", " \n  "]:
+          raw = json.dumps(data, separators=(",", gap + ":"))
+          text = JSONHighlighter()(raw)
+          assert text.plain == raw
+          expect(text, keys)
+    preserve: |
+      from rich.highlighter import JSONHighlighter
+      from rich.json import JSON
+      from rich.text import Text
+      raw = Text('["plain",true,42,null]', style="underline")
+      text = JSONHighlighter()(raw)
+      assert text.plain == raw.plain and text.style == "underline"
+      assert not raw.spans
+      styles = {s.style for s in text.spans}
+      assert {"json.str", "json.bool_true", "json.number", "json.null"} <= styles
+      assert "json.key" not in styles
+      assert not JSON.from_data({"a": 1}, highlight=False).text.spans
+  - name: rich-stacked-widgets
+    set: fourteenth
+    before: "c2b0e32f277a0f85951b2274a0ef83febee7e66e"
+    after: "7cd8d57ce51a44067feeaedb663525cb5c9176e6"
+    request: |
+      In a fixed-height region, the first panel yielded by our
+      dashboard fills every row and pushes later widgets out. Apply
+      that height to the dashboard as a whole. Children it yields
+      should have no fixed height by default, while retaining the
+      maximum height, width and other rendering options. Honor any
+      height a child sets explicitly. Keep empty Layout regions framed
+      to their full height.
+    example: |
+      from rich.console import Console
+      c = Console(width=20)
+      assert len(c.render_lines("ready", c.options.update_height(3))) == 3
+    check: |
+      from rich.console import Console, Group
+      from rich.panel import Panel
+      c = Console(width=24, height=30)
+      opts = c.options.update(width=18, height=9, markup=False)
+      class Footer:
+          def __rich_console__(self, console, options):
+              assert options.height is None and options.max_height == 9
+              assert options.max_width == 18
+              yield "[b]end[/b]"
+      class Dashboard:
+          def __rich_console__(self, console, options):
+              assert options.height == 9
+              yield Panel("north")
+              yield Group(Panel("south", height=4), Footer())
+              assert options.height == 9
+      for _ in range(2):
+          lines = c.render_lines(Dashboard(), opts)
+          rows = ["".join(s.text for s in line).strip() for line in lines]
+          assert len(rows) == 9 and "north" in rows[1] and "south" in rows[4]
+          assert rows[7:] == ["[b]end[/b]", ""]
+          assert opts.height == 9
+    preserve: |
+      from rich.console import Console
+      from rich.layout import Layout
+      from rich.panel import Panel
+      c = Console(width=48, height=20)
+      for height in [7, 10]:
+          opts = c.options.update_height(height)
+          for widget in [Panel("body"), Layout(name="slot")]:
+              lines = c.render_lines(widget, opts)
+              rows = ["".join(s.text for s in line) for line in lines]
+              assert len(rows) == height
+              assert rows[0].startswith("╭") and rows[-1].endswith("╯")
+              assert all(row.startswith("│") and row.endswith("│") for row in rows[1:-1])
+    next:
+      - request: |
+          When we shrink the dashboard, vertical padding can exceed
+          the height of a region. Treat a negative height passed to
+          render_lines as zero. Show only the padding that fits and
+          leave the content available when the region grows again.
+        check: |
+          from rich.console import Console
+          from rich.padding import Padding
+          c = Console(width=16)
+          card = Padding("ready", (2, 0))
+          try:
+              lines = c.render_lines(card, c.options.update_height(3))
+          except ValueError as exc:
+              raise AssertionError("Small region failed to render") from exc
+          assert len(lines) == 3
+          assert all(not s.text.strip() for line in lines for s in line)
+          assert c.render_lines("body", c.options.update_height(-2)) == []
+          lines = c.render_lines(card, c.options.update_height(5))
+          assert "".join(s.text for s in lines[2]).strip() == "ready"

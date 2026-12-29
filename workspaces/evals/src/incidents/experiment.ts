@@ -2,15 +2,19 @@ import { MODELS } from "@tenet/cli/reviewer";
 import { callerContract, changedFiles, type Files, starterFiles, withDraft } from "../cases.ts";
 import { review } from "../review.ts";
 import { authorModel } from "../model.ts";
-import { finishAttempt, sessionBudget, type Session } from "../turn.ts";
+import { finishAttempt, sessionBudget, sessionOptions, type Session } from "../turn.ts";
 import { author, authorBudget, editable, instructions } from "./author.ts";
 import { type Case, partial, verify } from "./cases.ts";
 import { execute, loadSource } from "./environment.ts";
 
 const python = "**/*.{py,pyi}";
-const contracts = starterFiles();
-contracts[".contracts/callers.md"] = callerContract(python, "REQUEST.md");
-export const sessionContracts = { ...contracts, ".contracts/callers.md": callerContract(python) };
+const starters = starterFiles();
+
+export function contractsFor(task: Case, mode: "session" | "single"): Files {
+  const rules = task.contract ? { ".contracts/package.md": task.contract } : starters;
+  const callers = mode === "session" ? callerContract(python) : callerContract(python, "REQUEST.md");
+  return { ...rules, ".contracts/callers.md": callers };
+}
 
 const limit = 150_000;
 
@@ -37,7 +41,7 @@ export type Pair = {
 
 // Pin a captured author's view to its edit. A stale window of reads changes the next turn.
 export function inputs(task: Case, handoff?: { changes: Files; capture: Capture }) {
-  const rules = handoff ? sessionContracts : contracts;
+  const rules = contractsFor(task, handoff ? "session" : "single");
   return Bun.hash(
     JSON.stringify({
       task,
@@ -45,7 +49,9 @@ export function inputs(task: Case, handoff?: { changes: Files; capture: Capture 
       model: authorModel,
       authorBudget: handoff ? sessionBudget : authorBudget,
       limit: handoff ? sessionBudget.seconds * 1000 : limit,
-      instructions,
+      instructions: handoff
+        ? instructions(true)
+        : instructions(false) + "\n" + sessionOptions({}).instructions,
       handoff,
     }),
   ).toString(16);
@@ -54,7 +60,7 @@ export function inputs(task: Case, handoff?: { changes: Files; capture: Capture 
 export async function captureDraft(task: Case, base: Files) {
   const { name, repo, before, request, example } = task;
   const { files, ...capture } = await author(
-    { base, files: base, request, example, contracts: sessionContracts, firstEdit: true },
+    { base, files: base, request, example, contracts: contractsFor(task, "session"), firstEdit: true },
     startAttempt(sessionBudget.seconds * 1000).stopAt,
     0,
   );
@@ -96,16 +102,21 @@ export async function attempt(
     request,
     session,
     example: task.example,
-    contracts: session ? sessionContracts : contracts,
+    contracts: contractsFor(task, session ? "session" : "single"),
     files: draft,
     base,
     review: advice?.feedback,
     resume: options.resume,
   };
-  const { files, steps, done, stop, cost } = await author(input, clock.stopAt, advice?.cost ?? 0);
+  const { files, steps, openingWaitSeconds, done, stop, cost } = await author(
+    input,
+    clock.stopAt,
+    advice?.cost ?? 0,
+  );
   const checks = await verify(files, task, next);
   const result = {
     steps,
+    ...(openingWaitSeconds !== undefined && { openingWaitSeconds }),
     done,
     ...finishAttempt(stop, clock, checks.correct),
     checks,
@@ -158,7 +169,7 @@ export async function compare(
     ? { files: restore(base, validate(task, saved).draft.changes), result: saved.draft }
     : await makeDraft(task, base, supplied ? "partial" : "natural");
   return withDraft(
-    { ...contracts, ...base, "REQUEST.md": request },
+    { ...contractsFor(task, "single"), ...base, "REQUEST.md": request },
     draft.result.changes,
     async (snapshot) => {
       async function continueDraft(assisted: boolean) {

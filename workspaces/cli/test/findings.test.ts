@@ -472,22 +472,49 @@ test("a reply can narrow a shared issue without leaving the old demand on the ne
   const again = await repository.check({});
   expect(again.asked).toEqual([]);
   for (const { report } of [narrowed, again]) {
-    expect(report.open).toMatchObject([{ doneWhen, findings: [{ issue: 1, contract: "words" }] }]);
+    expect(report.open).toMatchObject([
+      { doneWhen, findings: [{ issue: 1, contract: "words", replies: [{ reason }] }] },
+    ]);
     using snapshot = freeze(repository.root);
     const { text } = issuePage({ ...report, plan: { ...report.plan, snapshot } });
-    expect(text).toContain(reason);
+    expect(text).toContain("x is standard.");
+    expect(text).not.toContain(reason);
     expect(text).not.toContain(stale);
     expect(text).not.toContain("src/b.ts");
   }
+
+  for (const reply of ["Pos is shorter.", "I prefer Pos."]) {
+    await repository.check(
+      {
+        hear: () => ({ reasons: [{ number: 1, reason: reply }], answer: "" }),
+        check: () => ({ stands: true, why: "The rule requires the whole word." }),
+      },
+      { reply },
+    );
+  }
+  const { report } = await repository.check({});
+  expect(report.open[0]!.findings[0]!.replies).toHaveLength(3);
+  using snapshot = freeze(repository.root);
+  const { text } = issuePage({ ...report, plan: { ...report.plan, snapshot } });
+  expect(text).not.toContain("x is standard.");
+  expect(text.match(/Refused:/g)).toHaveLength(1);
+  expect(text).toContain("The rule requires the whole word.");
+  expect(text).toContain("ask the contract owner");
 });
 
-test("what would do the most harm is read first, because a long list is cut", async () => {
+test("putting the worst issue first keeps the owner's decision in a long report", async () => {
   using repository = new Repository(FILES);
-  repository.write({ "src/a.ts": "export const x = 1;\nexport const y = 2;\nexport const z = 3;\n" });
   const lines = ["export const x = 1;", "export const y = 2;", "export const z = 3;"];
+  repository.write({ "src/a.ts": lines.join("\n") + "\n" });
+  const rename = { numbers: [2, 3], problem: "The names hide the units.", doneWhen: "Include units." };
+  const conflict = {
+    numbers: [1, 2],
+    problem: "One rule requires x and y, the other forbids single letters.",
+    doneWhen: "Should axis names be an exception?",
+  };
   const { report } = await repository.check({
     review: () => ({ problems: lines.map((line) => problem("src/a.ts", line)) }),
-    arrange: () => ({ groups: [], worst: [3, 2] }),
+    arrange: (_, turn) => ({ groups: turn === 1 ? [rename, conflict] : [conflict], worst: [3, 2] }),
   });
   expect(report.open.flatMap(({ findings }) => findings.map(({ number }) => number))).toEqual([3, 2, 1]);
   report.open[0]!.problem = "Serious problem. ".repeat(250);
@@ -495,9 +522,10 @@ test("what would do the most harm is read first, because a long list is cut", as
   using snapshot = freeze(repository.root);
   const page = issuePage({ ...report, plan: { ...report.plan, snapshot } });
   for (const issue of page.issues) expect(page.full).toContain(issue.text);
+  expect(page.full).toContain(conflict.doneWhen);
   expect(page.text).toContain(page.issues[0]!.text);
   expect(page.text).not.toContain(page.issues[1]!.text);
-  expect(page.text).toContain("2 more issues");
+  expect(page.text).toContain("1 more issue");
 });
 
 test("restoring a previously excused change after a fix requires a new decision", async () => {

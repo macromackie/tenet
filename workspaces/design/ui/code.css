@@ -1,0 +1,107 @@
+@font-face {
+  font-family: "Space Grotesk";
+  font-weight: 300 700;
+  font-display: optional;
+  src: url("./fonts/space-grotesk.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 100 800;
+  font-display: optional;
+  src: url("./fonts/jetbrains-mono.woff2") format("woff2");
+}
+code,
+pre,
+kbd {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+pre {
+  position: relative;
+  margin: 1rem 0;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--rule);
+  background: var(--wash);
+  color: var(--ink);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+:where(.docs) pre:has(> code) {
+  padding-right: 5.4rem;
+}
+pre .command {
+  color: var(--coordinate);
+}
+pre .option {
+  color: var(--review);
+}
+pre .value {
+  color: var(--ink);
+}
+pre button {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.625rem;
+  padding: 0.45rem 0.5rem;
+  font: 500 0.75rem var(--mono);
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--muted);
+  cursor: pointer;
+}
+pre button:hover {
+  border-color: currentColor;
+  color: var(--ink);
+}
+.out > * {
+  display: block;
+  padding-left: 3ch;
+  text-indent: -3ch;
+}
+.out :is(.prose, .answer) {
+  white-space: normal;
+  text-indent: 0;
+}
+.out .answer {
+  padding-left: 0;
+}
+.out .prose + span {
+  margin-top: 0.5rem;
+}
+.out strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.out b {
+  font-weight: inherit;
+}
+.place {
+  color: var(--review);
+}
+.code {
+  color: var(--coordinate);
+}
+.meta {
+  color: var(--muted);
+}
+.ok {
+  color: var(--good);
+}
+.no {
+  color: var(--bad);
+}
+@media (max-width: 600px) {
+  pre {
+    padding: 0.875rem;
+    font-size: 0.75rem;
+  }
+  :where(.docs) pre:has(> code) {
+    padding-right: 0.875rem;
+    padding-top: 3rem;
+  }
+  pre button {
+    top: 0.5rem;
+    right: 0.75rem;
+  }
+}

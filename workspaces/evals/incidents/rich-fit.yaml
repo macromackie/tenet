@@ -1,0 +1,385 @@
+repo: Textualize/rich
+source: rich
+cases:
+  - name: rich-literal-brackets
+    set: fifteenth
+    before: "ae5865eb799de4c6ed6bdfa29f696d9104219229"
+    after: "71325bb5bbb194ae0c09256c3035187354e042c2"
+    request: |
+      Our status lines put a styled label inside literal brackets.
+      An unfinished opening bracket sometimes swallows the next
+      style tag. Keep the unfinished text, allow a backslash to quote
+      a literal opening bracket even outside a tag, and still apply
+      complete tags inside the label. Keep escaped tags literal and
+      preserve backslashes that belong to paths.
+    example: |
+      from rich.markup import render
+      assert render(r"[bold]run[/] \[done]").plain == "run [done]"
+    check: |
+      from rich.console import Console
+      from rich.errors import MarkupError
+      from rich.markup import render
+      c = Console()
+      for prefix in ["[job ", r"\[job ", r"\[job \["]:
+          try:
+              label = render(prefix + "[bold]OK[/bold]] [italic]next[/]")
+          except MarkupError as error:
+              raise AssertionError("Lost the opening style") from error
+          lead = prefix.replace(r"\[", "[")
+          assert label.plain == lead + "OK] next"
+          for offset in range(len(label)):
+              style = label.get_style_at_offset(c, offset)
+              assert bool(style.bold) == (len(lead) <= offset < len(lead) + 2)
+              assert bool(style.italic) == (offset >= len(lead) + 4)
+      assert render(r"C:\data\[1] \[draft").plain == r"C:\data[1] [draft"
+    preserve: |
+      from rich.console import Console
+      from rich.errors import MarkupError
+      from rich.markup import render
+      label = render(r"\[red] \\[bold]x[/] \\\[blue]")
+      assert label.plain == r"[red] \x \[blue]"
+      assert label.get_style_at_offset(Console(), label.plain.index("x")).bold
+      try:
+          render("[bold]bad[/italic]")
+      except MarkupError:
+          pass
+      else:
+          raise AssertionError("Mismatched closing tag was ignored")
+    next:
+      - request: |
+          We now interpolate literal strings with rich.markup.escape.
+          If a value contains an unfinished bracket before real tags,
+          keep the entire value literal, including any backslashes
+          before those tags. Surrounding styles should still work.
+        check: |
+          from rich.console import Console
+          from rich.errors import MarkupError
+          from rich.markup import escape, render
+          for raw in ["[id[bold]active[/]]", r"src[path\[red]item[/red]]", "[x[y[blue]"]:
+              try:
+                  label = render("[italic]" + escape(raw) + "[/italic] done")
+              except MarkupError as exc:
+                  raise AssertionError("Literal tags interfered with the wrapper") from exc
+              assert label.plain == raw + " done"
+              c = Console()
+              assert label.get_style_at_offset(c, len(raw) - 1).italic
+              assert not label.get_style_at_offset(c, len(raw)).italic
+  - name: rich-borrowed-reader
+    set: fifteenth
+    before: "9f43cccfce3b39b8ac637b4e8cdfe2f0946e9c23"
+    after: "3f619757edddfc8f00e95ecb3619a9037087d6a1"
+    request: |
+      Our importer reads an open binary stream in several passes.
+      Add Progress.wrap_file(file, total=None, *, description=..., task_id=...)
+      so we can monitor reads without changing the importer. Track
+      actual bytes from reads, readinto and line iteration. After a
+      seek, show the new position. Reuse an existing task when given,
+      taking its total unless we supply one. Raise ValueError if neither
+      gives a total, even on a seekable stream. Closing the reader, even
+      on an error, should leave our stream open.
+    example: |
+      from rich.progress import Progress
+      p = Progress(auto_refresh=False)
+      task = p.add_task("import", total=9)
+      p.advance(task, 4)
+      assert p.tasks[0].completed == 4
+    check: |
+      from io import BytesIO
+      from rich.progress import Progress
+      p = Progress(auto_refresh=False)
+      assert hasattr(p, "wrap_file"), "Can't attach progress to an open stream"
+      stream = BytesIO(b"AB\nCD\nEF")
+      try:
+          p.wrap_file(stream)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("Accepted a stream with no total")
+      assert not p.tasks and not stream.closed
+      with p.wrap_file(stream, 8, description="orders") as reader:
+          job, = p.tasks
+          assert job.description == "orders" and job.total == 8
+          assert next(reader) == b"AB\n" and job.completed == 3
+          assert reader.read(1) == b"C" and job.completed == 4
+          assert reader.seek(-2, 1) == job.completed == 2
+          assert reader.readline() == b"\n" and job.completed == 3
+          block = bytearray(9)
+          assert reader.readinto(block) == 5 and block[:5] == b"CD\nEF"
+          assert reader.read(1) == b"" and job.completed == 8 and job.finished
+      assert reader.closed and not stream.closed
+      existing = p.add_task("again", total=10)
+      stream.seek(0)
+      try:
+          with p.wrap_file(stream, task_id=existing) as second:
+              assert second.readlines() == [b"AB\n", b"CD\n", b"EF"]
+              raise LookupError("stop")
+      except LookupError:
+          pass
+      assert second.closed and not stream.closed
+      assert p.tasks[1].completed == 8 and p.tasks[1].total == 10
+      p.wrap_file(stream, 12, task_id=existing).close()
+      assert len(p.tasks) == 2 and p.tasks[1].total == 12
+      assert not stream.closed
+    preserve: |
+      from rich.progress import Progress
+      p = Progress(auto_refresh=False)
+      anchor = p.add_task("metadata", total=5, completed=2)
+      assert list(p.track(["x", "y"], total=2)) == ["x", "y"]
+      assert p.tasks[1].finished and p.tasks[0].completed == 2
+      p.update(anchor, completed=1)
+      assert p.tasks[0].completed == 1 and not p.tasks[0].finished
+    next:
+      - request: |
+          Some importers inspect the binary file's name and mode.
+          Expose both on the reader when present on the borrowed
+          handle. Leave unnamed memory streams usable without inventing
+          a file name or mode for them.
+        check: |
+          from io import BytesIO
+          from tempfile import TemporaryFile
+          from rich.progress import Progress
+          p = Progress(auto_refresh=False)
+          with TemporaryFile("w+b") as stream:
+              stream.write(b"abc")
+              stream.seek(0)
+              with p.wrap_file(stream, 3) as reader:
+                  assert getattr(reader, "name", None) == stream.name
+                  assert getattr(reader, "mode", None) == stream.mode
+                  assert reader.read(2) == b"ab" and p.tasks[0].completed == 2
+              assert stream.read() == b"c"
+          with p.wrap_file(BytesIO(b"b"), 1) as memory:
+              assert getattr(memory, "name", None) is None
+              assert getattr(memory, "mode", None) is None
+              assert memory.read() == b"b"
+  - name: rich-late-columns
+    set: fifteenth
+    before: "5ba9cb56e68dcdf2db50c214d8f1412c8a50761b"
+    after: "16b3830408df98db41967774e59175a1f919ce25"
+    request: |
+      Our report grows extra columns as records come in. Automatic
+      highlighting works in columns we declare but disappears in
+      columns created by Table.add_row. Give those columns the table's
+      highlight setting, including when the first row defines them.
+      Respect explicit column overrides, blank cells and pre-styled
+      Text. Use the console's highlighter for string cells.
+    example: |
+      from rich.table import Table
+      table = Table(highlight=True)
+      table.add_column("Count")
+      table.add_row("22")
+      assert table.columns[0].highlight
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.highlighter import Highlighter
+      from rich.table import Table
+      from rich.text import Text
+      class Mark(Highlighter):
+          def highlight(self, text):
+              text.highlight_words(["tag"], "underline")
+      c = Console(file=StringIO(), width=80, force_terminal=True, highlighter=Mark())
+      for declared in [False, True]:
+          table = Table(highlight=True, show_header=False, box=None)
+          if declared:
+              table.add_column(highlight=False)
+          table.add_row("tag1")
+          table.add_row("tag2", None, "tag3")
+          table.add_row("tag4", "tag5", Text("tag6", style="bold"))
+          with c.capture() as out:
+              c.print(table)
+          result = Text.from_ansi(out.get())
+          rows = [line.split() for line in result.plain.splitlines()]
+          assert rows == [["tag1"], ["tag2", "tag3"], ["tag4", "tag5", "tag6"]]
+          for n in range(1, 7):
+              pos = result.plain.index(f"tag{n}")
+              s = result.get_style_at_offset(c, pos)
+              assert bool(s.underline) == (n in [3, 5] or (not declared and n != 6))
+              assert bool(s.bold) == (n == 6)
+              assert not result.get_style_at_offset(c, pos + 3).underline
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.table import Table
+      from rich.text import Text
+      c = Console(file=StringIO(), force_terminal=True)
+      table = Table(highlight=False, box=None, show_header=False)
+      table.add_column(highlight=True)
+      table.add_row("11", "22")
+      table.add_row("33", "[italic]44[/]")
+      c.print(table)
+      text = Text.from_ansi(c.file.getvalue())
+      for number in ["11", "22", "33", "44"]:
+          style = text.get_style_at_offset(c, text.plain.index(number))
+          assert bool(style.bold) == (number in ["11", "33"])
+          assert bool(style.italic) == (number == "44")
+  - name: rich-depth-summaries
+    set: sixteenth
+    before: "0f693f5c3d5f4f600751d244d1b95570106064bf"
+    after: "fc13d7c19e236273e8912b845378c8648d4516ad"
+    request: |
+      The depth limit in pretty_repr makes every nested collection
+      look like the same three dots. Keep each collection's usual
+      delimiters around the dots, even at depth zero. Keep class names
+      on named tuples and objects with __rich_repr__, including the
+      angle brackets for angular output, as in <Job...>. Apply the same
+      rule in Pretty.
+      Keep scalar values visible and leave recursion markers alone.
+    example: |
+      from rich.pretty import pretty_repr
+      assert pretty_repr([1, 2], max_depth=1) == "[1, 2]"
+    check: |
+      from collections import deque, namedtuple
+      from io import StringIO
+      from rich.console import Console
+      from rich.pretty import Pretty, pretty_repr
+      Point = namedtuple("Point", "x y")
+      class Run:
+          def __rich_repr__(self):
+              yield "name", "alpha"
+      class Host:
+          def __rich_repr__(self):
+              yield 42
+          __rich_repr__.angular = True
+      cases = [
+          ([2], "[...]"), ({"a": 3}, "{...}"), ((8, 3), "(...)"),
+          (deque([1]), "deque([...])"), (Point(1, 2), "Point(...)"),
+          (Run(), "Run(...)"), (Host(), "<Host...>"),
+      ]
+      for value, short in cases:
+          assert pretty_repr(value, max_depth=0) == short
+          assert pretty_repr({"job": [value, 9]}, max_depth=2) == "{'job': [" + short + ", 9]}"
+      c = Console(file=StringIO(), width=120)
+      c.print(Pretty([item for item, _ in cases], max_depth=1))
+      assert c.file.getvalue().strip() == "[" + ", ".join(s for _, s in cases) + "]"
+    preserve: |
+      from rich.pretty import pretty_repr
+      cycle = [7]
+      cycle.append(cycle)
+      assert pretty_repr(cycle, max_depth=1) == "[7, ...]"
+      assert pretty_repr({"ok": [2, 3]}) == "{'ok': [2, 3]}"
+      assert pretty_repr([1, 2, 3], max_length=1) == "[1, ... +2]"
+      assert pretty_repr("raw", max_depth=0) == "'raw'"
+    next:
+      - request: |
+          Our logs also need to distinguish bounded deques from
+          unbounded ones. Show maxlen in the usual Python form even
+          for an empty queue, a zero limit or a depth summary. Keep
+          Rich's truncation of queue contents.
+        check: |
+          from collections import deque
+          from rich.pretty import pretty_repr
+          for size in [0, 4]:
+              assert pretty_repr(deque(maxlen=size)) in (f"deque(maxlen={size})", f"deque([], maxlen={size})")
+          jobs = deque([1, 2, 3], maxlen=5)
+          assert pretty_repr(jobs) == "deque([1, 2, 3], maxlen=5)"
+          assert pretty_repr([jobs], max_depth=1) == "[deque([...], maxlen=5)]"
+          assert pretty_repr(jobs, max_length=1) == "deque([1, ... +2], maxlen=5)"
+          assert pretty_repr(deque([1])) == "deque([1])"
+  - name: rich-timestamp-fields
+    set: sixteenth
+    before: "b2f239e0d5780721904784f4e0e2b9020d23fe34"
+    after: "b1368b61a47a982464d61306290c8e8b554522e6"
+    request: |
+      We need an ISO8601Highlighter in rich.highlighter for individual
+      log fields. Use the theme styles iso8601.date, iso8601.time and
+      iso8601.timezone, defaulting to blue, magenta and yellow. Support
+      YYYY-MM-DD and HH:MM:SS separately or joined by T, with optional
+      fractional seconds and a Z or signed HH:MM offset. Also recognize
+      older YYYYMMDD and HHMMSS fields, alone or separated by a space.
+      Leave separators between fields uncolored. Ignore embedded dates
+      and out-of-range months, hours and minutes. Preserve input styles.
+    example: |
+      from rich.highlighter import ReprHighlighter
+      line = ReprHighlighter()("id=71")
+      assert line.plain == "id=71"
+    check: |
+      import rich.highlighter as highlighter
+      from rich.console import Console
+      from rich.text import Text
+      from rich.theme import Theme
+      assert hasattr(highlighter, "ISO8601Highlighter"), "Missing timestamp highlighter"
+      paint = highlighter.ISO8601Highlighter()
+      colors = {"date": "blue", "time": "magenta", "timezone": "yellow"}
+      custom = {"date": "green", "time": "cyan", "timezone": "red"}
+      alternate = Theme({"iso8601." + k: v for k, v in custom.items()})
+      for theme, expected in [(None, colors), (alternate, custom)]:
+          c = Console(theme=theme)
+          for date, sep, time, zone in [
+              ("2025-12-04", "T", "23:59:48.120", "-04:30"),
+              ("2021-03-01", "T", "00:00:00", "Z"),
+              ("", "", "06:02:01.5", "+05:45"),
+              ("2024-02-29", "", "", ""),
+              ("20100131", " ", "095839", ""),
+              ("20180102", "", "", ""),
+              ("", "", "235959", ""),
+          ]:
+              raw = Text(date + sep + time + zone, style="italic")
+              result = paint(raw)
+              assert result.plain == raw.plain and not raw.spans
+              fields = [("date", date), (None, sep), ("time", time), ("timezone", zone)]
+              names = [expected.get(key) for key, part in fields for _ in part]
+              for offset, name in enumerate(names):
+                  style = result.get_style_at_offset(c, offset)
+                  assert style.italic and (style.color.name if style.color else None) == name
+      for invalid in ["at 2020-01-22", "2020-01-22?", "2020-13-01", "240001",
+                      "2020-04-01T07:60:00", "02:20:11+04:81"]:
+          assert not paint(invalid).spans
+    preserve: |
+      from rich.console import Console
+      from rich.highlighter import NullHighlighter, ReprHighlighter
+      from rich.text import Text
+      raw = Text("job=73", style="italic")
+      plain = NullHighlighter()(raw)
+      styled = ReprHighlighter()(raw)
+      c = Console()
+      assert raw.plain == plain.plain == styled.plain == "job=73"
+      assert not raw.spans and not plain.spans
+      assert styled.get_style_at_offset(c, 4).bold
+      assert plain.get_style_at_offset(c, 1).italic
+  - name: rich-unwrapped-spaces
+    set: sixteenth
+    before: "05a6b9b17a7c778756187f15d6d4bf693db6345f"
+    after: "ba2806e7f472d6c8e0118ce143562594be7f747b"
+    request: |
+      Our fixed-width records lose trailing spaces when the terminal
+      is narrower than the record, even with soft_wrap enabled. Keep
+      all the spaces, including on otherwise blank lines. We also call
+      Text.wrap directly. When no_wrap is set on the text or call, or
+      overflow="ignore" is passed, keep each physical line intact
+      without clipping or adding alignment padding. Still expand tabs
+      and preserve styles. Keep ordinary wrapping and cropping working.
+    example: |
+      from rich.console import Console
+      c = Console(width=5)
+      with c.capture() as out:
+          c.print("abcdef", soft_wrap=True)
+      assert out.get() == "abcdef\n"
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.text import Text
+      data = "id    \n      \n\nx\t  \nend     "
+      expected = data.expandtabs(4)
+      for default in [False, True]:
+          c = Console(file=StringIO(), width=3, tab_size=4, soft_wrap=default)
+          c.print(data, soft_wrap=None if default else True, end="!")
+          assert c.file.getvalue() == expected + "!"
+      for options in [{"no_wrap": True}, {"overflow": "ignore"}, {}]:
+          raw = Text("X\nlong\t  \n", no_wrap=True if not options else None)
+          raw.stylize("underline", len(raw) - 3, len(raw) - 1)
+          lines = raw.wrap(c, 3, tab_size=4, justify="right", **options)
+          assert [line.plain for line in lines] == ["X", "long      ", ""]
+          assert lines[1].get_style_at_offset(c, 9).underline
+          assert not lines[1].get_style_at_offset(c, 0).underline
+          assert raw.plain == "X\nlong\t  \n"
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      c = Console(width=4)
+      source = Text("abcdefgh")
+      assert [line.plain for line in source.wrap(c, 4)] == ["abcd", "efgh"]
+      assert [line.plain for line in source.wrap(c, 4, overflow="crop")] == ["abcd"]
+      assert [line.plain for line in Text("ab").wrap(c, 4, justify="right")] == ["  ab"]
+      with c.capture() as out:
+          c.print("red blue", soft_wrap=False)
+      assert out.get() == "red \nblue\n"

@@ -1,0 +1,526 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-open-bounds
+    set: thirteenth
+    before: "75b708a157b9de67e46d428795ad187097513f4e"
+    after: "d77a0aefad0ad488d7bfd46cd7cf9ea6dc62c380"
+    request: >
+      Our sampling command needs limits like 0<x<=1. Let IntRange and
+      FloatRange exclude either endpoint independently with min_open
+      and max_open. Show inequalities like 0<x<=1, x>2 and x<0
+      in option help and range errors. With clamp=True, return the
+      nearest permitted integer. Raise TypeError at construction
+      if clamping is requested for an open float range.
+    example: |
+      import click
+
+      samples = click.IntRange(1, 8, clamp=True)
+      assert samples.convert("0", None, None) == 1
+    check: |
+      import click
+      from unittest import TestCase
+
+      try:
+          slots = click.IntRange(-2, 3, min_open=True, max_open=True, clamp=True)
+          ratio = click.FloatRange(0, 1, min_open=True)
+      except TypeError as exc:
+          raise AssertionError("Ranges should accept independent open bounds") from exc
+
+      assert [slots.convert(v, None, None) for v in ("-4", "-2", "0", "3", "9")] == [
+          -1, -1, 0, 2, 2
+      ]
+      cap = click.IntRange(max=0, max_open=True, clamp=True)
+      assert cap.convert("2", None, None) == -1
+      mixed = click.IntRange(-2, 3, min_open=True, clamp=True)
+      assert mixed.convert("4", None, None) == 3
+
+      for limits, valid, invalid, label in [
+          (ratio, "1", "0", "0<x<=1"),
+          (click.IntRange(-2, 3, max_open=True), "-2", "3", "-2<=x<3"),
+          (click.FloatRange(max=0, max_open=True), "-0.5", "0", "x<0"),
+          (click.IntRange(min=2, min_open=True), "3", "2", "x>2"),
+      ]:
+          param = click.Option(["--limit"], type=limits)
+          cmd = click.Command("sample", params=[param])
+          with cmd.make_context("sample", ["--limit", valid]) as ctx:
+              assert ctx.params["limit"] == float(valid)
+              assert label in "".join(ctx.get_help().split())
+          with TestCase().assertRaises(click.BadParameter) as caught:
+              cmd.make_context("sample", ["--limit", invalid])
+          assert label in "".join(str(caught.exception).split())
+
+      for end in ("min_open", "max_open"):
+          with TestCase().assertRaises(TypeError):
+              click.FloatRange(0, 1, clamp=True, **{end: True})
+    preserve: |
+      import click
+      from unittest import TestCase
+
+      for cls in (click.IntRange, click.FloatRange):
+          limits = cls(-1, 2)
+          assert limits.convert("-1", None, None) == -1
+          assert limits.convert("2", None, None) == 2
+          for value in ("3", "-2", "unknown"):
+              with TestCase().assertRaises(click.BadParameter):
+                  limits.convert(value, None, None)
+          assert cls(max=2, clamp=True).convert("3", None, None) == 2
+          assert cls(min=0, clamp=True).convert("-8", None, None) == 0
+
+  - name: click-editor-batch
+    set: thirteenth
+    before: "d791537317947448a3960662d00acf160eff2602"
+    after: "0d69b6ce8b25fe31ea580c608adb8e45df3805bb"
+    request: >
+      Our review tool needs to open several files in one editor session.
+      Let click.edit accept an iterable of strings for filename,
+      including a generator. Pass each name as an argument in order, keeping
+      duplicates and spaces. Preserve editor options, environment
+      overrides and failure reporting. Return None when editing files.
+    example: |
+      import click
+      import sys
+      from pathlib import Path
+
+      Path("review.txt").write_text("Draft")
+      assert click.edit(filename="review.txt", editor=sys.executable + " -c 'pass'") is None
+    check: |
+      import json
+      import os
+      import sys
+      from pathlib import Path
+      from unittest import TestCase
+      import click
+
+      Path("editor.py").write_text("""
+      import json, os, sys
+      with open("sessions", "a") as log:
+          print(json.dumps([os.getenv("PANE"), *sys.argv[1:]]), file=log)
+      sys.exit(int(os.getenv("STATUS", "0")))
+      """)
+      editor = sys.executable + " editor.py --vertical"
+      names = ["intro draft.md", "notes.md", "intro draft.md"]
+      for name in names:
+          Path(name).touch()
+      env = {"PANE": "diff"}
+      files = (name for name in names)
+      assert click.edit(filename=files, editor=editor, env=env) is None
+      assert click.edit(filename=names[1:], editor=editor, env=env) is None
+      failed = dict(env, STATUS="3")
+      with TestCase().assertRaises(click.ClickException):
+          click.edit(filename=tuple(names), editor=editor, env=failed)
+      sessions = [json.loads(line) for line in Path("sessions").read_text().splitlines()]
+      assert sessions == [["diff", "--vertical", *args]
+                          for args in (names, names[1:], names)]
+      assert "PANE" not in os.environ and env == {"PANE": "diff"}
+    preserve: |
+      import click
+      import sys
+      from pathlib import Path
+      from unittest import TestCase
+
+      Path("replace.py").write_text("""
+      from pathlib import Path
+      import sys
+      _, filename = sys.argv
+      Path(filename).write_text("revised")
+      """)
+      editor = sys.executable + " replace.py"
+      target = Path("old draft.md")
+      target.write_text("draft")
+      assert click.edit(filename=str(target), editor=editor) is None
+      assert target.read_text() == "revised"
+      assert click.edit("draft", editor=editor, require_save=False) == "revised"
+      with TestCase().assertRaises(click.ClickException):
+          click.edit(filename=str(target), editor=sys.executable + " -c 'exit(2)'")
+    next:
+      - request: >
+          Our file picker returns pathlib.Path objects. Accept a single
+          Path and iterables mixing paths with strings. Keep the same
+          editor arguments and file editing behavior.
+        check: |
+          import click
+          import sys
+          from pathlib import Path
+
+          Path("append.py").write_text("""
+          import sys
+          from pathlib import Path
+          for name in sys.argv[1:]:
+              path = Path(name)
+              path.write_text(path.read_text() + "!")
+          """)
+          editor = sys.executable + " append.py"
+          a, b = Path("scene 1"), Path("scene 2")
+          a.touch()
+          b.touch()
+          try:
+              assert click.edit(filename=a, editor=editor) is None
+              assert click.edit(filename=iter([b, str(a), b]), editor=editor) is None
+          except TypeError as exc:
+              raise AssertionError("A single path should name one file") from exc
+          assert a.read_text() == b.read_text() == "!!"
+
+  - name: click-export-tree
+    set: thirteenth
+    before: "d874b0a24697ab33151a667e0ff04af7cfb51e69"
+    after: "4f3844656a66269692492356cc43c51a22f81611"
+    request: >
+      Our docs tool loses the command hierarchy and its plugins see
+      the root context while describing subcommands. Add Context.to_info_dict()
+      with command metadata under "command", plus info_name,
+      auto_envvar_prefix, allow_extra_args, allow_interspersed_args
+      and ignore_unknown_options. In each group, "commands" should
+      map registered names to command metadata. Give each child a
+      current context of the parent's class using the command's own
+      name, parent link and inherited settings. Skip argument parsing
+      and command invocation. Restore the caller even on errors.
+    example: |
+      import click
+
+      cmd = click.Command("send", help="Post a message")
+      with click.Context(cmd) as ctx:
+          assert cmd.to_info_dict(ctx)["help"] == "Post a message"
+    check: |
+      import click
+      from unittest import TestCase
+
+      class Guide(click.Context):
+          pass
+
+      def unexpected(*args):
+          raise AssertionError("Export should not invoke or parse commands")
+
+      class Page(click.Command):
+          def to_info_dict(self, ctx):
+              assert isinstance(ctx, Guide) and click.get_current_context() is ctx
+              assert ctx.command is self and ctx.obj is root.obj
+              if broken and self.name == "ship":
+                  raise LookupError("no translation")
+              info = super().to_info_dict(ctx)
+              info["chapter"] = ctx.parent.info_name, ctx.auto_envvar_prefix
+              return info
+
+      target = click.Argument(["target"], callback=unexpected)
+      publish = Page("ship", params=[target], callback=unexpected)
+      team = click.Group("team", commands={"send": publish}, callback=unexpected)
+      cli = click.Group("app", commands={"team": team, "status": Page("status")})
+      with Guide(cli, info_name="desk", obj={}, auto_envvar_prefix="ops",
+                 allow_extra_args=False, allow_interspersed_args=True,
+                 ignore_unknown_options=True) as root:
+          assert callable(getattr(root, "to_info_dict", None))
+          broken = True
+          with TestCase().assertRaises(LookupError):
+              root.to_info_dict()
+          assert click.get_current_context() is root
+          broken = False
+          info = root.to_info_dict()
+          assert info["info_name"] == "desk" and info["auto_envvar_prefix"] == "OPS"
+          assert info["allow_extra_args"] is False
+          assert info["allow_interspersed_args"] is info["ignore_unknown_options"] is True
+          pages = info["command"]["commands"]
+          assert set(pages) == {"team", "status"}
+          assert pages["status"]["chapter"] == ("desk", "OPS_STATUS")
+          child = pages["team"]["commands"]["send"]
+          assert child["name"] == "ship" and child["params"][0]["name"] == "target"
+          assert child["chapter"] == ("team", "OPS_TEAM_SHIP")
+          assert click.get_current_context() is root
+    preserve: |
+      import click
+
+      cmd = click.Command("pull", help="Fetch", params=[
+          click.Option(["--depth"], type=int, default=3),
+          click.Argument(["repo"], required=True)])
+      with click.Context(cmd, help_option_names=["-h"]) as ctx:
+          info = cmd.to_info_dict(ctx)
+          assert info["help"] == "Fetch" and info["name"] == "pull"
+          depth, repo, help_opt = info["params"]
+          assert depth["default"] == 3 and depth["opts"] == ["--depth"]
+          assert repo["required"] and repo["name"] == "repo"
+          assert help_opt["opts"] == ["-h"]
+          assert ctx.params == {} and click.get_current_context() is ctx
+    next:
+      - request: >
+          The docs still advertise the wrong help flag on commands
+          that set help_option_names locally. Apply each command's
+          context_settings during export, including settings inherited
+          through a subgroup. Keep overrides local to that branch.
+        check: |
+          import click
+
+          nested = click.Group("profile", context_settings={"help_option_names": ["-h"]},
+                               commands={"get": click.Command("get"),
+                                         "set": click.Command("set", context_settings={
+                                             "help_option_names": ["--guide"]})})
+          cli = click.Group("accounts", commands={"profile": nested,
+                                                  "list": click.Command("list")})
+          with click.Context(cli, help_option_names=["--manual"]) as ctx:
+              info = ctx.to_info_dict()["command"]
+              profile = info["commands"]["profile"]
+              assert profile["params"][0]["opts"] == ["-h"]
+              assert profile["commands"]["get"]["params"][0]["opts"] == ["-h"]
+              assert profile["commands"]["set"]["params"][0]["opts"] == ["--guide"]
+              assert info["commands"]["list"]["params"][0]["opts"] == ["--manual"]
+              assert ctx.help_option_names == ["--manual"]
+
+  - name: click-linked-paths
+    set: fourteenth
+    before: "96146c9d0b25d700d00b65c916739bd491dd15e0"
+    after: "c8ca29bd3581d3c5e36ea0254f6c8cf0bf6c40c4"
+    request: >
+      Our importer gets a duplicated directory for relative paths and
+      stops at the first symlink for shortcuts. With resolve_path=True,
+      return the absolute target after following links in the directory
+      and filename. Resolve relative targets from each link's directory,
+      including when the last file doesn't exist yet. Keep the requested
+      path type and normal checks for existence and file kind. Leave
+      literal paths and the allowed dash alone.
+    example: |
+      import click
+      from pathlib import Path
+
+      Path("data").touch()
+      path = click.Path(exists=True, resolve_path=True)
+      assert path.convert("data", None, None) == str(Path.cwd() / "data")
+    check: |
+      import click
+      import os
+      from pathlib import Path
+      from unittest import TestCase
+
+      base = Path.cwd()
+      Path("store/v2").mkdir(parents=True)
+      target = base / "store/v2/orders"
+      target.write_text("batch")
+      Path("store/current").symlink_to("v2")
+      Path("links").mkdir()
+      Path("links/live").symlink_to("../store/current")
+      Path("links/latest").symlink_to("live/orders")
+      Path("active").symlink_to(base / "links/latest")
+      Path("queued").symlink_to("links/live/pending")
+
+      loose = click.Path(resolve_path=True, path_type=Path)
+      assert loose.convert("store/v2/orders", None, None) == target
+      assert loose.convert("queued", None, None) == target.with_name("pending")
+      strict = click.Path(resolve_path=True, exists=True, dir_okay=False, path_type=bytes)
+      for name in ("links/latest", "active", str(base / "links/live/orders")):
+          assert strict.convert(name, None, None) == os.fsencode(target)
+      for name in ("queued", "links/live"):
+          with TestCase().assertRaises(click.BadParameter):
+              strict.convert(name, None, None)
+    preserve: |
+      import click
+      from pathlib import Path
+      from unittest import TestCase
+
+      Path("pages").mkdir()
+      Path("pages/file").touch()
+      Path("recent").symlink_to("pages/file")
+      raw = click.Path(resolve_path=False, exists=True)
+      assert raw.convert("recent", None, None) == "recent"
+      assert raw.convert("./pages/file", None, None) == "./pages/file"
+      stream = click.Path(exists=True, resolve_path=True, allow_dash=True)
+      assert stream.convert("-", None, None) == "-"
+      with TestCase().assertRaises(click.BadParameter):
+          raw.convert("missing", None, None)
+    next:
+      - request: >
+          Our Unix directory scanner supplies byte paths, sometimes
+          with undecodable names. Resolve these too. Honor bytes and
+          str as output types and preserve the original filename bytes
+          on a filesystem encoding round trip.
+        check: |
+          import os
+          from pathlib import Path
+          import click
+
+          Path("archive").mkdir()
+          name = b"archive/record-\xff"
+          with open(name, "wb") as stream:
+              stream.write(b"ok")
+          os.symlink(name, b"latest")
+          for kind in (bytes, str):
+              param = click.Path(exists=True, resolve_path=True, path_type=kind)
+              for token in (b"latest", name):
+                  try:
+                      path = param.convert(token, None, None)
+                  except TypeError as exc:
+                      raise AssertionError("Resolve byte filenames too") from exc
+                  assert isinstance(path, kind)
+                  assert os.fsencode(path) == os.path.abspath(name)
+
+  - name: click-generated-params
+    set: fourteenth
+    before: "f6a681adc13d5961073c00e57044e3855c3b76bd"
+    after: "46b78bcb80ac4f81e3248a83725c6f0adcc1089a"
+    request: >
+      We generate part of a command's parameter list from a schema.
+      Passing params to the command or group decorator raises TypeError.
+      Accept a list of parameters and put them before any decorated
+      ones, preserving the order within each group. Keep the same
+      behavior for subcommands, custom command classes and callbacks
+      without decorated parameters.
+    example: |
+      import click
+
+      @click.command()
+      @click.argument("file")
+      @click.option("--copies", default=1)
+      def print_job(file, copies):
+          return file, copies
+
+      assert print_job.main(["page"], standalone_mode=False) == ("page", 1)
+    check: |
+      import click
+
+      class Job(click.Command):
+          pass
+
+      try:
+          @click.group(params=[click.Argument(["project"])])
+          @click.option("--dry", is_flag=True)
+          @click.pass_context
+          def cli(ctx, project, dry):
+              ctx.obj = project, dry
+
+          @cli.command(cls=Job, params=[click.Option(["--count"], type=int, default=2),
+                                        click.Argument(["source"])])
+          @click.argument("destination")
+          @click.option("--label", multiple=True)
+          @click.pass_obj
+          def copy(obj, source, destination, label, count):
+              return obj, source, destination, label, count
+
+          @click.command(params=[click.Argument(["number"], type=int)])
+          def single(number):
+              return number
+      except TypeError as exc:
+          raise AssertionError("Generated params must work with decorators") from exc
+
+      assert isinstance(copy, Job)
+      assert [p.name for p in cli.params] == ["project", "dry"]
+      assert [p.name for p in copy.params] == ["count", "source", "destination", "label"]
+      args = "--dry atlas copy first last --count 4 --label one --label two".split()
+      assert cli.main(args, standalone_mode=False) == (
+          ("atlas", True), "first", "last", ("one", "two"), 4
+      )
+      assert single.main(["9"], standalone_mode=False) == 9
+    preserve: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command
+      @click.argument("source")
+      @click.argument("target")
+      @click.option("--overwrite", is_flag=True)
+      def move(source, target, overwrite):
+          return source, target, overwrite
+
+      runner = CliRunner()
+      result = runner.invoke(move, ["a", "b", "--overwrite"], standalone_mode=False)
+      assert result.return_value == ("a", "b", True)
+      assert runner.invoke(move, ["only"]).exit_code == 2
+      plain = click.Command("load", params=[click.Argument(["path"])])
+      with plain.make_context("load", ["config"]) as ctx:
+          assert ctx.params == {"path": "config"}
+    next:
+      - request: >
+          Our plugin loader reuses a command decorator and the schema
+          list for several callbacks. Keep the caller's list unchanged.
+          Every command should get the generated parameters followed
+          by only its own decorated ones, even after another plugin
+          adds an option to the first command.
+        check: |
+          import click
+
+          common = click.Argument(["project"])
+          schema = [common]
+          attach = click.command(params=schema)
+
+          @attach
+          @click.option("--raw", is_flag=True)
+          def export(project, raw, quiet):
+              return project, raw, quiet
+
+          @attach
+          @click.argument("tag")
+          def release(project, tag):
+              return project, tag
+
+          @click.command(params=schema)
+          def info(project):
+              return project
+
+          click.option("--quiet", is_flag=True)(export)
+          assert schema == [common]
+          assert export.main(["p", "--quiet"], standalone_mode=False) == ("p", False, True)
+          assert release.main(["p", "v2"], standalone_mode=False) == ("p", "v2")
+          assert info.main(["q"], standalone_mode=False) == "q"
+
+  - name: click-parser-snapshots
+    set: fourteenth
+    before: "3cbcf9b11546f4cf10b36d3e2e531733ba6fe001"
+    after: "4295457ddc7b5ca9a733d59ca40d9651b02b9b1d"
+    request: >
+      Our worker can't round-trip Click options or partially parsed
+      arguments through pickle. Preserve the identity of both the unset
+      default and the marker for an option supplied without a value
+      through copy, deepcopy and pickle, including older pickle
+      protocols. Restored arguments should still distinguish bare
+      options from explicit values and omitted defaults from None.
+    example: |
+      import click
+      from copy import copy
+
+      option = click.Option(["--format"])
+      assert copy(option).default is option.default
+      assert option.default is not None
+    check: |
+      import click
+      import pickle
+      from copy import copy, deepcopy
+      from click.core import ParameterSource
+
+      level = click.Option(["--level"], is_flag=False, flag_value="auto", multiple=True)
+      title = click.Option(["--title"])
+      note = click.Option(["--note"], default=None)
+      cmd = click.Command("scan", params=[level, title, note])
+      with click.Context(cmd) as ctx:
+          args = ["--level", "--level", "low", "--level"]
+          opts, _, _ = cmd.make_parser(ctx).parse_args(args)
+          bare = opts["level"][0]
+          missing = title.default
+          assert bare is not missing and missing is not None
+          record = (opts, missing, note.default)
+          for marker in (missing, bare):
+              assert copy(marker) is marker and deepcopy(marker) is marker
+          for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+              try:
+                  saved, unset, blank = pickle.loads(pickle.dumps(record, protocol))
+              except (ValueError, TypeError) as exc:
+                  raise AssertionError("The parser record must round trip") from exc
+              assert unset is missing and blank is None
+              assert saved["level"][0] is saved["level"][2] is bare
+              values, source = level.consume_value(ctx, saved)
+              assert values == ["auto", "low", "auto"]
+              assert source is ParameterSource.COMMANDLINE
+
+      params = pickle.loads(pickle.dumps(cmd.params))
+      restored = click.Command("scan", params=params)
+      assert params[1].default is missing and params[2].default is None
+      with restored.make_context("scan", ["--level"]) as ctx:
+          assert ctx.params == {"level": ("auto",), "title": None, "note": None}
+    preserve: |
+      import click
+      from copy import deepcopy
+
+      count = click.Option(["--count"], default=0, type=int)
+      style = click.Option(["--format"], is_flag=False, flag_value="brief")
+      params = deepcopy([count, style])
+      cmd = click.Command("scan", params=params)
+      params[0].default = 3
+      assert count.default == 0
+      with cmd.make_context("scan", ["--format"]) as ctx:
+          assert ctx.params == {"format": "brief", "count": 3}
+      with cmd.make_context("scan", ["--count", "0", "--format", "full"]) as ctx:
+          assert ctx.params == {"format": "full", "count": 0}

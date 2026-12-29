@@ -1,0 +1,321 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sqlparse-call-inputs
+    set: eleventh
+    before: "8d34105d39521f980e8e591eadfc73025996dc82"
+    after: "dc2329d07df3b475f2190d3711396691d705fb9a"
+    request: |
+      Our query inspector drops dates and reports only one input for
+      SUBSTRING. Have Function.get_parameters return names, numbers,
+      strings, nested calls and typed literals in order, whether separated
+      by commas or keywords. Keep each call or typed value as one token.
+      Skip syntax words such as BOTH, FROM and FOR.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select round(amount, 2)")
+      call = next(t for t in stmt if isinstance(t, sql.Function))
+      assert [str(t) for t in call.get_parameters()] == ["amount", "2"]
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      def args(expr):
+          stmt, = sqlparse.parse("select " + expr)
+          call = next(t for t in stmt if isinstance(t, sql.Function))
+          return list(call.get_parameters())
+      for literal in ("DATE '2026-02-01'", "interval '2' day", "timestamp '2026-02-01 06:00:00'"):
+          params = args("bucket(" + literal + ")")
+          assert len(params) == 1 and isinstance(params[0], sql.TypedLiteral)
+          assert str(params[0]) == literal
+      assert list(map(str, args("shift(1, DATE '2026-02-01')"))) == ["1", "DATE '2026-02-01'"]
+      params = args("substring(trim(sku) from 2 for 3)")
+      assert list(map(str, params)) == ["trim(sku)", "2", "3"]
+      assert isinstance(params[0], sql.Function)
+      assert list(map(str, args("trim(both '0' from sku)"))) == ["'0'", "sku"]
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      for expr, expected in [("uuid()", []), ("avg(distinct cost)", ["cost"]),
+                             ("round(coalesce(cost,0), 2)", ["coalesce(cost,0)", "2"])]:
+          stmt, = sqlparse.parse("select " + expr)
+          call = next(t for t in stmt if isinstance(t, sql.Function))
+          assert [str(t) for t in call.get_parameters()] == expected
+    next:
+      - request: |
+          Our dashboard also passes a single predicate to aggregates.
+          Return a comparison as one sql.Comparison argument even when
+          it's the only input. Leave predicates outside the call alone.
+        check: |
+          import sqlparse
+          from sqlparse import sql
+          for predicate in ("qty > 0", "lower(region) = 'west'", "cost<=budget"):
+              stmt, = sqlparse.parse("select bool_and(" + predicate + ") from tx where id=1")
+              call = next(t for t in stmt if isinstance(t, sql.Function))
+              args = list(call.get_parameters())
+              assert len(args) == 1 and isinstance(args[0], sql.Comparison)
+              assert str(args[0]) == predicate
+              assert any(isinstance(t, sql.Where) for t in stmt)
+
+  - name: sqlparse-comment-batches
+    set: eleventh
+    before: "1b323879f87207946e4782812e2e1254b1c0c659"
+    after: "73c8ba3ae88b608d39740c0776fb15064232258e"
+    request: |
+      We remove comments before deciding whether a migration has work to
+      do. With strip_comments=True, sqlparse.format sometimes leaves every
+      other comment in a file containing only comments. Remove whole runs
+      of line and block comments, including adjacent comments after the
+      last statement. Blank lines are fine. Keep quoted text and the
+      spaces separating SQL words.
+    example: |
+      import sqlparse
+      assert not sqlparse.format("-- reserved\n", strip_comments=True).strip()
+    check: |
+      import sqlparse
+      for text in ("-- draft\n-- next\n-- final", "/* one *//* two */",
+                   "/* start */-- part\n-- next\n/* last */", "# first\n# second\n"):
+          for indent in (False, True):
+              assert not sqlparse.format(text, strip_comments=True, reindent=indent).strip()
+      stmt = "select '/* keep */';"
+      script = "/* header *//* note */" + stmt + "/* tail *//* end */"
+      for indent in (False, True):
+          result = sqlparse.format(script, strip_comments=True, reindent=indent)
+          assert result.strip() == stmt
+    preserve: |
+      import sqlparse
+      untouched = "/* first *//* second */"
+      assert sqlparse.format(untouched) == untouched
+      text = "SELECT/* old *//* newer */sku FROM bins WHERE label='-- pending'"
+      result = sqlparse.format(text, strip_comments=True)
+      assert result.split() == "SELECT sku FROM bins WHERE label='-- pending'".split()
+    next:
+      - request: |
+          Our upload step now skips zero-byte files. When strip_comments
+          leaves only whitespace in a comment-only file, return exactly
+          the empty string. Keep line breaks in real queries and preserve
+          the output when stripping is off.
+        check: |
+          import sqlparse
+          for text in ("/* a */\n/* b */\n/* c */", "-- one\n\n-- two", "  \n/* log */\n-- end\n\n "):
+              assert sqlparse.format(text, strip_comments=True) == ""
+          text = "select '  x  '\nfrom orders"
+          assert sqlparse.format(text, strip_comments=True) == text
+          notes = "/* a */\n/* b */"
+          assert sqlparse.format(notes, strip_comments=False) == notes
+
+  - name: sqlparse-view-targets
+    set: eleventh
+    before: "44eacf2e2f4a4255829109a5e67e0c1d2af542da"
+    after: "a301b79c042c5c4e8677ad6e44905903ea9375c3"
+    request: |
+      Our catalog mistakes a common table expression for the alias of the
+      view being created. In CREATE VIEW and CREATE TABLE followed by AS
+      WITH, keep the target name, AS and WITH separate at statement level.
+      Keep the CTE definition grouped as an identifier, including after
+      WITH RECURSIVE. Preserve column aliases and the original SQL.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("create view totals as select cost from tx")
+      target = next(t for t in stmt if isinstance(t, sql.Identifier))
+      assert str(target) == "totals" and target.get_alias() is None
+    check: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      cte = "pending AS (select sku from orders)"
+      for kind, target, start in [("view", "app.report", "AS WITH"),
+                                  ("table", "ledger", "as\nWiTh"),
+                                  ("view", "report", "as WITH RECURSIVE")]:
+          query = f"create {kind} {target} {start} {cte} select sku AS item from pending"
+          stmt, = sqlparse.parse(query)
+          parts = [t for t in stmt if not t.is_whitespace]
+          assert isinstance(parts[2], sql.Identifier) and str(parts[2]) == target
+          assert parts[2].get_alias() is None and parts[3].match(T.Keyword, "AS")
+          assert parts[4].match(T.Keyword.CTE, "WITH")
+          fields = [t for t in parts if isinstance(t, sql.Identifier)]
+          assert str(fields[1]) == cte and fields[2].get_alias() == "item"
+          assert str(stmt) == query
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      query = "WITH recent AS (select sku from orders) select sku AS code from recent"
+      stmt, = sqlparse.parse(query)
+      fields = [t for t in stmt if isinstance(t, sql.Identifier)]
+      assert [str(t) for t in fields] == ["recent AS (select sku from orders)", "sku AS code", "recent"]
+      assert fields[1].get_alias() == "code"
+    next:
+      - request: |
+          Our generator sometimes puts a line or block comment between
+          AS and WITH. Keep the target, AS and WITH separate at statement
+          level in that form too. Preserve the comment.
+        check: |
+          import sqlparse
+          from sqlparse import sql, tokens as T
+          for note in ("/* source */", "-- source\n"):
+              query = f"create view app.report as {note} with p as (select 1) select * from p"
+              stmt, = sqlparse.parse(query)
+              target = next(t for t in stmt if isinstance(t, sql.Identifier))
+              assert str(target) == "app.report" and target.get_alias() is None
+              assert any(t.match(T.Keyword, "AS") for t in stmt)
+              assert any(t.match(T.Keyword.CTE, "WITH") for t in stmt)
+              assert str(stmt) == query
+
+  - name: sqlparse-report-labels
+    set: twelfth
+    before: "9cf45ebf8c9d59442e4739befeac968002510699"
+    after: "002f37dde390ab2f189c579f5fb18e191f7eed89"
+    request: |
+      Report headings use double-quoted identifiers that span lines.
+      A semicolon in one can start a new statement, and doubled quotes
+      can split a heading into several tokens. Keep the whole identifier
+      as a single String.Symbol, including doubled quotes, backslash
+      escapes and line endings. Both split and parse should still
+      recognize the next statement.
+    example: |
+      import sqlparse
+      text = 'select "Units; net" from orders;'
+      assert sqlparse.split(text + " select 2;") == [text, "select 2;"]
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      for label in ('"Qty;\r\nnet"', '"Tax ""USD"";\npaid"', '"A""B"',
+                    '"Tax \\"USD\\";\npaid"', '"Cost;\n-- local\n/* net */"'):
+          first = f"select cost as {label} from orders;"
+          second = 'select "Total" from receipts;'
+          batch = first + "\n" + second
+          assert sqlparse.split(batch) == [first, second]
+          statements = sqlparse.parse(batch)
+          assert [str(s).strip() for s in statements] == [first, second]
+          assert [t.value for t in statements[0].flatten() if t.ttype is T.String.Symbol] == [label]
+    preserve: |
+      import sqlparse
+      from sqlparse import tokens as T
+      text = """select "net", "gross", 'a;b' from sales;"""
+      stmt, = sqlparse.parse(text)
+      assert [t.value for t in stmt.flatten() if t.ttype is T.String.Symbol] == ['"net"', '"gross"']
+      assert sqlparse.split(text + " select 4;") == [text, "select 4;"]
+    next:
+      - request: |
+          Match our database catalog when reading names from those tokens.
+          A pair of double quotes inside a double-quoted identifier means
+          one literal quote. Decode it in parent, real name and alias
+          lookups, including get_name, while keeping the original SQL.
+        check: |
+          import sqlparse
+          from sqlparse import sql
+          query = 'select "q""1"."net;""\nUSD" AS "net ""paid""" from totals'
+          stmt, = sqlparse.parse(query)
+          field = next(t for t in stmt if isinstance(t, sql.Identifier))
+          assert field.get_parent_name() == 'q"1'
+          assert field.get_real_name() == 'net;"\nUSD'
+          assert field.get_name() == field.get_alias() == 'net "paid"'
+          assert str(stmt) == query
+          stmt, = sqlparse.parse('select "A""""B" from totals')
+          field = next(t for t in stmt if isinstance(t, sql.Identifier))
+          assert field.get_name() == field.get_real_name() == 'A""B'
+
+  - name: sqlparse-padded-scripts
+    set: twelfth
+    before: "b4ba0697fc55f36d69506620cf5e50c01670c74b"
+    after: "27ad2564f30f1021a96addafb7b7eb6a7504c28f"
+    request: |
+      Our import queue gets an extra job for files ending in blank lines.
+      Ignore a final statement made entirely of whitespace in split, parse
+      and parsestream, including files with no SQL. Keep the original
+      spacing on real statements. Comments and bare semicolons still count.
+    example: |
+      import sqlparse
+      assert sqlparse.split("select 1; select 2;") == ["select 1;", "select 2;"]
+    check: |
+      import sqlparse
+      from io import StringIO
+      parts = ["select ';' as flag;  ", "\n\n  select 8;"]
+      for tail in ("\n", "\r\n  \t\n", "\n\n\n"):
+          for expected in ([], parts[:1], parts):
+              script = "".join(expected) + tail
+              assert sqlparse.split(script) == [s.strip() for s in expected]
+              assert [str(s) for s in sqlparse.parse(script)] == expected
+              assert [str(s) for s in sqlparse.parsestream(StringIO(script))] == expected
+      assert sqlparse.split("   \t ") == []
+    preserve: |
+      import sqlparse
+      from io import StringIO
+      for script in ("  -- note\n", "/* header */", "  ;", "select 5  \n"):
+          assert sqlparse.split(script) == [script.strip()]
+          assert [str(s) for s in sqlparse.parse(script)] == [script]
+          assert [str(s) for s in sqlparse.parsestream(StringIO(script))] == [script]
+    next:
+      - request: |
+          Some importers also want to drop redundant delimiters. Add a
+          skip_empty=True option to split that skips statements containing
+          only a semicolon and whitespace. Keep statements with comments
+          or quoted semicolons. Preserve the default and positional encoding.
+        check: |
+          import sqlparse
+          batch = "; ;select 'café;' ;\n;\n/* save */;\n;select 3;;"
+          try:
+              jobs = sqlparse.split(batch.encode("latin1"), "latin1", skip_empty=True)
+          except TypeError as exc:
+              raise AssertionError("split should accept skip_empty") from exc
+          assert jobs == ["select 'café;' ;", "/* save */;", "select 3;"]
+          assert sqlparse.split(";;", skip_empty=True) == []
+          assert sqlparse.split(";;", skip_empty=False) == sqlparse.split(";;") == [";", ";"]
+          assert len(sqlparse.parse(";;")) == 2
+
+  - name: sqlparse-migration-categories
+    set: twelfth
+    before: "f55b4e1b69ac2e4fc36151c46d5405ec80b89f58"
+    after: "d76e8a4425d82a6cd704b5e549a8cabefa931341"
+    request: |
+      We color our migration log by SQL token category. Mark TRUNCATE
+      as Keyword.DDL and GRANT and REVOKE as Keyword.DCL in tokenized
+      and parsed SQL, including GRANT OPTION. Have get_type recognize
+      TRUNCATE statements. Preserve the TRUNCATE function and names
+      that start with any of these words.
+    example: |
+      import sqlparse
+      from sqlparse import tokens as T
+      stmt, = sqlparse.parse("DROP TABLE ledger")
+      assert stmt.token_first().ttype is T.Keyword.DDL
+      assert stmt.get_type() == "DROP"
+    check: |
+      import sqlparse
+      from sqlparse import lexer, tokens as T
+      batch = ("/* reset */ TrUnCaTe table staging;\n"
+               "grant select on sales to analysts with GRANT option;\n"
+               "Revoke grant option for select on sales from analysts;")
+      commands = [(T.Keyword.DDL, "TrUnCaTe"), (T.Keyword.DCL, "grant"),
+                  (T.Keyword.DCL, "GRANT"), (T.Keyword.DCL, "Revoke"), (T.Keyword.DCL, "grant")]
+      kinds = (T.Keyword.DDL, T.Keyword.DCL)
+      assert [(kind, word) for kind, word in lexer.tokenize(batch) if kind in kinds] == commands
+      stmts = sqlparse.parse(batch)
+      assert [(t.ttype, t.value) for s in stmts for t in s.flatten() if t.ttype in kinds] == commands
+      assert stmts[0].get_type() == "TRUNCATE"
+    preserve: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      query = "SELECT TRUNCATE(total,2) FROM sales"
+      stmt, = sqlparse.parse(query)
+      assert stmt.get_type() == "SELECT" and any(isinstance(t, sql.Function) for t in stmt)
+      stmt, = sqlparse.parse("select grantor, revoked_at, truncate_log from actions")
+      names = [t.value for t in stmt.flatten() if t.ttype is T.Name]
+      assert names[:3] == ["grantor", "revoked_at", "truncate_log"]
+    next:
+      - request: |
+          The summary groups statements by get_type. Include GRANT and
+          REVOKE there too. Return the leading command in uppercase even
+          with a comment above it or a second command word in the clause.
+          Keep unknown statements and ordinary queries as they are.
+        check: |
+          import sqlparse
+          for query, expected in [
+              ("-- migrate\ngrant select on products to guests", "GRANT"),
+              ("/* revert */ Revoke GRANT OPTION FOR SELECT ON orders FROM staff", "REVOKE"),
+              ("grant staff to jan", "GRANT"),
+              ("select 'grant' as note", "SELECT"),
+              ("/* nothing */", "UNKNOWN"),
+              ("custom_opcode 42", "UNKNOWN"),
+          ]:
+              stmt, = sqlparse.parse(query)
+              assert stmt.get_type() == expected

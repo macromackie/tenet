@@ -1,0 +1,258 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+cases:
+  - name: tomlkit-preview-undo
+    set: eleventh
+    before: "398c53e84c08859d9a1f75bb1668e32b251ec8b1"
+    after: "bb7cdd58acee26a95b647294e1b51e862014eb91"
+    request: |
+      Our editor holds onto doc["shop"] while a user previews settings.
+      If [shop.stock] and the rest of shop are separated by another
+      section, deleting a setting we just added can raise KeyError.
+      Support adding and undoing flags, subtables and lists of tables
+      repeatedly on the same object. Keep other sections intact on save.
+    example: |
+      from tomlkit import parse
+      shop = parse("[shop.stock]\ncount = 2\n[log]\n[shop]\nopen = true\n")["shop"]
+      shop["pickup"] = False
+      assert shop["pickup"] is False
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      base = "[shop.stock]\ncount = 2\n[log]\nlevel = 1 # local\n"
+      for end in ("[shop]\nopen = true\n", "[shop]\n", "[shop.tax]\nrate = 5\n"):
+          doc = parse(base + end)
+          shop = doc["shop"]
+          original = tomllib.loads(base + end)
+          for value in (False, {"day": "Tue"}, [{"day": "Wed"}], True):
+              shop["pickup"] = value
+              preview = tomllib.loads(dumps(doc))
+              assert preview["shop"].pop("pickup") == value and preview == original
+              try:
+                  del shop["pickup"]
+              except KeyError as error:
+                  raise AssertionError("Cannot undo the preview") from error
+              assert "pickup" not in shop and tomllib.loads(dumps(doc)) == original
+              assert "level = 1 # local" in dumps(doc)
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "[shop.stock]\ncount = 2\n[log]\n[shop]\nopen = true # today\n"
+      doc = parse(text)
+      doc["shop"]["open"] = False
+      assert dumps(doc) == text.replace("true", "false")
+  - name: tomlkit-single-override
+    set: eleventh
+    before: "bdaa257a61d49b7c712e0462a4babef346ea4b55"
+    after: "90365ea1d67cee7aa3bc62e03ba817a6ddb6f67d"
+    request: |
+      Our settings dialog uses key_value() to read a single override.
+      Pasting a second assignment or stray text after the value silently
+      drops it. Raise a ParseError for extra input. Allow spaces, tabs,
+      an inline comment and a final line ending after the pair.
+    example: |
+      from tomlkit import key_value
+      key, value = key_value('color = "#ddd" # fallback\n')
+      assert key.key == "color" and value == "#ddd"
+    check: |
+      from tomlkit import key_value
+      from tomlkit.exceptions import ParseError
+      for text in ('mode = "auto" next', 'path = [1, 3] # old\nrate = 2',
+                   'tags = {a = 1} ,', 'on = true\r\n[other]', 'n = 3\nk = 4'):
+          try:
+              key_value(text)
+          except ParseError:
+              pass
+          else:
+              raise AssertionError(f"Accepted trailing input in {text!r}")
+    preserve: |
+      from tomlkit import key_value
+      for tail in ("", "\t  ", "  # n = 2", "\t# hint\r\n", " \n"):
+          key, value = key_value('"app.tags" = [\n"a#b", "x=y"\n]' + tail)
+          assert key.key == "app.tags" and value == ["a#b", "x=y"]
+    next:
+      - request: |
+          We also paste settings from annotated files. Allow any number
+          of blank lines and comment lines after the override, with
+          optional indentation. Still reject extra content after them.
+        check: |
+          from tomlkit import key_value
+          from tomlkit.exceptions import ParseError
+          for tail in ("\n\n", " # today\n  # old = 1\n\t# archived", "\r\n\t\r\n # ok\r\n"):
+              text = "rate = 5" + tail
+              try:
+                  key, value = key_value(text)
+              except ParseError as error:
+                  raise AssertionError("Trailing notes rejected") from error
+              assert key.key == "rate" and value == 5
+              try:
+                  key_value(text + "\nother = 7")
+              except ParseError:
+                  pass
+              else:
+                  raise AssertionError("A second setting slipped past the notes")
+  - name: tomlkit-last-line
+    set: eleventh
+    before: "759ca3f2ba252ae28fc4e653054e1921ac4cac83"
+    after: "064a44ce916b205e18c6d66a7bcae5fb79e132d6"
+    request: |
+      Some files end without a newline. When sort_keys=True moves the
+      last line of a section earlier, a comment can hide the next key
+      or two lines can run together. Keep each setting on its own line
+      with its comment. Respect LF or CRLF, including when nested
+      sections or arrays of tables move. Leave the input untouched.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("[io]\nwrite = 3\nread = 2\n")
+      assert dumps(doc, sort_keys=True) == "[io]\nread = 2\nwrite = 3\n"
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      examples = [
+          ("[io]\n", "write = 3", "read = 2"),
+          ("", "[io.write]\nmode = 3", "[io.read.disk]\nsize = 2"),
+          ("", "[io.write]\nmode = 3", "[[io.read]]\nsize = 2"),
+      ]
+      for prefix, first, last in examples:
+          for nl in ("\n", "\r\n"):
+              for label in (" # default", ""):
+                  text = (prefix + first + "\n" + last + label).replace("\n", nl)
+                  doc = parse(text)
+                  saved = dumps(doc, sort_keys=True)
+                  moved = (last + label + "\n").replace("\n", nl)
+                  assert moved in saved and saved.index(moved) < saved.index(first.splitlines()[0])
+                  assert tomllib.loads(saved) == tomllib.loads(text)
+                  assert dumps(doc) == text
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "[io]\nread = 1\nwrite = 2 # custom"
+      assert dumps(parse(text), sort_keys=True) == text
+      doc = parse("io = {write = 2, read = 1}\n")
+      saved = dumps(doc, sort_keys=True)
+      assert "\n" not in saved.strip() and parse(saved)["io"] == {"write": 2, "read": 1}
+  - name: tomlkit-preview-order
+    set: twelfth
+    before: "49d6efa980fedb321f16371a4b05abd2a449f775"
+    after: "ac3b04efe9b2e49186a0cdcb69f1fa254d2f0f10"
+    request: |
+      Our form lists fields in the order returned by doc.unwrap().
+      Editing a value moves its field to the bottom even when the saved
+      file keeps it in place. Match the file order after repeated edits,
+      including nested fields. Sections written in several parts should
+      appear once where they first occur, with all their fields.
+    example: |
+      from tomlkit import parse
+      doc = parse("west = 1\neast = 2\n")
+      doc["east"] = 3
+      assert list(doc.unwrap().items()) == [("west", 1), ("east", 3)]
+    check: |
+      from tomlkit import dumps, parse
+      text = ('zone = "D"\nactive = true\n[fees.day]\nfixed = 2\n'
+              '[notes]\nid = 8\n[fees.night]\nmin = 1\nmax = 9\nbase = 3\n')
+      doc = parse(text)
+      for rate in (4, 7):
+          doc["zone"] = "A"
+          doc["fees"]["night"]["max"] = rate
+          doc["fees"]["night"]["min"] = 0
+          view = doc.unwrap()
+          assert list(view) == ["zone", "active", "fees", "notes"]
+          assert list(view["fees"]) == ["day", "night"]
+          assert view["fees"]["day"] == {"fixed": 2}
+          assert list(view["fees"]["night"].items()) == [("min", 0), ("max", rate), ("base", 3)]
+          expected = text.replace('"D"', '"A"').replace("max = 9", f"max = {rate}")
+          assert dumps(doc) == expected.replace("min = 1", "min = 0")
+    preserve: |
+      from tomlkit import parse
+      doc = parse("z = 1\ny = 2\nx = 3\n")
+      del doc["y"]
+      doc["y"] = 4
+      assert list(doc.unwrap().items()) == [("z", 1), ("x", 3), ("y", 4)]
+  - name: tomlkit-multiple-mirrors
+    set: twelfth
+    before: "e23a25438c6cc9b8cc28b6dcf76dc52f9c7a33e3"
+    after: "67d3e86502706df2a9ed67114ab67e25bcdcbbb7"
+    request: |
+      We migrate mirror.host to an array of tables by assigning a list
+      of dicts to mirror at the root or directly inside a named section.
+      The settings below it end up on the last mirror. Keep ordinary
+      and dotted siblings in their original scope, including comments.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse('mirror.host = "old"\n')
+      doc["mirror"] = [{"host": "new"}]
+      assert parse(dumps(doc)).unwrap() == {"mirror": [{"host": "new"}]}
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for path in ((), ("build",), ("build", "eu")):
+          header = "[" + ".".join(path) + "]\n" if path else ""
+          text = (header + 'mirror.host = "old"\ncache.days = 3\n'
+                  'retry = 1 # local\n[log]\nlevel = 2\n')
+          doc = parse(text)
+          expected = tomllib.loads(text)
+          table, target = doc, expected
+          for key in path:
+              table, target = table[key], target[key]
+          mirrors = [{"host": "a"}, {"host": "b"}]
+          table["mirror"] = mirrors
+          target["mirror"] = mirrors
+          saved = dumps(doc)
+          assert tomllib.loads(saved) == expected and "retry = 1 # local" in saved
+          assert saved.count("[[") == 2
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      doc = parse('mirror.host = "old"\ncache.days = 3\n')
+      doc["mirror"] = {"host": "new"}
+      assert tomllib.loads(dumps(doc)) == {"mirror": {"host": "new"}, "cache": {"days": 3}}
+    next:
+      - request: |
+          Some installations use only dotted paths and no section
+          headers, such as build.eu.mirror.host. Support the same
+          migration at a nested path in these files too.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          text = ('build.eu.mirror.host = "old"\nbuild.eu.cache.days = 8\n'
+                  'build.eu.retry = 1\nbuild.us.retry = 2\n')
+          doc = parse(text)
+          expected = tomllib.loads(text)
+          entries = [{"host": "a"}, {"host": "b"}]
+          doc["build"]["eu"]["mirror"] = entries
+          expected["build"]["eu"]["mirror"] = entries
+          saved = dumps(doc)
+          assert tomllib.loads(saved) == expected and saved.count("[[") == 2
+  - name: tomlkit-layout-notes
+    set: twelfth
+    before: "82bb211e031dc50ebf4e25465ee6144b23acd9bf"
+    after: "281ca004386b83bc12d88d79c15b99c714477dc6"
+    request: |
+      We add fields to a multiline inline table. When the final value
+      has a trailing comment and no trailing comma, the saved table
+      can no longer be parsed. Keep all values and preserve the comment
+      and its spacing. We may add several fields before saving.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("layout = {left = 1, right = 2}\n")
+      doc["layout"]["width"] = 3
+      assert parse(dumps(doc))["layout"]["width"] == 3
+    check: |
+      from tomlkit import dumps, parse
+      for value in ('"a#b"', '["a", "b"]', '{file = "x"}'):
+          raw = 'layout = {left = 1, right = ' + value + '  # ready\n}\n'
+          doc = parse(raw)
+          expected = doc.unwrap()
+          for key, setting in (("width", 3), ("open", False)):
+              doc["layout"][key] = setting
+              expected["layout"][key] = setting
+              saved = dumps(doc)
+              assert value + ",  # ready\n" in saved
+              assert parse(saved).unwrap() == expected
+    preserve: |
+      from tomlkit import dumps, parse
+      raw = "layout = {left = 1, # first\n right = 2, # last\n}\n"
+      doc = parse(raw)
+      assert dumps(doc) == raw
+      doc["layout"]["width"] = 3
+      saved = dumps(doc)
+      assert "1, # first" in saved and "2, # last" in saved
+      assert parse(saved).unwrap() == {"layout": {"left": 1, "right": 2, "width": 3}}

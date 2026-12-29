@@ -22,20 +22,20 @@ applies: "${applies}"
 ---
 # Keep the behavior callers rely on
 
-Meet the request in ${request} for every affected caller. Keep the existing public behavior
-outside that request, including error handling and repeated use.
+Meet the request in ${request}. Preserve behavior outside it, including errors and repeated use.
+Pick a promise in the request that the example skips and trace one input that could break it.
 
 ## Why
 
-A fix in one entry point can leave another caller with the old behavior.
+Two public operations can reach the same decision with different inputs.
 
 ## Bad
 
-An option works on the first invocation but disappears when the same object is used again.
+A date filter works on the first page. Following the next link drops it.
 
 ## Good
 
-Both calls honor the option. Callers who omit it still get the previous default.
+Every page respects the filter. Without one, the caller still gets all dates.
 `;
 }
 

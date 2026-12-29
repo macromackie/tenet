@@ -1,0 +1,146 @@
+repo: pallets/click
+source: src/click
+# https://github.com/pallets/click/blob/bf1a6d4956cbbbfd0a6f4dd6310c8110cf89f7fe/src/click/core.py#L2223-L2241
+# https://github.com/pallets/click/blob/bf1a6d4956cbbbfd0a6f4dd6310c8110cf89f7fe/src/click/core.py#L786-L793
+contract: |
+  ---
+  applies: click/core.py
+  ---
+
+  # Keep each option value and its source together
+
+  For a noninteractive option, use the first source that supplies a value.
+  Check the command line, the environment, `default_map`, then the declared
+  default. Keep that source in `Context.get_parameter_source` even when the
+  value is false or equals the default. Commands use the source to tell
+  whether the user made a choice.
+
+  ## Bad
+
+  With `--color/--no-color` off by default, passing `--no-color` gives
+  the command `False` and `ParameterSource.DEFAULT`.
+
+  ## Good
+
+  Passing `--no-color` gives `False` and `ParameterSource.COMMANDLINE`.
+  Leaving color unset gives `False` and `ParameterSource.DEFAULT`.
+cases:
+  - name: click-empty-autoenv
+    set: history
+    before: "ef11be6e49e19a055fe7e5a89f0f1f4062c68dba"
+    after: "8d7f03dac8739afed890af0c0921965786c5e83c"
+    request: |
+      Our deploy script exports empty settings for jobs it doesn't configure.
+      An empty variable found through auto_envvar_prefix overrides the job's
+      settings. Treat it as absent, just as Click does for an explicit envvar.
+    example: |
+      import click
+      import os
+      os.environ["DEPLOY_PORT"] = ""
+      opt = click.Option(["--port"], envvar="DEPLOY_PORT", default=8000)
+      with click.Command("run", params=[opt]).make_context("run", []) as ctx:
+          assert ctx.params["port"] == 8000
+    check: |
+      import click
+      from click.core import ParameterSource
+      from click.testing import CliRunner
+
+      @click.group()
+      def jobs():
+          pass
+
+      @jobs.command()
+      @click.option("--region", default="west")
+      @click.option("--worker-count", default=4)
+      @click.pass_context
+      def deploy(ctx, region, worker_count):
+          return (region, ctx.get_parameter_source("region"),
+                  worker_count, ctx.get_parameter_source("worker_count"))
+
+      result = CliRunner().invoke(jobs, ["deploy"], auto_envvar_prefix="jobs",
+          env={"JOBS_DEPLOY_REGION": "", "JOBS_DEPLOY_WORKER_COUNT": ""},
+          default_map={"deploy": {"region": "east"}}, standalone_mode=False)
+      assert result.return_value == ("east", ParameterSource.DEFAULT_MAP, 4, ParameterSource.DEFAULT)
+    preserve: |
+      import click
+      import os
+      from click.core import ParameterSource
+      os.environ["DEPLOY_TAG"] = "0"
+      cmd = click.Command("deploy", params=[click.Option(["--tag"], default="latest")])
+      for args, value, source in [([], "0", ParameterSource.ENVIRONMENT),
+                                  (["--tag", ""], "", ParameterSource.COMMANDLINE)]:
+          with cmd.make_context("deploy", args, auto_envvar_prefix="deploy") as ctx:
+              assert ctx.params["tag"] == value
+              assert ctx.get_parameter_source("tag") is source
+    next:
+      - request: |
+          Our scheduler also exports whitespace for empty lists. For a
+          repeatable option, if splitting the environment value yields no
+          items, fall back to the configured values. Preserve whitespace in
+          scalar strings and keep nonempty lists from the environment.
+        check: |
+          import click
+          import os
+          from click.core import ParameterSource
+
+          cmd = click.Command("deploy", params=[
+              click.Option(["--zone"], multiple=True),
+              click.Option(["--separator"]),
+          ])
+          os.environ["JOB_SEPARATOR"] = "  "
+          for raw, expected, source in [(" \t ", ("east",), ParameterSource.DEFAULT_MAP),
+                                        ("west north", ("west", "north"), ParameterSource.ENVIRONMENT)]:
+              os.environ["JOB_ZONE"] = raw
+              with cmd.make_context("deploy", [], auto_envvar_prefix="job",
+                                    default_map={"zone": ["east"]}) as ctx:
+                  assert ctx.params == {"zone": expected, "separator": "  "}
+                  assert ctx.get_parameter_source("zone") is source
+
+  - name: click-null-override
+    set: history
+    before: "1f4002096439d6661f1df5ceff7eccd3862153ac"
+    after: "b64ea07128a6368b5f6f93035c75d5693c7ba572"
+    request: |
+      Our cache policy has three states. True and False force a choice,
+      and None lets the server decide. Let us declare an automatic mode
+      with flag_value=None. An explicit None from the flag or from a
+      default_map entry should override lower-priority settings. We need
+      to know which source selected automatic mode.
+    example: |
+      import click
+      opt = click.Option(["--offline"], is_flag=True)
+      with click.Command("sync", params=[opt]).make_context("sync", ["--offline"]) as ctx:
+          assert ctx.params["offline"] is True
+    check: |
+      import click
+      from click.core import ParameterSource as Source
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.option("--auto", "cache", flag_value=None, type=bool, default=True, envvar="CACHE")
+      @click.argument("name", required=False, default="fallback")
+      @click.pass_context
+      def sync(ctx, cache, name):
+          return cache, ctx.get_parameter_source("cache"), name, ctx.get_parameter_source("name")
+
+      runner = CliRunner()
+      for args, env, config, cache_source, name, name_source in [
+          (["--auto"], {"CACHE": "0"}, {"cache": True}, Source.COMMANDLINE, "fallback", Source.DEFAULT),
+          ([], {}, {"cache": None, "name": "saved"}, Source.DEFAULT_MAP, "saved", Source.DEFAULT_MAP),
+          (["given"], {}, {"cache": lambda: None}, Source.DEFAULT_MAP, "given", Source.COMMANDLINE),
+      ]:
+          result = runner.invoke(sync, args, env=env, default_map=config, standalone_mode=False)
+          assert result.return_value == (None, cache_source, name, name_source)
+    preserve: |
+      import click
+      import os
+      from click.core import ParameterSource
+      opt = click.Option(["--cache"], type=bool, default=True, envvar="CACHE")
+      cmd = click.Command("sync", params=[opt])
+      with cmd.make_context("sync", [], default_map={}) as ctx:
+          assert ctx.params["cache"] is True
+          assert ctx.get_parameter_source("cache") is ParameterSource.DEFAULT
+      os.environ["CACHE"] = "0"
+      with cmd.make_context("sync", [], default_map={"cache": None}) as ctx:
+          assert ctx.params["cache"] is False
+          assert ctx.get_parameter_source("cache") is ParameterSource.ENVIRONMENT

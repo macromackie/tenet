@@ -1,0 +1,364 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sqlparse-token-flags
+    set: fifteenth
+    before: "ae0532678b0fdc859cae021ee135579d875a24a8"
+    after: "a36008a235e31bc24b9d42a3a69b479031f024f9"
+    request: |
+      Our query explorer reads is_group and is_whitespace the same way
+      it reads is_keyword. Both tests come back truthy even on a column
+      name. Expose all three as booleans on tokens and groups, including
+      tokens we construct ourselves. Treat newlines as whitespace. Keep
+      parsing, walking and formatting queries working with the new API.
+    example: |
+      import sqlparse
+      stmt, = sqlparse.parse("select amount from sales")
+      assert stmt.token_first().is_keyword is True
+    check: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      name = sql.Token(T.Name, "cost")
+      assert name.is_group is False and name.is_whitespace is False
+      assert sql.TokenList([name]).is_group is True
+      stmt, = sqlparse.parse("select (cost + tax) as price,\n  qty from sales where qty > 0")
+      def visit(token):
+          assert token.is_group is isinstance(token, sql.TokenList)
+          assert token.is_whitespace is (token.ttype in T.Whitespace)
+          assert token.is_keyword is (token.ttype in T.Keyword)
+          if token.is_group:
+              for child in token:
+                  visit(child)
+      visit(stmt)
+      assert any(t.is_whitespace and t.value == "\n" for t in stmt.flatten())
+      assert all(not t.is_group for t in stmt.flatten())
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      query = "select a, b from t where a=2"
+      stmt, = sqlparse.parse(query)
+      fields = next(t for t in stmt if isinstance(t, sql.IdentifierList))
+      assert [col.get_name() for col in fields.get_identifiers()] == ["a", "b"]
+      assert "".join(t.value for t in stmt.flatten()) == query
+      assert sqlparse.format(query, reindent_aligned=True) == "select a,\n       b\n  from t\n where a=2"
+      assert sqlparse.format("select qty /*note*/ from bins", strip_comments=True) == "select qty from bins"
+      assert sqlparse.format("select (  qty  ) from  t", strip_whitespace=True) == "select (qty) from t"
+      assert sqlparse.format("select 1 where a=2 and b=4", reindent=True) == "select 1\nwhere a=2\n  and b=4"
+    next:
+      - request: |
+          On recent Python versions, ordinary reindent raises RuntimeError
+          on a list of columns. Make it work again. Align later columns
+          under the first and keep the clause breaks and aliases intact.
+        check: |
+          import sqlparse
+          for columns in (["sku", "qty"], ["b.sku", "b.qty as units", "cost"]):
+              query = "select " + ", ".join(columns) + " from bins b where cost>1"
+              try:
+                  actual = sqlparse.format(query, reindent=True)
+              except RuntimeError as exc:
+                  raise AssertionError("Formatting a column list must finish") from exc
+              assert actual == "select " + ",\n       ".join(columns) + "\nfrom bins b\nwhere cost>1"
+
+  - name: sqlparse-numbered-tables
+    set: fifteenth
+    before: "0b467460762c51d5480271a7010c5936a116317b"
+    after: "dc788ab5b1af2e2a4a988b31a09d8d6656853f76"
+    request: |
+      Our MySQL catalog drops the first digit of unquoted names like
+      4_logs and 7day. For names starting with a single digit followed
+      by a letter or underscore, return one Name token. Keep the full
+      table or column name and any alias in parsed queries. Numeric
+      literals, including hexadecimal and scientific notation, still
+      need to be numbers.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select * from log4 as l")
+      table = next(t for t in stmt if isinstance(t, sql.Identifier))
+      assert (table.get_real_name(), table.get_alias()) == ("log4", "l")
+    check: |
+      import sqlparse
+      from sqlparse import lexer, sql, tokens as T
+      names = ["2_year", "5day", "9Sku", "4_rate", "0_events"]
+      for name in names:
+          assert list(lexer.tokenize(name)) == [(T.Name, name)]
+      query = "select 9Sku, 4_rate from 2_year as z join 5day j on j.id=z.id"
+      stmt, = sqlparse.parse(query)
+      fields = next(t for t in stmt if isinstance(t, sql.IdentifierList))
+      assert [t.get_real_name() for t in fields.get_identifiers()] == ["9Sku", "4_rate"]
+      tables = [t for t in stmt if isinstance(t, sql.Identifier)]
+      assert [(t.get_real_name(), t.get_alias()) for t in tables] == [("2_year", "z"), ("5day", "j")]
+      assert str(stmt) == query
+    preserve: |
+      import sqlparse
+      from sqlparse import lexer, tokens as T
+      for literal, kind in [("8", T.Number.Integer), ("-17", T.Number.Integer),
+                            ("7.25", T.Number.Float), ("3e10", T.Number.Float),
+                            ("0xBAD", T.Number.Hexadecimal)]:
+          assert list(lexer.tokenize(literal)) == [(kind, literal)]
+      stmt, = sqlparse.parse("select count(*) from box7 where qty=4")
+      assert [t.value for t in stmt.flatten() if t.ttype is T.Number.Integer] == ["4"]
+    next:
+      - request: |
+          The archive has yearly and monthly tables too. Apply the same
+          rule to names starting with several digits. Keep ordinary
+          multi-digit integers and scientific notation intact.
+        check: |
+          import sqlparse
+          from sqlparse import lexer, sql, tokens as T
+          for name in ("2025_orders", "12month", "001_queue"):
+              assert list(lexer.tokenize(name)) == [(T.Name, name)]
+              stmt, = sqlparse.parse(f"select * from {name} as p where qty=2025")
+              table = next(t for t in stmt if isinstance(t, sql.Identifier))
+              assert (table.get_real_name(), table.get_alias()) == (name, "p")
+              assert [t.value for t in stmt.flatten() if t.ttype is T.Number.Integer] == ["2025"]
+          assert list(lexer.tokenize("25E-2")) == [(T.Number.Float, "25E-2")]
+
+  - name: sqlparse-conditional-aggregates
+    set: fifteenth
+    before: "0bcb34cc1514d77446a29c2c636a3f9a653588f2"
+    after: "405a66817f1b0789901adf9c81b96658a04e6950"
+    request: |
+      Our report inspector finds CASE at the top level but loses it
+      inside aggregates and parentheses. Expose each complete CASE as a
+      sql.Case inside the enclosing expression, even when branches nest
+      or two calls appear side by side. Keep the query text and the
+      alias on the aggregate.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      expr = "case when shipped then qty else 0 end"
+      stmt, = sqlparse.parse("select " + expr)
+      assert [str(t) for t in stmt if isinstance(t, sql.Case)] == [expr]
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      def groups(node, kind):
+          for child in node.get_sublists():
+              if isinstance(child, kind):
+                  yield child
+              yield from groups(child, kind)
+      units = "case when ready then qty else 0 end"
+      due = "CASE WHEN late THEN cost END"
+      outer = f"case when paid then ({due}) else 0 end"
+      query = f"select sum({units}) as sold, max(({outer})) from invoices"
+      stmt, = sqlparse.parse(query)
+      assert str(stmt) == query
+      calls = list(groups(stmt, sql.Function))
+      assert [[str(c) for c in groups(f, sql.Case)] for f in calls] == [[units], [outer, due]]
+      assert any(f.get_alias() == "sold" and str(f) == f"sum({units}) as sold"
+                 for f in groups(stmt, sql.Identifier))
+      stmt, = sqlparse.parse(f"select (({units})+({due}))")
+      assert [str(c) for c in groups(stmt, sql.Case)] == [units, due]
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      expr = "case when paid then 'end' else 'case' end"
+      stmt, = sqlparse.parse("select " + expr + " from bills")
+      assert [str(t) for t in stmt if isinstance(t, sql.Case)] == [expr]
+      stmt, = sqlparse.parse("select sum(qty) from bills")
+      call = next(t for t in stmt if isinstance(t, sql.Function))
+      assert str(call) == "sum(qty)"
+      assert [str(t) for t in call.get_parameters()] == ["qty"]
+
+  - name: sqlparse-open-files
+    set: sixteenth
+    before: "d9c83c2e2ba1a2de837fb5221c4996b3c278232e"
+    after: "55a7d3ef1eee834e4e14fbd695f94b4fb1c73d21"
+    request: |
+      After upgrading, we can parse a StringIO but passing an open text
+      file fails. Our importer reads a header first. Have parse,
+      parsestream, split, format and lexer.tokenize accept the already
+      decoded text stream from its current position. Consume the rest
+      once and leave the stream open, including at EOF.
+    example: |
+      from io import StringIO
+      import sqlparse
+      stream = StringIO("select 'a;b';\nselect 4")
+      assert sqlparse.split(stream) == ["select 'a;b';", "select 4"]
+    check: |
+      import io
+      import sqlparse
+      from sqlparse import lexer
+      first = "select 'p;é';"
+      second = "select 9;"
+      query = first + "\n" + second
+      def statements(result):
+          return [str(s) for s in result]
+      readers = [
+          (lambda f: statements(sqlparse.parse(f)), [first, "\n" + second]),
+          (lambda f: statements(sqlparse.parsestream(f)), [first, "\n" + second]),
+          (sqlparse.split, [first, second]),
+          (lambda f: sqlparse.format(f, keyword_case="upper"), "SELECT 'p;é';\nSELECT 9;"),
+          (lambda f: list(lexer.tokenize(f)), list(lexer.tokenize(query))),
+      ]
+      for read, expected in readers:
+          raw = ("batch 3\n" + query).encode("utf-16")
+          with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-16") as stream:
+              stream.readline()
+              try:
+                  result = read(stream)
+              except TypeError as exc:
+                  raise AssertionError("An open text file is valid input") from exc
+              assert result == expected and not stream.closed
+              assert sqlparse.split(stream) == [] and not stream.closed
+      class Reader(io.TextIOBase):
+          def __init__(self):
+              self.lines = iter([query, ""])
+          def read(self, size=-1):
+              return next(self.lines)
+      with Reader() as stream:
+          assert sqlparse.split(stream) == [first, second]
+          assert not stream.closed
+    preserve: |
+      from io import StringIO
+      import sqlparse
+      from sqlparse import lexer, tokens as T
+      text = "select 'a;b';\nselect 8"
+      stream = StringIO(text)
+      assert [str(s).strip() for s in sqlparse.parsestream(stream)] == sqlparse.split(text)
+      assert not stream.closed
+      stream.seek(0)
+      assert [v for kind, v in lexer.tokenize(stream) if kind is T.String.Single] == ["'a;b'"]
+      assert sqlparse.format(text, keyword_case="upper") == "SELECT 'a;b';\nSELECT 8"
+    next:
+      - request: |
+          A storage client gives us a nonseekable text reader with just a
+          read() method. Accept that reader too, even when it doesn't
+          inherit from Python's I/O classes. Let read errors reach us so
+          we can retry the import.
+        check: |
+          import sqlparse
+          class Reader:
+              def __init__(self, text):
+                  self.text = text
+              def read(self):
+                  text, self.text = self.text, ""
+                  return text
+          class Broken:
+              def read(self):
+                  raise OSError("offline")
+          try:
+              source = Reader("select 'ñ;'; select 5")
+              assert sqlparse.split(source) == ["select 'ñ;';", "select 5"]
+              assert sqlparse.split(source) == []
+              assert [str(s) for s in sqlparse.parsestream(Reader("select 3"))] == ["select 3"]
+          except TypeError as exc:
+              raise AssertionError("A text reader only needs read()") from exc
+          try:
+              sqlparse.parse(Broken())
+          except OSError:
+              pass
+          else:
+              raise AssertionError("Missing read error")
+
+  - name: sqlparse-incomplete-qualifiers
+    set: sixteenth
+    before: "24f0d3d650d4a83214c4a9539aa04cf4f3045f06"
+    after: "b3700f44ff6945d1ace9d5d809dd272c9acd268e"
+    request: |
+      In our autocomplete menu, a partially typed qualifier such as
+      inv. stops working as soon as there is SQL after the cursor.
+      Keep the trailing dot in the same sql.Identifier as its qualifier
+      even before a clause, comma, closing parenthesis, operator or
+      semicolon. Return the parent name and no real name. Leave the
+      following token outside that identifier and keep complete names
+      working as before.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select inv.")
+      assert [str(t) for t in stmt if isinstance(t, sql.Identifier)] == ["inv."]
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      def identifiers(node):
+          for child in node.get_sublists():
+              if isinstance(child, sql.Identifier):
+                  yield child
+              yield from identifiers(child)
+      for query, qualifier, parent in [
+          ("select inv.\nfrom items", "inv.", "inv"),
+          ("select o., qty from orders o", "o.", "o"),
+          ("select (txn.)", "txn.", "txn"),
+          ("select tax. + fee from costs", "tax.", "tax"),
+          ('select * from "West".;', '"West".', "West"),
+      ]:
+          stmt, = sqlparse.parse(query)
+          assert str(stmt) == query
+          fields = list(identifiers(stmt))
+          assert fields and str(fields[0]) == qualifier
+          assert fields[0].get_parent_name() == parent and fields[0].get_real_name() is None
+      stmt, = sqlparse.parse("select o., qty from orders o")
+      cols = next(t for t in stmt if isinstance(t, sql.IdentifierList))
+      assert [str(t) for t in cols.get_identifiers()] == ["o.", "qty"]
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      for expr, real in [("i.sku", "sku"), ('i."Sale Price"', "Sale Price"), ("i.*", "*")]:
+          stmt, = sqlparse.parse("select " + expr + " from items i")
+          column = next(t for t in stmt if isinstance(t, sql.Identifier))
+          assert str(column) == expr
+          assert (column.get_parent_name(), column.get_real_name()) == ("i", real)
+      stmt, = sqlparse.parse("select 1.25 from items")
+      assert [str(t) for t in stmt if isinstance(t, sql.Identifier)] == ["items"]
+
+  - name: sqlparse-text-filters
+    set: sixteenth
+    before: "634c74ee7be07b0cb3b55b467a43ef81cc40528b"
+    after: "667aee971aedfca140be8c553f683d831adfc927"
+    request: |
+      Our query audit sees equality predicates but misses LIKE and
+      ILIKE. Treat either as a comparison operator and expose the whole
+      predicate as sql.Comparison, including when we compare a function
+      or qualified name to a parameter. Keep the spelling of the operator
+      when changing keyword case. Leave names like like_count intact.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select * from parts where sku = :item")
+      where = next(t for t in stmt if isinstance(t, sql.Where))
+      assert [str(t) for t in where if isinstance(t, sql.Comparison)] == ["sku = :item"]
+    check: |
+      import sqlparse
+      from sqlparse import lexer, sql, tokens as T
+      for first, second in [("like", "IlIkE"), ("iLike", "LIKE")]:
+          filters = f"lower(sku) {first} 'A%' and b.label {second} :term"
+          text = "select * from bins b where " + filters
+          ops = [v for kind, v in lexer.tokenize(text) if kind is T.Operator.Comparison]
+          assert ops == [first, second]
+          stmt, = sqlparse.parse(text)
+          where = next(t for t in stmt if isinstance(t, sql.Where))
+          pairs = [(str(t.left), str(t.right)) for t in where if isinstance(t, sql.Comparison)]
+          assert pairs == [("lower(sku)", "'A%'"), ("b.label", ":term")]
+          assert str(stmt) == text
+          assert sqlparse.format(text, keyword_case="upper") == (
+              f"SELECT * FROM bins b WHERE lower(sku) {first} 'A%' AND b.label {second} :term")
+    preserve: |
+      import sqlparse
+      from sqlparse import lexer, sql, tokens as T
+      query = "select like_count, ilike2 from items where liked = 'LIKE'"
+      assert [v for kind, v in lexer.tokenize(query) if kind is T.Name] == [
+          "like_count", "ilike2", "items", "liked"]
+      stmt, = sqlparse.parse(query)
+      where = next(t for t in stmt if isinstance(t, sql.Where))
+      assert [str(t) for t in where if isinstance(t, sql.Comparison)] == ["liked = 'LIKE'"]
+    next:
+      - request: |
+          Add the negative forms NOT LIKE and NOT ILIKE. Treat both words
+          and the whitespace between them as one comparison operator.
+          A separate NOT before a parenthesized condition still negates
+          the entire condition.
+        check: |
+          import sqlparse
+          from sqlparse import lexer, sql, tokens as T
+          for op in ("NOT LIKE", "not  ilike", "Not\nLiKe", "not\tILIKE"):
+              expr = f"p.code {op} :pattern"
+              query = f"select * from parts p where {expr} and qty > 0"
+              assert [v for kind, v in lexer.tokenize(query) if kind is T.Operator.Comparison] == [op, ">"]
+              stmt, = sqlparse.parse(query)
+              where = next(t for t in stmt if isinstance(t, sql.Where))
+              assert [str(t) for t in where if isinstance(t, sql.Comparison)] == [expr, "qty > 0"]
+          tokens = list(lexer.tokenize("not (sku like 'A%')"))
+          assert tokens[0] == (T.Keyword, "not")
+          assert [v for kind, v in tokens if kind is T.Operator.Comparison] == ["like"]

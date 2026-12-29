@@ -2,21 +2,18 @@
 applies: workspaces/cli/src/**
 ---
 
-# Red stays red until someone settles it
+# Keep findings open until they’re resolved
 
-An open finding closes only when a reviewer says it is fixed, a reason for it is accepted, or the change no longer has the file
-or the contract it was about. In the last case the output says so.
+Keep a finding open until a reviewer confirms the fix or a checker accepts the author’s reason.
+If the file leaves the change or the contract goes away, close the finding and tell the author why.
 
-Limiting a review to a folder leaves findings elsewhere open for a later review. Changing a contract’s path
-patterns never settles an open finding by itself.
+A folder review leaves findings elsewhere open. Changing `applies` alone never resolves a finding.
 
 ## Why
 
-An agent lands on green without looking further, so one false green costs more than ten slow runs.
+An author can rewrite the line a reviewer quoted and leave the bug intact.
 
 ## Bad
-
-The finding is gone because its line was edited, and nobody looked at whether the problem is:
 
     memory.findings = memory.findings.filter(({ path, quote }) => contains(snapshot.read(path), quote));
 
@@ -26,5 +23,4 @@ The finding is gone because its line was edited, and nobody looked at whether th
 
 ## Exceptions
 
-- `tenet eval` tries a contract on changes that already landed. It keeps answers so that nobody is asked twice, and what one wording
-  finds is not carried over to the next.
+- `tenet eval` reuses answers on past changes. Each version of the contract gets its own findings.

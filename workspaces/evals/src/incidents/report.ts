@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
-import { timing, totals } from "../report.ts";
+import { convergence, type ReviewedSession, timing, totals, turnTimes } from "../report.ts";
 import { type Arm, arms } from "../sessions.ts";
+import { receipt } from "../turn.ts";
 import type { Pair } from "./experiment.ts";
 
 function tally(deltas: number[]) {
@@ -9,22 +10,54 @@ function tally(deltas: number[]) {
   return { wins, losses, text: `wins ${wins}, losses ${losses}, ties ${deltas.length - wins - losses}` };
 }
 
-type Submission = Pick<Pair["draft"], "checks" | "passed"> & { chargedSeconds: number; reviews: unknown[] };
+type Submission = ReviewedSession & { chargedSeconds: number; checks: Pair["draft"]["checks"] };
 type Trial = Record<Arm, { first: Submission }> & {
   trial: number;
   frozen: boolean;
-  draft: Pick<Pair["draft"], "changes" | "checks" | "seconds">;
+  authorLed: boolean;
+  captured: boolean;
+  partial: boolean;
+  draft: Pick<Pair["draft"], "changes" | "checks" | "seconds" | "steps" | "done">;
 };
+
+function startingPoint({ draft, partial, frozen, captured }: Trial) {
+  if (!Object.keys(draft.changes).length) return "Empty";
+  if (draft.checks.correct) return "Working";
+  if (partial) return "Partial repair";
+  if (frozen && !captured) return "Supplied faulty draft";
+  const { probe, next } = receipt(draft.steps) ?? {};
+  const example = draft.steps.at(-1)?.example ?? draft.checks.example;
+  if (!example.ok || probe?.ok === false) return "Failing check";
+  const ready = captured ? next === "finish" || next === "test" : draft.done;
+  if (!ready) return "Unfinished";
+  return probe?.ok ? "Hidden failure" : "Faulty, untested";
+}
+
+function byRun(s: Submission, run: number) {
+  return s.passed && s.reviews.length <= run;
+}
 
 export function sessionReport(trials: Trial[]) {
   const rows = trials.filter((r) => r.trial === 1);
-  const drafts = rows.filter((r) => Object.keys(r.draft.changes).length);
-  const working = drafts.filter((r) => r.draft.checks.correct);
-  const faulty = drafts.filter((r) => !r.draft.checks.correct);
+  const groups = Object.groupBy(rows, startingPoint);
+  const working = groups.Working ?? [];
+  const faulty = rows.filter((r) => Object.keys(r.draft.changes).length && !r.draft.checks.correct);
+  const captures = rows.filter((r) => r.captured);
   const lines = [
-    `First trials only. ${rows.length} tasks, ${working.length} working drafts, ${faulty.length} faulty, ${rows.length - drafts.length} empty.`,
-    "Final checks include unfinished work. Empty drafts count toward time and submissions only.",
+    `First trials only. Verified submissions on ${rows.length} tasks. Tenet counts by run 2 / 3 / deadline.`,
   ];
+  for (const [label, group] of Object.entries(groups)) {
+    const count = (arm: Arm, run = Infinity) => group.filter((r) => byRun(r[arm].first, run)).length;
+    const counts = (arm: Arm) => [count(arm, 2), count(arm, 3), count(arm)].join("/");
+    lines.push(
+      `  ${label} (${group.length}) — unaided ${count("alone")}, baseline ${counts("baseline")}, candidate ${counts("candidate")}.`,
+    );
+  }
+  lines.push("Repairs and regressions include unfinished work and exclude empty drafts.");
+  if (captures.length)
+    lines.push(
+      `Shared drafting for ${captures.length} tasks. ${timing(captures.map((r) => r.draft.seconds))}.`,
+    );
   for (const arm of arms) {
     const times = rows.map((r) => r[arm].first.chargedSeconds + (r.frozen ? 0 : r.draft.seconds));
     const passed = rows.filter((r) => r[arm].first.passed).length;
@@ -33,6 +66,14 @@ export function sessionReport(trials: Trial[]) {
     lines.push(
       `${arm} verified ${passed}/${rows.length}. ${timing(times)}. Repairs ${fixed}, regressions ${broke}.`,
     );
+    if (captures.length) {
+      const elapsed = captures.map((r) => r.draft.seconds + r[arm].first.chargedSeconds);
+      lines.push(`  Including shared drafting. ${timing(elapsed)}.`);
+    }
+    if (arm !== "alone") {
+      const first = (r: Trial) => r[arm].first;
+      lines.push(...convergence(rows.map(first), faulty.map(first)));
+    }
   }
 
   for (const other of ["alone", "baseline"] as const) {
@@ -40,7 +81,7 @@ export function sessionReport(trials: Trial[]) {
       return tally(group.map((r) => Number(passed(r.candidate.first)) - Number(passed(r[other].first))));
     }
     const label = other === "alone" ? "unaided" : "baseline";
-    const byThree = score(rows, (s) => s.passed && s.reviews.length <= 3);
+    const byThree = score(rows, (s) => byRun(s, 3));
     const final = score(rows, (s) => s.passed);
     const cutoff = other === "alone" ? "at full budget" : "by run three";
     lines.push(`Candidate by run three vs ${label} ${cutoff} — ${byThree.text}. Final — ${final.text}.`);
@@ -48,13 +89,31 @@ export function sessionReport(trials: Trial[]) {
       const { wins, losses } = score(faulty, (s) => s.checks.correct);
       lines.push(`  Drafts fixed by just one author — candidate ${wins}, ${label} ${losses}.`);
     }
-    const deltas = working
-      .filter((r) => r.candidate.first.passed && r[other].first.passed)
-      .map((r) => r.candidate.first.chargedSeconds - r[other].first.chargedSeconds);
-    if (deltas.length) {
+    const paired = working.filter((r) => r.candidate.first.passed && r[other].first.passed);
+    function compareTime(description: string, group: Trial[]) {
+      const deltas = group.map((r) => r.candidate.first.chargedSeconds - r[other].first.chargedSeconds);
       const slower = deltas.filter((d) => d > 0).length;
       lines.push(
-        `  Working drafts both verified. Candidate slower on ${slower}/${deltas.length}. ${timing(deltas)} (candidate minus ${label}).`,
+        `  ${description}. Candidate slower on ${slower}/${deltas.length}. ${timing(deltas)} (candidate minus ${label}).`,
+      );
+    }
+    if (!paired.length) continue;
+    compareTime("Working drafts both verified", paired);
+    if (other === "alone") {
+      const ready = paired.filter((r) => r.captured && r.authorLed);
+      const planned = ready.filter(({ draft }) => {
+        const last = draft.steps.at(-1);
+        return last?.example.ok && last.turn.answer?.next === "test" && !last.probe;
+      });
+      const waiting = ready.filter((r) => r.candidate.first.openingWaitSeconds !== undefined);
+      if (planned.length) compareTime("Planned test", planned);
+      if (waiting.length) compareTime("No test left to write", waiting);
+      const waits = paired.flatMap(({ candidate }) => {
+        const { runs } = turnTimes(candidate.first);
+        return runs.length ? runs.reduce((sum, run) => sum + run.wait, 0) : [];
+      });
+      lines.push(
+        `  Candidate wait across all reviews, ${waits.length}/${paired.length} measured. ${timing(waits)}.`,
       );
     }
   }

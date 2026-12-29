@@ -1,0 +1,161 @@
+repo: Textualize/rich
+source: rich
+# https://github.com/Textualize/rich/blob/656b7a185d7f7c3a1f28e58f74683d03ab4349a9/docs/source/text.rst
+# https://github.com/Textualize/rich/blob/656b7a185d7f7c3a1f28e58f74683d03ab4349a9/tests/test_text.py#L320-L377
+contract: |
+  ---
+  applies: rich/text.py
+  ---
+
+  # Keep styles on the characters they mark
+
+  When changing or combining `Text`, keep each surviving character's
+  styles in the same order. A span runs from its start up to, but
+  excluding, its end in the resulting plain string. Clip it at a cut
+  and shift it with its text so it can't color a neighboring field.
+
+  ## Bad
+
+  A label starts with `界` followed by a bold `A` and a plain `B`.
+  Counting the prefix's two terminal cells puts bold on `B`.
+
+      Span(2, 3, "bold")
+
+  ## Good
+
+  The prefix occupies one character in `界AB`.
+
+      Span(1, 2, "bold")
+
+cases:
+  - name: rich-style-defaults
+    set: history
+    before: "c6001e52260fb60250ba1e8d6ed67af004a85560"
+    after: "221b280f29788b2a87ccf0028080a96c08e27db8"
+    request: |
+      We get labels with their own highlights before we know the row
+      color. Give Text a stylize_before(style, start=0, end=None)
+      method with the same range conventions as stylize. Apply the
+      new style above the base style but underneath all existing spans.
+      A second call should fill in defaults beneath the first. Keep
+      existing highlights and their relative priority.
+    example: |
+      from rich.console import Console
+      from rich.text import Text
+      label = Text("port", style="green")
+      label.stylize("red", 1, 3)
+      assert label.get_style_at_offset(Console(), 1).color.name == "red"
+    check: |
+      from rich.console import Console
+      from rich.style import Style
+      from rich.text import Text
+      console = Console()
+      label = Text("A界BCDE", style="italic white")
+      label.stylize("red", 2, 4)
+      label.stylize("blue", 3, 5)
+      assert hasattr(label, "stylize_before"), "No way to apply a default below the highlights"
+      label.stylize_before("bold yellow", start=-5, end=-1)
+      label.stylize_before(Style(color="green", underline=True))
+      label.stylize_before("strike", 4, 4)
+      label.stylize_before("dim", 5, 99)
+      label.append("!")
+      assert label.plain == "A界BCDE!"
+      for i, color in enumerate(["green", "yellow", "red", "blue", "blue", "green", "white"]):
+          style = label.get_style_at_offset(console, i)
+          assert style.color.name == color and style.italic
+          assert bool(style.bold) == (1 <= i < 5)
+          assert bool(style.underline) == (i < 6)
+          assert bool(style.dim) == (i == 5) and not style.strike
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      label = Text.from_markup("[green]code[/]")
+      label.stylize("red", -3, -1)
+      assert [label.get_style_at_offset(Console(), i).color.name for i in range(4)] == [
+          "green", "red", "red", "green"
+      ]
+    next:
+      - request: |
+          Some labels are shorter than our final eight-character
+          highlight. Clamp negative offsets that run past the beginning
+          in stylize_before, just as a Python slice would. When we
+          attach a label to a longer row, leave the prefix untouched.
+        check: |
+          from rich.console import Console
+          from rich.text import Text
+          console = Console()
+          for end, expected in [(None, "OK"), (-1, "O"), (-5, "")]:
+              label = Text("OK")
+              label.stylize_before("bold", -8, end)
+              row = Text("worker 5 | ").append(label).append(".")
+              assert row.plain == "worker 5 | OK."
+              assert "".join(c for i, c in enumerate(row.plain)
+                             if row.get_style_at_offset(console, i).bold) == expected
+
+  - name: rich-repeat-label
+    set: history
+    before: "9ec419154102acce7363e3958bec6c261864d7fb"
+    after: "f2ee29531bd01354a5acf26f7c98dfadf70e6ab1"
+    request: |
+      Our receipt printer doubles a styled label in place. Both
+      label.append(label) and label.append_text(label) can keep growing
+      until the process dies. Append one copy of the original characters
+      with their formatting and links. Keep returning the same Text so
+      we can chain calls.
+    example: |
+      from rich.text import Text
+      label = Text("ID")
+      assert label.append(label) is label
+      assert label.plain == "IDID"
+    check: |
+      from rich.console import Console
+      from rich.style import Style
+      from rich.text import Span, Text
+      console = Console()
+      class LabelSpans(list):
+          # Stop a runaway copy before it exhausts the container's memory.
+          def __iter__(self):
+              for i, span in enumerate(super().__iter__()):
+                  assert i < 64, "Copying a three-character label keeps generating spans"
+                  yield span
+      for append in (Text.append, Text.append_text):
+          link = Style(color="blue", link="https://example.org/jobs/2")
+          spans = LabelSpans([Span(0, 2, "bold red"), Span(1, 2, link)])
+          label = Text("界2|", style="italic", spans=spans)
+          original = [label.get_style_at_offset(console, i) for i in range(len(label))]
+          assert append(label, label) is label
+          assert label.plain == "界2|界2|" and len(label) == 6
+          assert [label.get_style_at_offset(console, i) for i in range(6)] == original * 2
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      console = Console()
+      for append in (Text.append, Text.append_text):
+          tag = Text("go", style="bold")
+          tag.stylize("underline", 1, 2)
+          row = append(Text(":"), tag).append(".")
+          tag.plain = ""
+          assert row.plain == ":go."
+          for i in range(4):
+              style = row.get_style_at_offset(console, i)
+              assert bool(style.bold) == (i in (1, 2))
+              assert bool(style.underline) == (i == 2)
+    next:
+      - request: |
+          We now change the base color and add a suffix after doubling
+          the label. Treat self-append exactly like appending a copy
+          taken before the call. Keep the copied color on the duplicate
+          and let the suffix inherit the new color.
+        check: |
+          from rich.console import Console
+          from rich.text import Text
+          console = Console()
+          for append in (Text.append, Text.append_text):
+              line = Text("id", style="red")
+              append(line, line)
+              line.style = "blue"
+              line.append("/7")
+              assert line.plain == "idid/7"
+              assert [line.get_style_at_offset(console, i).color.name for i in range(6)] == [
+                  "blue", "blue", "red", "red", "blue", "blue"
+              ]

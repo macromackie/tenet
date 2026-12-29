@@ -168,25 +168,29 @@ test("a premature Python submission can recover by checking and reviewing the ed
         return { cost: 0.01, answer: { ...empty, probe } };
       }
       if (!excerpts.length) return { cost: 0.01, answer: { ...empty, read: [path] } };
-      if (last?.error) return { cost: 0.01, answer: { ...empty, probe, verify: true } };
+      if (last?.error) return { cost: 0.01, answer: { ...empty, probe: "@rerun", verify: true } };
       if (last?.probe && !last.probe.ok) {
         expect(last.probe.output).toBe("AssertionError");
+        expect(last.original?.ok).toBe(true);
         expect(last.script).toBe(probe);
         return { cost: 0.01, answer: { ...empty, edits: [edit("1", "2")] } };
       }
       expect(changes[path]).toContain("count = 2");
       if (last?.applied.length) {
         expect(last.probe).toBeUndefined();
+        expect(last.original).toBeUndefined();
         expect(last.script).toBe(probe);
         expect(review).toBeUndefined();
       } else {
         expect(last?.probe?.ok).toBe(true);
+        expect(last?.script).toBe(probe);
         expect(review).toBe("Pass");
       }
       return { cost: 0.01, answer: empty };
     },
     async execute(files, script) {
-      const ok = script === task.example || files[path] === "count = 2";
+      if (script !== task.example) expect(script).toBe(probe);
+      const ok = script === task.example || files[path] !== "count = 1";
       return { ok, output: ok ? "" : "AssertionError" };
     },
   });
@@ -195,7 +199,7 @@ test("a premature Python submission can recover by checking and reviewing the ed
   expect(reviews).toEqual(["count = 1", "count = 2"]);
 });
 
-test("only the requested edit starts review and it can run alongside its example", async () => {
+test("after a cutoff the author can send a small fix, its check and a review request together", async () => {
   const reviewed: string[] = [];
   const files = { [path]: "count = 1" };
   const checking = Promise.withResolvers<void>();
@@ -211,7 +215,15 @@ test("only the requested edit starts review and it can run alongside its example
   const result = await author({ ...task, base: files, files, session }, performance.now() + 10000, 0, {
     async submit({ last, review }) {
       if (!last) return { cost: 0.01, answer: { ...empty, edits: [edit("1", "3")] } };
-      if (!review) return { cost: 0.01, answer: { ...empty, edits: [edit("3", "4")], verify: true } };
+      if (last.applied.length && !review)
+        return { cost: 0.01, stopReason: "length", error: "Output cut short." };
+      if (last.cutoff)
+        return {
+          cost: 0.01,
+          answer: { ...empty, edits: [edit("3", "4")], probe: "assert count == 4", verify: true },
+        };
+      expect(last.probe?.ok).toBe(true);
+      expect(review).toBe("Pass");
       return { cost: 0.01, answer: empty };
     },
     async execute(current) {
@@ -224,5 +236,5 @@ test("only the requested edit starts review and it can run alongside its example
   });
   expect(reviewed).toEqual(["count = 4"]);
   expect(result.done).toBe(true);
-  expect(result.cost).toBeCloseTo(0.08);
+  expect(result.cost).toBeCloseTo(0.09);
 });

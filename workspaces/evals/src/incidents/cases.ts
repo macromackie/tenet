@@ -1,4 +1,5 @@
-import { apply, names, read, type Files } from "../cases.ts";
+import { parseContract } from "@tenet/cli/contracts";
+import { apply, changed, names, read, type Files } from "../cases.ts";
 import { execute, loadSource } from "./environment.ts";
 
 export const batches = [
@@ -12,43 +13,53 @@ export const batches = [
   "eighth",
   "ninth",
   "tenth",
+  "eleventh",
+  "twelfth",
+  "thirteenth",
+  "fourteenth",
+  "fifteenth",
+  "sixteenth",
 ] as const;
 
 type Task = { request: string; check: string };
 type Incident = Task & {
   name: string;
-  set: "tune" | "hold" | "fresh" | (typeof batches)[number];
+  set: "tune" | "hold" | "fresh" | "history" | (typeof batches)[number];
   before: string;
   after: string;
   example: string;
   preserve: string;
   next?: Task[];
 };
-type Package = { repo: string; source: string };
+type Package = { repo: string; source: string; contract?: string };
 export type Case = Incident & Package;
 
 export function incidents() {
   return names("incidents")
     .sort()
     .flatMap((file) => {
-      const { repo, source, cases } = read<Package & { cases: Incident[] }>("incidents", file);
-      return cases.map((item) => ({ ...item, repo, source }));
+      const { repo, source, contract, cases } = read<Package & { cases: Incident[] }>("incidents", file);
+      if (contract !== undefined && !contract.trim()) throw new Error(`${file}: empty package contract.`);
+      return cases.map((item) => {
+        if ("contract" in item || (item.set === "history") !== (contract !== undefined))
+          throw new Error(`${file}: supply a package contract only for history cases.`);
+        return { ...item, repo, source, ...(contract && { contract }) };
+      });
     });
 }
 
 export function selectIncidents(set: string | undefined, names: string[], partial: boolean) {
   if (set && names.length) throw new Error("Choose a set or named cases.");
   if (new Set(names).size !== names.length) throw new Error("Select each incident only once.");
-  const available = incidents();
+  const patches = partial ? partials() : undefined;
+  const available = incidents().filter((task) => !patches || patches.has(task.name));
   const selected = names.length
     ? names.map((name) => {
         const task = available.find((t) => t.name === name);
-        if (!task) throw new Error(`Unknown incident: ${name}`);
+        if (!task) throw new Error(partial ? `No partial repair for ${name}.` : `Unknown incident: ${name}`);
         return task;
       })
     : available.filter((t) => set === "all" || t.set === (set ?? "tune"));
-  if (partial && selected.some((t) => t.set !== "tune"))
-    throw new Error("Partial fixes are available only on the development set.");
   if (!selected.length) throw new Error("No matching cases.");
   return selected;
 }
@@ -100,8 +111,13 @@ export async function certify(task: Case) {
   const { repo, source, name, before, after } = task;
   const start = await loadSource(repo, source, before);
   const original = await verify(start, task);
-  const incomplete = task.set === "tune" ? (await partial(task, start)).checks : undefined;
+  const incomplete = partials().has(name) ? (await partial(task, start)).checks : undefined;
   const accepted = await loadSource(repo, source, after);
+  if (task.contract) {
+    const rule = parseContract(".contracts/package.md", task.contract);
+    if (!rule || typeof rule === "string" || !changed(start, accepted).some(rule.governs))
+      throw new Error(`${name}: the package contract must cover the upstream fix.`);
+  }
   const fixed = await verify(accepted, task);
   const followUps = [];
   for (const next of task.next ?? []) followUps.push(await execute(accepted, next.check));
@@ -111,6 +127,7 @@ export async function certify(task: Case) {
     original.example.ok &&
     original.preserved.ok &&
     fails(original.requested) &&
+    (!incomplete || task.set !== "history" || (incomplete.preserved.ok && fails(incomplete.requested))) &&
     fixed.correct &&
     followUps.every(fails);
   return { name, repo, before, after, valid, original, incomplete, fixed, followUps };

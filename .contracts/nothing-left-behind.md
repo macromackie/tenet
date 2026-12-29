@@ -2,27 +2,26 @@
 applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,php,sh,sql}"
 ---
 
-# A change leaves nothing behind
+# Remove what only the old code needed
 
-When a change replaces or removes something, remove everything that served it alone.
-Trace callers, helpers, types, settings and tests, even under a different name.
-Check exports and read the public documentation. If the owner explicitly retires a public entry point,
-remove its exports and declarations too. Otherwise keep it even after its last local use.
+When replacing or deleting code, trace its callers, helpers, types, settings and tests, even under other names.
+Check exports and public docs. Keep a public entry point after its last local use unless the owner
+explicitly retires it. Then remove its exports and declarations too.
 
-Read the workflow's instructions, comments and message templates, even when they never name the code.
-They must stop promising removed behavior. Check external readers and retention rules before discarding data.
+Update instructions, comments and message templates that promise the old behavior, even if they never
+name the code. Check external readers and retention rules before discarding data.
 
 ## Why
 
-Leftovers look alive. The next person keeps them working, copies them, or builds on them.
+The next person may copy a call that no longer does anything.
 
 ## Bad
 
-A change deletes the only code that reads `user.legacyPlan`, and the sign-up form still writes it.
+The sign-up form still writes `user.legacyPlan` after the last reader goes away.
 
 ## Good
 
-The same change stops writing `legacyPlan` after all readers have migrated and preserves the original values in the new field.
+Once all readers use the new field, the form stops writing `legacyPlan`. The new field keeps the original values.
 
 ## Exceptions
 

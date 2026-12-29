@@ -1,0 +1,312 @@
+repo: cpburnz/python-pathspec
+source: pathspec
+cases:
+  - name: pathspec-padded-lines
+    set: thirteenth
+    before: "8671f812bde3166f9076c2f0ce1523633fa1db4d"
+    after: "4deb0a61e683248cc5440eb20a684bbb62edc531"
+    request: >
+      We import padded gitignore lines for filenames that sometimes end
+      in a space or a backslash. In both gitignore matchers, keep a quoted
+      final space even when padding or a line ending follows. A pair of
+      backslashes stands for one literal backslash and leaves the next
+      space unquoted. Apply this to exceptions and byte patterns too.
+    example: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["cover.pdf   \r\n", "title\\ "])
+      assert list(spec.match_files(["cover.pdf", "title", "title "])) == ["cover.pdf", "title "]
+    check: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      from pathspec.patterns.gitignore.basic import GitIgnoreBasicPattern
+      from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+
+      for count in (2, 1, 4, 3, 5):
+          line = "parts/card" + "\\" * count + " "
+          stem = "parts/card" + "\\" * (count // 2)
+          target = stem + (" " if count % 2 else "")
+          paths = [stem, stem + " ", stem + "  ", "parts/other"]
+          for pad in ("", "   ", "  \r\n"):
+              rules = ["parts/*", "!" + line + pad]
+              for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+                  assert list(spec.match_files(paths)) == [p for p in paths if p != target]
+              for factory in (GitIgnoreBasicPattern, GitIgnoreSpecPattern):
+                  rule = factory((line + pad).encode())
+                  assert [p for p in paths if rule.match_file(p.encode())] == [target]
+    preserve: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      rules = [" label  ", "art\\ work", "proof\\ \\ ", "!proof"]
+      paths = ["label", " label", "art work", "artwork", "proof", "proof ", "proof  "]
+      for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+          assert list(spec.match_files(paths)) == [" label", "art work", "proof  "]
+    next:
+      - request: >
+          A second importer keeps tabs and nonbreaking spaces in names.
+          Keep those literal even at the end of a gitignore line. Continue
+          to drop unquoted ordinary spaces and line endings in both matchers.
+        check: |
+          from pathspec import GitIgnoreSpec, PathSpec
+          for suffix in ("\t", "\u00a0", " \t"):
+              names = ["sale", "sale ", "sale" + suffix, "sale" + suffix + " "]
+              rules = ["sale" + suffix + "  \r\n", "label" + suffix]
+              for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+                  assert list(spec.match_files(names)) == [names[2]]
+                  assert spec.match_file("label" + suffix)
+                  assert not spec.match_file("label")
+
+  - name: pathspec-directory-attribution
+    set: thirteenth
+    before: "75ba3d24be54e447708df30faabfa239df69cf83"
+    after: "f9ea336c3d3fa5b4ccbb18d5301b55cefbd13d0c"
+    request: >
+      Our GitIgnoreSpec report credits a directory exception like !art/
+      for every otherwise unmentioned file inside it. Report no decision
+      and no rule index for those files in check_file and check_files.
+      Keep the exception on the directory itself and distinguish an
+      explicit file exception from a file with no matching rule.
+    example: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["!art/", "!poster.pdf"])
+      result = spec.check_file("art/poster.pdf")
+      assert result.include is False and result.index == 1
+    check: |
+      from pathspec import GitIgnoreSpec
+
+      rules = ["!books/", "*.draft", "!**/index.draft", "!books/blue/", "!readme"]
+      spec = GitIgnoreSpec.from_lines(rules)
+      paths = ["books/title", "books/blue/", "books/blue/text/body", "books/readme",
+               "books/blue/index.draft", "books/blue/cover.draft", "books/", "books/title"]
+      expected = [(None, None), (False, 3), (None, None), (False, 4),
+                  (False, 2), (True, 1), (False, 0), (None, None)]
+      for name, decision in zip(paths, expected):
+          result = spec.check_file(name)
+          assert (result.include, result.index) == decision
+      assert [(r.include, r.index) for r in spec.check_files(iter(paths))] == expected
+      assert list(spec.match_files(paths)) == ["books/blue/cover.draft"]
+    preserve: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["samples/", "!caption.txt", "plates/**", "!art/**"])
+      paths = ["samples/caption.txt", "caption.txt", "plates/rose", "art/rose", "rose"]
+      assert [(r.include, r.index) for r in spec.check_files(paths)] == [
+          (True, 0), (False, 1), (True, 2), (False, 3), (None, None)
+      ]
+      assert list(spec.match_files(paths)) == ["samples/caption.txt", "plates/rose"]
+
+  - name: pathspec-quoted-characters
+    set: thirteenth
+    before: "326abb1f50885b36fd87da89dd605b025f071afd"
+    after: "211693256d415216d70921c659c1e0789fda2d7d"
+    request: >
+      Our page labels use punctuation. Inside gitignore brackets a
+      backslash should quote the next character, including a closing
+      bracket or a hyphen. For example, page[\]x] should match page]
+      and pagex. Handle mixed ranges, POSIX classes and negated sets
+      in both gitignore matchers for text and bytes.
+    example: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["page[a-c].txt"])
+      assert list(spec.match_files(["pageb.txt", "pagex.txt"])) == ["pageb.txt"]
+    check: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      from pathspec.patterns.gitignore.basic import GitIgnoreBasicPattern
+      from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+
+      marks = "]-\\[!^7abcdepx"
+      for charset, accepted in [
+          (r"[\]b-d]", "]bcd"),
+          (r"[a\-e[:digit:]]", "-7ae"),
+          (r"[\!\^\[\\]", "\\[!^"),
+          (r"[!\]\-b-d]", "\\[!^7aepx"),
+          (r"[\p[:digit:]\]]", "]7p"),
+      ]:
+          pattern = "book/p" + charset + ".txt"
+          pages = ["book/p" + c + ".txt" for c in marks]
+          expected = ["book/p" + c + ".txt" for c in accepted]
+          for spec in (GitIgnoreSpec.from_lines([pattern]), PathSpec.from_lines("gitignore", [pattern])):
+              assert list(spec.match_files(pages)) == expected
+          for factory in (GitIgnoreBasicPattern, GitIgnoreSpecPattern):
+              rule = factory(pattern.encode())
+              assert [p for p in pages if rule.match_file(p.encode())] == expected
+    preserve: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      rules = ["page[]a-c].txt", "!pageb.txt", r"sheet\[v1\].txt"]
+      names = ["page].txt", "pageb.txt", "pagec.txt", "sheetv.txt", "sheet[v1].txt"]
+      for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+          assert list(spec.match_files(names)) == ["page].txt", "pagec.txt", "sheet[v1].txt"]
+
+  - name: pathspec-long-wildcards
+    set: fourteenth
+    before: "a23de069a3e6de5aab66a620de88f110d0b7cb09"
+    after: "8488e855dfd3fa72a242590fdbe24ccf6e648244"
+    request: >
+      The rule gallery/***/cover.png skips gallery/cover.png and
+      gallery/blue/day/cover.png. In both gitignore matchers, a
+      whole path segment of three or more stars
+      should work like **, even next to another ** or in an exception.
+      Keep stars within a name confined to that name. Support byte rules too.
+    example: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["gallery/**/cover.png"])
+      assert spec.match_file("gallery/cover.png")
+      assert spec.match_file("gallery/green/day/cover.png")
+    check: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      from pathspec.patterns.gitignore.basic import GitIgnoreBasicPattern
+      from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+
+      names = ["cover.png", "art/cover.png", "art/old/cover.png", "art/old/rose/cover.png",
+               "art/new/sun/cover.png", "art/new/sun/map.png", "other/art/cover.png"]
+      rules = ["art/***/**/cover.png", "!art/old/****/cover.png", "art/new/m*****p.png"]
+      for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+          assert list(spec.match_files(names)) == ["art/cover.png", "art/new/sun/cover.png"]
+          assert [(r.include, r.index) for r in spec.check_files(names[1:5])] == [
+              (True, 0), (False, 1), (False, 1), (True, 0)
+          ]
+      for factory in (GitIgnoreBasicPattern, GitIgnoreSpecPattern):
+          cover = factory(b"****/cover.png")
+          assert [p for p in names if cover.match_file(p.encode())] == names[:5] + names[6:]
+          part = factory(b"art/*****/map.png")
+          assert part.match_file(b"art/map.png")
+          assert part.match_file(b"art/new/rose/map.png")
+          assert not part.match_file(b"old/art/map.png")
+          tree = factory(b"art/***")
+          assert [p for p in names if tree.match_file(p.encode())] == names[1:6]
+          assert not tree.match_file(b"art")
+    preserve: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      rules = ["art/*/page.png", "art/m***p.png", r"art/\*\*\*/title.png"]
+      paths = ["art/page.png", "art/red/page.png", "art/red/old/page.png",
+               "art/map.png", "art/m/a/p.png", "art/***/title.png", "art/blue/title.png"]
+      for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+          assert list(spec.match_files(paths)) == ["art/red/page.png", "art/map.png", "art/***/title.png"]
+    next:
+      - request: >
+          Our directory preview uses GitIgnoreSpec with **/*/** to find
+          everything below the top level. Keep top-level directories
+          themselves out of the results. Include nested directories and
+          their files. The shorthand */ should still find every directory.
+        check: |
+          from pathspec import GitIgnoreSpec
+          paths = ["readme", "drawings/", "drawings/ink.svg", "drawings/drafts/",
+                   "drawings/drafts/ink.svg", "photos/"]
+          for rule in ("**/*/**", "****/*/***"):
+              spec = GitIgnoreSpec.from_lines([rule])
+              assert list(spec.match_files(paths)) == paths[2:5]
+              assert spec.check_file("photos/").index is None
+          directories = GitIgnoreSpec.from_lines(["*/"])
+          assert all(directories.match_file(p) for p in paths if p.endswith("/"))
+
+  - name: pathspec-layered-collections
+    set: fourteenth
+    before: "3aee306db792bbabaf41d31f99441f94b1b3e740"
+    after: "f1399b1b4b449484c5254206c77638fdc03341ad"
+    request: >
+      Our gallery builds a PathSpec from lines for each collection.
+      Let us combine these with + for a separate preview and += for
+      a live update visible to everyone holding the original spec.
+      Apply the right side's rules last, including exceptions. Later
+      updates to either input must leave the preview alone.
+    example: |
+      from pathspec import PathSpec
+      spec = PathSpec.from_lines("gitwildmatch", ["*.png", "!draft.png"])
+      assert set(spec.match_files(["title.png", "draft.png"])) == {"title.png"}
+    check: |
+      from pathspec import PathSpec
+
+      def collection(*rules):
+          return PathSpec.from_lines("gitwildmatch", rules)
+
+      shared = collection("*.png", "!proof.png")
+      local = collection("!cover.png", "proof.png", "*.svg")
+      alias = shared
+      try:
+          preview = shared + local
+      except TypeError as error:
+          raise AssertionError("The preview could not combine two collections") from error
+      names = ["cover.png", "proof.png", "plan.png", "map.svg", "index.txt"]
+      assert set(preview.match_files(names)) == {"proof.png", "plan.png", "map.svg"}
+      assert set(shared.match_files(names)) == {"cover.png", "plan.png"}
+      assert set(local.match_files(names)) == {"proof.png", "map.svg"}
+      assert set((local + shared).match_files(names)) == {"cover.png", "plan.png", "map.svg"}
+
+      shared += local
+      assert shared is alias
+      assert set(alias.match_files(names)) == {"proof.png", "plan.png", "map.svg"}
+      shared += collection("!*.png")
+      local += collection("index.txt")
+      assert set(alias.match_files(names)) == {"map.svg"}
+      assert set(local.match_files(names)) == {"proof.png", "map.svg", "index.txt"}
+      assert set(preview.match_files(names)) == {"proof.png", "plan.png", "map.svg"}
+    preserve: |
+      from pathspec import PathSpec
+      lines = ["*.png", "# Skip covers", "!cover.png", "fr/cover.png"]
+      spec = PathSpec.from_lines("gitwildmatch", iter(lines))
+      assert spec == PathSpec.from_lines("gitwildmatch", lines)
+      paths = ["cover.png", "fr/cover.png", "fr/card.png", "ink.svg"]
+      assert set(spec.match_files(paths)) == {"fr/cover.png", "fr/card.png"}
+      assert not spec.match_file("en/cover.png")
+    next:
+      - request: >
+          Some older collections store their compiled patterns in tuples.
+          Make + and += work between these PathSpecs and ones from
+          from_lines, in either order. Keep the same exception order and
+          update existing references for +=.
+        check: |
+          from pathspec import PathSpec
+          for frozen_first in (False, True):
+              current = PathSpec.from_lines("gitwildmatch", ["*.jpg", "!art.jpg"])
+              archived = PathSpec(tuple(PathSpec.from_lines("gitwildmatch", ["!old.jpg", "art.jpg"]).patterns))
+              left, right = (archived, current) if frozen_first else (current, archived)
+              alias = left
+              try:
+                  preview = left + right
+                  left += right
+              except TypeError as error:
+                  raise AssertionError("Mixed collections must compose") from error
+              assert alias is left
+              paths = ["old.jpg", "art.jpg", "sun.jpg"]
+              expected = {"old.jpg", "sun.jpg"} if frozen_first else {"art.jpg", "sun.jpg"}
+              assert set(preview.match_files(paths)) == set(alias.match_files(paths)) == expected
+              assert set(right.match_files(paths)) == ({"old.jpg", "sun.jpg"} if frozen_first else {"art.jpg"})
+
+  - name: pathspec-bracket-separators
+    set: fourteenth
+    before: "adaf34be3876f96f5696b02dd8316779f8ee4111"
+    after: "e2bd9a7a9fcb36e4634e1c2638318b9eccc3623c"
+    request: >
+      A catalog rule like card[r/b].pdf misses both cardr.pdf and
+      cardb.pdf. A slash inside a bracket set still anchors the rule
+      at the root, but the set can only match a character within one name.
+      Keep the other choices usable, including ranges, negated sets and
+      POSIX classes. Handle directory rules, text and bytes in both
+      gitignore matchers.
+    example: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["card[rb].pdf"])
+      assert spec.match_file("cardr.pdf") and spec.match_file("new/cardb.pdf")
+    check: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      from pathspec.patterns.gitignore.basic import GitIgnoreBasicPattern
+      from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+
+      names = ["tilea.png", "tileb.png", "tile3.png", "tile/.png", "new/tilea.png"]
+      for group, expected in [("[a/b]", names[:2]), ("[!/b]", [names[0], names[2]]),
+                              ("[a/[:digit:]]", [names[0], names[2]]), ("[/]", [])]:
+          rule = "tile" + group + ".png"
+          for spec in (GitIgnoreSpec.from_lines([rule]), PathSpec.from_lines("gitignore", [rule])):
+              assert list(spec.match_files(names)) == expected
+          for factory in (GitIgnoreBasicPattern, GitIgnoreSpecPattern):
+              compiled = factory(rule.encode())
+              assert [p for p in names if compiled.match_file(p.encode())] == expected
+
+      rules = ["vol[/b]/", "pages/p[/-2].jpg", "!pages/p1.jpg"]
+      names = ["volb", "volb/ink", "archive/volb/ink", "pages/p/.jpg",
+               "pages/p0.jpg", "pages/p1.jpg", "pages/p2.jpg", "pages/p3.jpg"]
+      for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+          assert list(spec.match_files(names)) == ["volb/ink", "pages/p0.jpg", "pages/p2.jpg"]
+    preserve: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      rules = [r"edit\[/[ab].png", "tile[!a].png", "edition/[12]/cover"]
+      names = ["edit[/a.png", "edit/a.png", "tile/.png", "sub/tileb.png", "edition/1/cover",
+               "edition/3/cover", "sub/edition/1/cover"]
+      for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+          assert list(spec.match_files(names)) == ["edit[/a.png", "sub/tileb.png", "edition/1/cover"]

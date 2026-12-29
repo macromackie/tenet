@@ -8,24 +8,21 @@ import { judge, type Verdict } from "./review.ts";
 import { issueOf } from "./findings.ts";
 import type { Reviewers, Unfinished } from "./reviewer.ts";
 
-const ARRANGE = `Several reviewers each checked one change against one contract, and none of them saw what the others found. You put their findings together before the author of the change reads them.
+const ARRANGE = `The author sees one issue per group. Use each finding in at most one group. Omit standalone findings. Use the code's own terms and leave finding numbers out of the explanation. A shared line isn't enough. Group findings only when:
 
-Make a group in two cases. A shared file or line is not enough. Leave out every finding that stands alone. Most do.
+- One edit settles them. Name the fault in a short title. Keep the inputs that trigger each failure. Give each cause and consequence once. In "doneWhen", use a short sentence per outcome. Preserve order and working cases. Add no requirements.
+- Two contracts require incompatible outcomes for the same case. Keep them together. Say what both require and where they disagree. In "doneWhen", ask the owner to choose between the outcomes. Different fixes alone don't conflict.
 
-- One edit settles all the findings. Give a short title and describe the problem once. Preserve each checked cause and consequence. Keep every checked outcome in "doneWhen", including the order of operations and behavior that must keep working. Add no new requirements.
-- The contracts themselves demand incompatible outcomes for the same case. Disagreement between suggested fixes alone is not a conflict. Name the conflict in the title and say what each contract requires. In "doneWhen", state the decision the owner needs to make. Do not invent a compromise or choose a winner.
+In "worst", list up to five findings that harm users, operators or their data, worst first. Omit it if only readers of the code would notice. Finish by calling "verdict".`;
 
-Under "worst", list the findings that would do the most harm if they stayed, to the people who use or run this software or to their data. Put the worst first, name five at most, and leave it out when nobody but the next reader of the code would notice. Finish by calling "verdict".`;
+const HEAR = `Read the author's reply to the previous review. The numbers refer to issues. Several findings may share one issue.
 
-const HEAR = `You speak for the reviewers of a change. Each finding below says how the change breaks a contract, and the author of the change has written back. Sort what they wrote:
+- For each dispute or exception, put the issue number and the author's reason in "reasons". Include each affected issue once. Keep all relevant words exactly as written. Add nothing and leave judgment to the checker.
+- In "answer", respond only to questions. Lead with the answer and cite the deciding detail. Use "search" and "read" first for questions about code. If contracts conflict, say what the owner must decide. Use one to three short sentences. Leave "answer" empty when there is no question.
 
-- The number is an issue number. Several findings can share one issue. When the author disputes any part of a finding or explains an exception, put the issue number and their reason under "reasons" once for the entire issue. Keep their words, include everything they said that bears on it, and add nothing. Someone else decides whether the reason holds, so do not say what you think of it. If one reason covers several issues, list each issue once.
-- Answer what they ask, under "answer", in one to three plain sentences. Use "search" and "read" first if the answer is in the code. If the contracts demand incompatible outcomes, name the decision their owner needs to make.
-- Leave "answer" empty when they ask nothing. Do not mention a finding that they did not ask about, or that they say is fixed.
+Reviewers are checking the new edits separately. In your answer, say what the rule requires and what the code does. Skip findings the author says are fixed. Do not decide an issue's status or change a contract.
 
-The findings are from before the latest edits, and their reviewers are reading the new code right now. The author sees what they decide beside your answer. So do not say whether something is fixed, still open, or keeps a contract. Say what the contract asks for and what the code does. You cannot accept a finding or change a contract either.
-
-A finding is settled in one of three ways: the code changes, the author gives a reason why the contract need not hold here, or the contract itself gets a line under "Exceptions" because the reason holds elsewhere too. Finish by calling "verdict".`;
+The author can fix the code, explain a one-off exception or add a recurring one under "Exceptions". Finish by calling "verdict".`;
 
 const COMPARE = `These are the contracts of one codebase. Each is given to its own reviewer, and someone who changes the code has to keep all of them.
 
@@ -59,7 +56,17 @@ export async function arrange(
   const key = digest(ARRANGE, contractsText, findingsText);
   if (memory.arranged.key !== key) {
     const question = `${contractsText}\n\n${findingsText}`;
-    const reply = await reviewers.ask({ role: "arrange", instructions: ARRANGE, question });
+    const reply = await reviewers.ask({
+      role: "arrange",
+      instructions: ARRANGE,
+      question,
+      check: ({ groups }) => {
+        const numbers = groups.flatMap((group) => group.numbers);
+        return new Set(numbers).size === numbers.length
+          ? undefined
+          : "Use each finding at most once. Keep conflicting outcomes together for the owner to decide.";
+      },
+    });
     if ("unfinished" in reply) return reply;
     memory.arranged = { key, ...reply.answer };
   }

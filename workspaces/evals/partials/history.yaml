@@ -1,0 +1,156 @@
+bounded-marker-search:
+  more_itertools/recipes.py:
+    - replace: "def iter_index(iterable, value, start=0):\n"
+      with: "def iter_index(iterable, value, start=0, stop=None):\n"
+    - replace: "    beginning with index *start*.\n"
+      with: |2
+            beginning with index *start* and ending before index *stop*.
+    - replace: |2
+                        yield i
+                except ValueError:
+                    pass
+            else:
+      with: |2
+                        if stop is not None and i >= stop:
+                            return
+                        yield i
+                except ValueError:
+                    pass
+            else:
+    - replace: "                i = seq_index(value, i + 1)\n"
+      with: |2
+                        if stop is None:
+                            i = seq_index(value, i + 1)
+                        else:
+                            i = seq_index(value, i + 1, stop)
+
+click-null-override:
+  click/core.py:
+    - replace: "\n\ndef _complete_visible_commands(\n"
+      with: |2
+        _flag_value_unset = object()
+
+
+        def _complete_visible_commands(
+    - replace: "        if value is None:\n            value = self.default\n"
+      with: |2
+                if value is None and (ctx.default_map is None or self.name not in ctx.default_map):
+                    value = self.default
+    - replace: |2
+                value = opts.get(self.name)  # type: ignore
+                source = ParameterSource.COMMANDLINE
+      with: |2
+                if self.name is not None and self.name in opts:
+                    return opts[self.name], ParameterSource.COMMANDLINE
+    - replace: |2
+                if value is None:
+                    value = self.value_from_envvar(ctx)
+                    source = ParameterSource.ENVIRONMENT
+      with: |2
+                value = self.value_from_envvar(ctx)
+                source = ParameterSource.ENVIRONMENT
+    - replace: "        flag_value: t.Any | None = None,\n"
+      with: "        flag_value: t.Any = _flag_value_unset,\n"
+    - replace: "            if flag_value is not None:\n"
+      with: "            if flag_value is not _flag_value_unset:\n"
+    - replace: "            self._flag_needs_value = flag_value is not None\n"
+      with: |2
+                    self._flag_needs_value = flag_value is not _flag_value_unset
+    - replace: "            if flag_value is None:\n"
+      with: "            if flag_value is _flag_value_unset:\n"
+    - replace: "        self.flag_value: t.Any = flag_value\n"
+      with: |2
+                self.flag_value: t.Any = None if flag_value is _flag_value_unset else flag_value
+
+packaging-explicit-release-zeros:
+  packaging/specifiers.py:
+    - replace: |2
+                    # In the case of prefix matching we want to ignore local segment.
+                    normalized_prospective = canonicalize_version(prospective.public)
+                    # Get the normalized version string ignoring the trailing .*
+                    normalized_spec = canonicalize_version(spec[:-2], strip_trailing_zero=False)
+                    # Split the spec out by dots, and pretend that there is an implicit
+                    # dot in between a release segment and a pre-release segment.
+                    split_spec = _version_split(normalized_spec)
+
+                    # Split the prospective version out by dots, and pretend that there
+                    # is an implicit dot in between a release segment and a pre-release
+                    # segment.
+                    split_prospective = _version_split(normalized_prospective)
+
+                    # 0-pad the prospective version before shortening it to get the correct
+                    # shortened version.
+                    padded_prospective, _ = _pad_version(split_prospective, split_spec)
+
+                    # Shorten the prospective version to be the same length as the spec
+                    # so that we can determine if the specifier is a prefix of the
+                    # prospective version or not.
+                    shortened_prospective = padded_prospective[: len(split_spec)]
+
+                    return shortened_prospective == split_spec
+      with: |2
+                    # Keep explicit trailing zeros and pad shorter releases to the
+                    # precision requested by the wildcard.
+                    prefix = Version(spec[:-2]).release
+                    release = prospective.release[: len(prefix)]
+                    return release + (0,) * (len(prefix) - len(release)) == prefix
+
+precisedelta-carry:
+  humanize/time.py:
+    - replace: "    value: dt.timedelta | int | None,\n"
+      with: "    value: dt.timedelta | float | None,\n"
+    - replace: "    date, delta = _date_and_delta(value)\n"
+      with: |2
+            if isinstance(value, float):
+                import datetime as dt
+
+                value = dt.timedelta(seconds=value)
+            date, delta = _date_and_delta(value)
+    - replace: "    fmts = [\n"
+      with: |2
+            # Rounding the final part can carry all the way into the next day.
+            parts = [usecs, msecs, secs, minutes, hours, days, months, years]
+            smallest = min_unit.value
+            parts[smallest] = float(format % parts[smallest])
+            limits = (1000, 1000, 60, 60, 24, 31, 12)
+            for i in range(smallest, len(limits)):
+                if parts[i] < limits[i]:
+                    break
+                carry, parts[i] = divmod(parts[i], limits[i])
+                parts[i + 1] += carry
+            usecs, msecs, secs, minutes, hours, days, months, years = parts
+
+            fmts = [
+
+rich-repeat-label:
+  rich/text.py:
+    - replace: "                _Span = Span\n"
+      with: ""
+    - replace: |2
+                        text_length = self._length
+                        if text.style:
+                            self._spans.append(
+                                _Span(text_length, text_length + len(text), text.style)
+                            )
+                        self._text.append(text.plain)
+                        self._spans.extend(
+                            _Span(start + text_length, end + text_length, style)
+                            for start, end, style in text._spans
+                        )
+                        self._length += len(text)
+      with: "                return self.append_text(text)\n"
+    - replace: "        _Span = Span\n        text_length = self._length\n"
+      with: |2
+                if text is self:
+                    return self.append(text.plain, text.style)
+                _Span = Span
+                text_length = self._length
+
+tomlkit-trim-samples:
+  tomlkit/items.py:
+    - replace: |2
+                    indices_to_remove = list(
+                        range(key.start or 0, key.stop or length, key.step or 1)
+                    )
+      with: |2
+                    indices_to_remove = list(range(*key.indices(len(self))))

@@ -1,0 +1,148 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+# https://github.com/python-poetry/tomlkit/blob/721acca52b39d515a5d04d66f1478277688ab5be/docs/quickstart.rst#modifying
+contract: |
+  ---
+  applies: tomlkit/**/*.py
+  ---
+
+  # A document edit survives saving
+
+  After an edit to a parsed document, `parse(dumps(doc))` must give callers
+  the same keys and values they see in `doc`, including the order of array
+  elements. Keep the spelling, spacing and comments of untouched entries
+  so a small edit stays small on disk.
+
+  ## Bad
+
+  Adding `port` to `[api]` leaves `doc["api"]["port"]` readable, but the
+  saved file puts `port` under the next table or rewrites `host='local'  # dev`.
+
+  ## Good
+
+  The saved `[api]` contains both `host='local'  # dev` and `port = 8080`.
+  A fresh parse finds the port under `api`.
+cases:
+  - name: tomlkit-profile-footer
+    set: history
+    before: "d3c76f0bbe90af4b12a3b83bd8e59bc9061dfe85"
+    after: "43668ddebc3f082bf385d328aceed18d26976897"
+    request: |
+      Our profiles end with a dotted setting like colors.dark = {fg='white'}.
+      Without a final newline, adding a sibling setting can run the two
+      together or hide the new one in a comment. Start a fresh line at
+      the root or inside a section. Keep the original line intact.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("theme = 'dawn'")
+      doc["scale"] = 2
+      assert parse(dumps(doc))["scale"] == 2
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for header in ("", "[profile]\n"):
+          for note in ("  # high contrast", ""):
+              text = header + "colors.'dark.mode' = {fg='white'}" + note
+              doc = parse(text)
+              expected = tomllib.loads(text)
+              table = doc["profile"] if header else doc
+              wanted = expected["profile"] if header else expected
+              table["scale"] = wanted["scale"] = 2
+              saved = dumps(doc)
+              assert saved.startswith(text + "\n")
+              assert doc.unwrap() == tomllib.loads(saved) == expected
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "[profile]\ncolors.dark = {fg='white'}  # night\n"
+      doc = parse(text)
+      doc["profile"]["scale"] = 3
+      assert dumps(doc) == text + "scale = 3\n"
+    next:
+      - request: |
+          Our imported profiles use longer paths. Keep the new setting
+          on its own line after a dotted key of any depth, whether the
+          last value is a scalar or an inline table.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          for line in ("colors.dark.fg = 'white'  # night", "ui.panel.colors.dark = {fg='white'}"):
+              text = "[profile]\n" + line
+              doc = parse(text)
+              expected = tomllib.loads(text)
+              doc["profile"]["scale"] = expected["profile"]["scale"] = 3
+              saved = dumps(doc)
+              assert saved.startswith(text + "\n")
+              assert tomllib.loads(saved) == doc.unwrap() == expected
+
+  - name: tomlkit-empty-parent
+    set: history
+    before: "34e51e2d6d09af86970f266a4217cea839fdc347"
+    after: "e23a25438c6cc9b8cc28b6dcf76dc52f9c7a33e3"
+    request: |
+      The station template lists its inputs first and leaves an empty
+      [station] for local settings. Filling it in can produce a second
+      [station] header. Put new settings under the existing header even
+      when another section separates it from its children. Keep the
+      original sections and notes in place.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("[station]\n[station.radio]\nband = 5\n")
+      doc["station"]["enabled"] = True
+      assert parse(dumps(doc))["station"]["enabled"]
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for gap in ("", "[network]\nzone='sw'  # shared\n"):
+          text = ("[station.inputs.radio]\nband=5  # licensed\n" + gap
+                  + "[station]  # local settings\n")
+          doc = parse(text)
+          expected = tomllib.loads(text)
+          for key, value in (("enabled", True), ("gain", 7)):
+              doc["station"][key] = expected["station"][key] = value
+              saved = dumps(doc)
+              assert saved.startswith(text) and saved.count("[station]") == 1
+              assert tomllib.loads(saved) == doc.unwrap() == expected
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "[station.radio]\nband=5\n[network]\nzone='sw'\n[station.gps]\nid=2\n"
+      doc = parse(text)
+      expected = tomllib.loads(text)
+      doc["station"]["gain"] = expected["station"]["gain"] = 4
+      assert tomllib.loads(dumps(doc)) == expected
+
+  - name: tomlkit-trim-samples
+    set: history
+    before: "88aa4b1c1128587b8c8ee92d0db11db7bfbdc0ed"
+    after: "8c30fc17d91aee7469c0287e509300e78aa15227"
+    request: |
+      We trim an array of readings with del samples[start:stop:step].
+      A zero cutoff can erase every reading on disk while the preview
+      still shows them. Match Python list deletion for empty, negative,
+      out-of-range and backwards slices. We may trim again before saving.
+    example: |
+      from tomlkit import parse
+      samples = parse("samples = [4, 8, 6]\n")["samples"]
+      del samples[:0]
+      assert list(samples) == [4, 8, 6]
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "samples = [17, 32, 4, 19, 11, 3, 7]\nunits='ms'  # raw\n"
+      doc = parse(text)
+      expected = tomllib.loads(text)
+      samples = doc["samples"]
+      for cut in (slice(None, 0), slice(-3, -1), slice(12, 0, -2), slice(None, -1)):
+          del samples[cut]
+          del expected["samples"][cut]
+          saved = dumps(doc)
+          assert list(samples) == expected["samples"]
+          assert tomllib.loads(saved) == expected
+          assert saved.endswith("units='ms'  # raw\n")
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "samples = [17, 32, 4, 19]  # raw\n"
+      doc = parse(text)
+      del doc["samples"][-1]
+      doc["samples"][1] = 8
+      assert dumps(doc) == "samples = [17, 8, 4]  # raw\n"

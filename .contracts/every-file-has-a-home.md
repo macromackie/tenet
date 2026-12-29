@@ -4,11 +4,12 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # Every file has a home
 
-Put each responsibility in the module that owns it. Follow the module map when present.
-Add a row for a new responsibility and update it when ownership moves.
-Where the map gives no answer, show where the same job already lives. Similar work or
-duplicate code alone cannot establish ownership. Check moves even when the lines stay
-the same. A forwarding export leaves the work where it was.
+Keep each job in the module that owns it. If there’s a module map, follow it.
+Add a row for a new job and update it when the job moves.
+
+If the map doesn’t say, show where the same job already lives. Similar or duplicate code
+alone can’t tell you who owns it. Check moves even when the code stays the same.
+Re-exporting a function leaves the work in the original module.
 
 | Module | Job |
 | --- | --- |
@@ -58,16 +59,17 @@ the same. A forwarding export leaves the work where it was.
 | `workspaces/evals/src/workflows/prompts.ts` | Compare first reports under different contracts on the same change and its controls |
 | `workspaces/evals/src/workflows/replay.ts` | Rerun the checks on saved edits |
 | `workspaces/evals/src/report.ts` | Compare the two results and report elapsed time |
-| `workspaces/web` | The website: plain pages, served as they are, with no build step |
+| `workspaces/design/ui` | The shared theme, web fonts, code blocks and interactive controls |
+| `workspaces/web` | The website’s pages, layout, examples and static build |
 | `workspaces/cli/test` | What must stay true whatever the model says |
 
 ## Why
 
-When a job has one home, finding the code takes one guess.
+Changing how mail gets delivered should take you straight to the mail module.
 
 ## Bad
 
-Sending mail is the job of `src/mail`:
+The mail module owns delivery, but billing calls the SMTP client directly.
 
     // src/billing/invoice.ts, whose job is to work out what a customer owes
     export async function sendInvoiceEmail(invoice: Invoice) {

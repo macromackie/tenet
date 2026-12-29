@@ -1,0 +1,547 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-positional-help
+    set: fifteenth
+    before: "1a994adbb114d402275a614942e2f838a654e648"
+    after: "684b3f5b5150761ec1c930bef300eb6169f483d8"
+    request: >
+      Our file converter needs to explain each positional argument.
+      Accept help on Argument and the argument decorator. Show documented
+      arguments in declaration order under Positional arguments before
+      Options, using the labels from usage. Clean indentation and include
+      deprecation notices as for options, even when a notice is the only
+      description. Include the resulting help in to_info_dict. Omit the
+      section on commands with no argument descriptions.
+    example: |
+      import click
+
+      cmd = click.Command("pack", params=[
+          click.Argument(["source"], metavar="IN"),
+          click.Option(["--format"], help="Archive type")])
+      with click.Context(cmd, info_name="pack") as ctx:
+          assert "IN" in cmd.get_usage(ctx)
+          assert "Archive type" in cmd.get_help(ctx)
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      try:
+          @click.command()
+          @click.argument("src", metavar="IN", help="\n    Input file.\n    One per job.")
+          @click.option("--format", help="Archive type")
+          @click.argument("suffix", required=False, help="Old suffix.", deprecated="Use --format")
+          def pack(src, suffix, format):
+              return src, suffix, format
+
+          legacy = click.Argument(["legacy"], required=False, deprecated=True)
+      except TypeError as exc:
+          raise AssertionError("Arguments should accept help text") from exc
+
+      result = CliRunner().invoke(pack, ["--help"])
+      assert result.exit_code == 0
+      header, title, body = result.output.partition("Positional arguments:")
+      args, options, tail = body.partition("Options:")
+      assert title and options and "IN" in header and "[SUFFIX!]" in header
+      assert args.index("IN") < args.index("Input file.") < args.index("[SUFFIX!]") < args.index("Old suffix.")
+      assert "Use --format" in args and "DEPRECATED" in args
+      assert "Archive type" in tail and "Archive type" not in args
+      assert "Old suffix." not in tail and "Input file." not in tail
+      first, _, last = pack.params
+      assert first.to_info_dict()["help"] == "Input file.\nOne per job."
+      assert "Use --format" in last.to_info_dict()["help"]
+      alone = click.Command("old", params=[legacy], add_help_option=False)
+      with click.Context(alone, info_name="old") as ctx:
+          text = alone.get_help(ctx)
+          assert "Positional arguments:" in text and "DEPRECATED" in text
+          assert "Options:" not in text
+    preserve: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.argument("files", nargs=-1)
+      @click.option("--batch", type=int, default=1, help="Batch size")
+      def load(files, batch):
+          return files, batch
+
+      runner = CliRunner()
+      page = runner.invoke(load, ["--help"])
+      assert page.exit_code == 0 and "[FILES]..." in page.output
+      assert "Positional arguments:" not in page.output
+      assert page.output.count("Batch size") == 1
+      parsed = runner.invoke(load, ["one", "--batch", "3", "two"], standalone_mode=False)
+      assert parsed.return_value == (("one", "two"), 3)
+    next:
+      - request: >
+          The list skips a required input between two documented ones.
+          When any positional argument has help, include every positional
+          argument in usage order. Leave missing descriptions blank.
+          Continue omitting the section when none has help.
+        check: |
+          import click
+          from click.testing import CliRunner
+
+          cmd = click.Command("ship", params=[
+              click.Argument(["site"], help="Origin"),
+              click.Option(["--route"], help="Carrier"),
+              click.Argument(["parcel"], metavar="BOX"),
+              click.Argument(["dest"], help="Destination"),
+              click.Argument(["tags"], nargs=-1)])
+          result = CliRunner().invoke(cmd, ["--help"])
+          assert result.exit_code == 0
+          section = result.output.partition("Positional arguments:")[2].partition("Options:")[0]
+          rows = [line.split() for line in section.splitlines() if line.strip()]
+          assert rows == [["SITE", "Origin"], ["BOX"], ["DEST", "Destination"], ["[TAGS]..."]]
+
+  - name: click-invoked-defaults
+    set: fifteenth
+    before: "3dde6c51c5015b7eba552348488c2f7bcaa16c69"
+    after: "662a30e4ee3fee7e92edc56a2cd03bbf3200dc4b"
+    request: >
+      Our command dispatcher calls Context.invoke and forward. A worker
+      receives strings for numeric defaults that Click converts when run
+      directly. Convert missing arguments and options using the target
+      command's types and context, including defaults from configuration
+      and factories. Report invalid defaults before the worker runs.
+      Keep explicit keyword values intact and skip unexposed parameters.
+    example: |
+      import click
+
+      @click.command()
+      @click.option("--size", type=int, default="15")
+      def batch(size):
+          return size
+
+      assert batch.main([], prog_name="batch", standalone_mode=False) == 15
+    check: |
+      import click
+      from unittest import TestCase
+
+      runs = []
+      factories = []
+
+      def weights():
+          factories.append("loaded")
+          return ["3", "7"]
+
+      @click.command()
+      @click.argument("tries", type=int, default="4")
+      @click.option("--weights", type=int, multiple=True, default=weights)
+      @click.option("--sample", type=(int, float), default=("2", ".75"))
+      @click.pass_context
+      def work(ctx, **values):
+          runs.append(values)
+          assert ctx.params == values
+          return values
+
+      with click.Context(click.Command("queue"), default_map={
+              "work": {"sample": ["8", ".25"]}}) as parent:
+          assert parent.invoke(work) == dict(tries=4, weights=(3, 7), sample=(8, 0.25))
+          parent.params["tries"] = 0
+          assert parent.forward(work) == dict(tries=0, weights=(3, 7), sample=(8, 0.25))
+          assert factories == ["loaded", "loaded"]
+          parent.default_map["work"]["sample"] = ["bad", ".5"]
+          with TestCase().assertRaises(click.BadParameter) as caught:
+              parent.invoke(work)
+          assert caught.exception.param.name == "sample"
+          assert caught.exception.ctx.command is work
+          assert len(runs) == 2 and click.get_current_context() is parent
+    preserve: |
+      import click
+
+      def unused():
+          raise AssertionError("Unexpected default lookup")
+
+      @click.command()
+      @click.option("--total", type=int, default=unused)
+      @click.option("--quiet", type=int, expose_value=False, default=unused)
+      def report(total):
+          return total
+
+      with click.Context(click.Command("queue")) as parent:
+          for total in (None, "07", 0):
+              assert parent.invoke(report, total=total) == total
+          assert parent.invoke(str.upper, "done") == "DONE"
+
+  - name: click-terminal-input-bytes
+    set: fifteenth
+    before: "2247b35ea1c47c727d7a06e51fa280e12a863ff6"
+    after: "f8c5a8efc17d01a9fb10bba961def4c3215ce369"
+    request: >
+      Our recorded terminal sessions contain raw Ctrl-D and Ctrl-Z bytes.
+      With CliRunner echo_stdin enabled, show each as ^D or ^Z followed
+      by a newline on either platform. Remove only those bytes from the
+      input the command receives, including inside a binary read. Keep
+      ordinary blank lines but omit an empty final record made solely of
+      those controls from readlines and iteration. Leave unrecorded
+      binary input unchanged.
+    example: |
+      import sys
+      import click
+      from click.testing import CliRunner
+
+      cmd = click.Command("read", callback=lambda: sys.stdin.buffer.read())
+      result = CliRunner(echo_stdin=True).invoke(cmd, input=b"one\n", standalone_mode=False)
+      assert result.stdout_bytes == result.return_value == b"one\n"
+    check: |
+      import sys
+      import click
+      from click.testing import CliRunner
+
+      data = b"a\x1a\x04b\n\n\xff\x04c\n\x1a\x04"
+      expected = b"a^Z\n^D\nb\n\n\xff^D\nc\n^Z\n^D\n"
+      lines = [b"ab\n", b"\n", b"\xffc\n"]
+      runner = CliRunner(echo_stdin=True)
+      def read_in_parts(f):
+          head = f.read1(4)
+          assert len(head) <= 4
+          return head + f.readline() + f.read()
+      for read, received in [
+          (lambda f: f.read(), b"".join(lines)),
+          (read_in_parts, b"".join(lines)),
+          (lambda f: f.readlines(), lines),
+          (list, lines),
+      ]:
+          cmd = click.Command("import", callback=lambda: read(sys.stdin.buffer))
+          result = runner.invoke(cmd, input=data, standalone_mode=False)
+          assert result.exit_code == 0 and result.stdout_bytes == expected
+          assert result.return_value == received
+      cmd = click.Command("preview", callback=lambda: sys.stdin.read())
+      result = runner.invoke(cmd, input=b"\x04", standalone_mode=False)
+      assert result.stdout_bytes == b"^D\n" and result.return_value == ""
+    preserve: |
+      import sys
+      import click
+      from click.testing import CliRunner
+
+      cmd = click.Command("import", callback=lambda: sys.stdin.buffer.read())
+      raw = b"\x00\x1a\x04\xff\n"
+      result = CliRunner().invoke(cmd, input=raw, standalone_mode=False)
+      assert result.return_value == raw and result.stdout_bytes == b""
+      ordinary = b"\x00^D\n^Z\t\x03\xff"
+      result = CliRunner(echo_stdin=True).invoke(cmd, input=ordinary, standalone_mode=False)
+      assert result.return_value == ordinary and result.stdout_bytes == ordinary
+
+  - name: click-group-classes
+    set: sixteenth
+    before: "dee49e50374abb2d77e98db74576f1f0fb4e4911"
+    after: "c4659126f7e7c77dcc107faff38d0caa9aa85b50"
+    request: >
+      Our plugin host uses custom command and group classes. Let a Group
+      set command_class and group_class as defaults for its command and
+      group decorators. Setting group_class to type should use that
+      group's own concrete class, including for deeper subgroups.
+      An explicit cls always wins. Each subgroup should apply its own
+      defaults to its children. Keep ordinary registration unchanged.
+    example: |
+      import click
+
+      class Task(click.Command):
+          pass
+
+      root = click.Group("tools")
+
+      @root.command("scan", cls=Task)
+      def check_files():
+          pass
+
+      assert root.commands["scan"] is check_files and isinstance(check_files, Task)
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      class Job(click.Command):
+          pass
+
+      class Plugin(click.Group):
+          command_class = Job
+          group_class = type
+
+      class Local(Plugin):
+          pass
+
+      root = click.Group("host")
+      root.group_class = Local
+
+      @root.group()
+      def storage():
+          pass
+
+      @storage.group("files")
+      def file_tools():
+          pass
+
+      @file_tools.command()
+      @click.option("--limit", type=int)
+      def list_files(limit):
+          click.echo(limit + 1)
+
+      assert type(storage) is type(file_tools) is Local
+      assert type(list_files) is Job
+      assert file_tools.commands["list-files"] is list_files
+      result = CliRunner().invoke(root, ["storage", "files", "list-files", "--limit", "9"])
+      assert result.output == "10\n" and result.exit_code == 0
+
+      @storage.command(cls=click.Command)
+      def local():
+          pass
+
+      @storage.group(cls=click.Group)
+      def external():
+          pass
+
+      @external.command()
+      def remote():
+          pass
+
+      assert type(local) is type(remote) is click.Command
+      assert type(external) is click.Group
+      assert type(storage.command()(lambda: None)) is Job
+    preserve: |
+      import click
+
+      class Plugin(click.Command):
+          pass
+
+      root = click.Group("tools")
+      cmd = Plugin("old")
+      root.add_command(cmd, name="existing")
+
+      @root.group()
+      def admin():
+          pass
+
+      @admin.command()
+      def view_log():
+          pass
+
+      assert root.commands == {"admin": admin, "existing": cmd}
+      assert type(admin) is click.Group and type(view_log) is click.Command
+      assert admin.commands == {"view-log": view_log}
+    next:
+      - request: >
+          Let us omit empty parentheses on command and group decorators,
+          both at module level and when registering children. Keep name
+          derivation, parameter decorators and the group's class choices.
+        check: |
+          import click
+          from click.testing import CliRunner
+
+          @click.group
+          def cli():
+              pass
+
+          @click.command
+          @click.argument("text")
+          def print_text(text):
+              click.echo(text)
+
+          assert isinstance(cli, click.Group) and isinstance(print_text, click.Command)
+          assert print_text.name == "print-text"
+          assert CliRunner().invoke(print_text, ["ready"]).output == "ready\n"
+
+          class Job(click.Command):
+              pass
+
+          class Branch(click.Group):
+              command_class = Job
+
+          cli.group_class = Branch
+
+          @cli.group
+          def build_tools():
+              pass
+
+          assert type(build_tools) is Branch
+
+          @build_tools.command
+          @click.option("--key")
+          def read_key(key):
+              click.echo(key)
+
+          assert type(read_key) is Job
+          result = CliRunner().invoke(cli, ["build-tools", "read-key", "--key", "a3"])
+          assert result.exit_code == 0 and result.output == "a3\n"
+
+  - name: click-invalid-default-help
+    set: sixteenth
+    before: "1b4915931c1b32ad1bcd043132a0831d71be3aa4"
+    after: "985ca1651be08747ce713eb52568f8c8a932131f"
+    request: >
+      Our saved profile still names a format we removed. Now even
+      --help fails. Show help with the original default when conversion
+      raises BadParameter, whether it came from the declaration or
+      default_map. Parameter.get_default should also return that raw
+      value during resilient parsing. Keep converting valid defaults.
+      Don't run factories for help, swallow unrelated exceptions or
+      leave a context in a different parsing mode. A real run must still
+      reject the bad value unless the user overrides it.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      cmd = click.Command("send", params=[
+          click.Option(["--port"], type=int, default="18", show_default=True)])
+      result = CliRunner().invoke(cmd, ["--help"])
+      assert result.exit_code == 0 and "18" in result.output
+    check: |
+      import click
+      from click.testing import CliRunner
+      from unittest import TestCase
+
+      opt = click.Option(["--format"], type=click.Choice(["tar", "zip"]),
+                         default="legacy", show_default=True)
+      cmd = click.Command("pack", params=[opt], callback=lambda format: format)
+      runner = CliRunner()
+      for config, old in [({}, "legacy"), ({"format": "retired"}, "retired")]:
+          page = runner.invoke(cmd, ["--help"], default_map=config)
+          assert page.exit_code == 0 and old in page.output
+          with click.Context(cmd, info_name="pack", default_map=config) as ctx:
+              assert old in cmd.get_help(ctx) and not ctx.resilient_parsing
+              with TestCase().assertRaises(click.BadParameter):
+                  opt.get_default(ctx)
+              ctx.resilient_parsing = True
+              assert opt.get_default(ctx) == old
+              assert old in cmd.get_help(ctx) and ctx.resilient_parsing
+              count = click.Argument(["count"], type=int, default="9")
+              assert count.get_default(ctx) == 9
+          failed = runner.invoke(cmd, default_map=config)
+          assert failed.exit_code == 2 and old in failed.output
+          fixed = runner.invoke(cmd, ["--format", "zip"], default_map=config, standalone_mode=False)
+          assert fixed.return_value == "zip"
+    preserve: |
+      import click
+      from unittest import TestCase
+
+      def load():
+          raise AssertionError("Help called the factory")
+
+      class Broken(click.ParamType):
+          name = "lookup"
+
+          def convert(self, value, param, ctx):
+              raise LookupError(value)
+
+      opt = click.Option(["--jobs"], type=int, default=load, show_default="from quota")
+      cmd = click.Command("send", params=[opt])
+      with click.Context(cmd, info_name="send") as ctx:
+          assert "from quota" in cmd.get_help(ctx)
+          cmd.params.append(click.Option(["--zone"], type=Broken(), default="west"))
+          for mode in (False, True):
+              ctx.resilient_parsing = mode
+              with TestCase().assertRaises(LookupError):
+                  cmd.get_help(ctx)
+              assert ctx.resilient_parsing is mode
+    next:
+      - request: >
+          We show defaults throughout a group, but one legacy option
+          sets show_default=False to keep its value out of help. Honor
+          each option's explicit setting ahead of the context's. Inherit
+          the group setting when omitted. Keep showing custom labels
+          in place of actual values.
+        check: |
+          import click
+          from click.testing import CliRunner
+
+          cmd = click.Command("send", params=[
+              click.Option(["--old"], type=int, default="legacy", show_default=False),
+              click.Option(["--name"], default="sender"),
+              click.Option(["--host"], default="gateway", show_default=True),
+              click.Option(["--port"], default="private", show_default="assigned")])
+          root = click.Group("mail", commands={"send": cmd})
+          for show in (True, False, True):
+              page = CliRunner().invoke(root, ["send", "--help"], show_default=show)
+              assert page.exit_code == 0 and "legacy" not in page.output
+              assert ("sender" in page.output) is show
+              assert "gateway" in page.output
+              assert "assigned" in page.output and "private" not in page.output
+
+  - name: click-path-objects
+    set: sixteenth
+    before: "1472e3d697215039f499cb0b51d8bea6a9aa3144"
+    after: "6d64ca5d0eab6df9a66e1c732dc52d1b68a41ae4"
+    request: >
+      Our CLI is moving to pathlib. Let click.Path return the requested
+      pathlib class through path_type for existing inputs, new output
+      names and the allowed dash. A path already in the requested type
+      should pass through unchanged when no resolution is needed.
+      Keep supporting str and bytes for filesystem paths, and apply
+      the usual file and directory checks.
+    example: |
+      import click
+
+      directory = click.Path(exists=True, file_okay=False, path_type=str)
+      assert directory.convert(".", None, None) == "."
+    check: |
+      from pathlib import Path, PurePosixPath
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.argument("source", type=click.Path(exists=True, dir_okay=False,
+                                              allow_dash=True, path_type=Path))
+      @click.option("--dest", type=click.Path(path_type=PurePosixPath))
+      def copy(source, dest):
+          paths.append((source, dest))
+
+      paths = []
+      source = Path("résumé.txt")
+      source.write_text("item")
+      runner = CliRunner()
+      for name in (str(source), "-"):
+          result = runner.invoke(copy, [name, "--dest", "out folder/new"])
+          assert result.exit_code == 0, result.exception
+          src, dest = paths[-1]
+          assert isinstance(src, Path) and src == Path(name)
+          assert type(dest) is PurePosixPath and dest == PurePosixPath("out folder/new")
+      assert click.Path(path_type=Path).convert(source, None, None) is source
+      assert click.Path(path_type=str).convert(source, None, None) == str(source)
+      assert click.Path(path_type=bytes).convert(source, None, None) == bytes(source)
+    preserve: |
+      from unittest import TestCase
+      import click
+
+      with open("index", "w") as file:
+          file.write("item")
+      for kind, wrong in [(click.Path(exists=True, file_okay=False), "index"),
+                          (click.Path(exists=True, dir_okay=False), "."),
+                          (click.Path(exists=True), "absent")]:
+          with TestCase().assertRaises(click.BadParameter) as caught:
+              kind.convert(wrong, None, None)
+          assert wrong in str(caught.exception)
+      assert click.Path(path_type=bytes).convert("index", None, None) == b"index"
+      assert click.Path(path_type=str).convert(b"index", None, None) == "index"
+      assert click.Path().convert("index", None, None) == "index"
+    next:
+      - request: >
+          We pass the parsed Path directly to click.open_file. Treat
+          Path("-") like the string dash for standard input and output,
+          including binary mode. Leave the streams open after the with
+          block. A path to a file named "-" in a subdirectory should
+          still open that file.
+        check: |
+          from pathlib import Path
+          import click
+          from click.testing import CliRunner
+
+          @click.command()
+          @click.argument("src", type=click.Path(allow_dash=True, path_type=Path))
+          def relay(src):
+              with click.open_file(src, "rb") as reader:
+                  data = reader.read()
+              with click.open_file(Path("-"), "wb") as writer:
+                  writer.write(data)
+              with click.open_file(Path("-"), "r") as reader:
+                  assert reader.read() == ""
+              with click.open_file(Path("-"), "w") as writer:
+                  writer.write("!")
+              click.echo("done")
+
+          result = CliRunner().invoke(relay, ["-"], input=b"\xffabc")
+          assert result.exit_code == 0 and result.stdout_bytes == b"\xffabc!done\n"
+          assert not Path("-").exists()
+          Path("out").mkdir()
+          with click.open_file(Path("out/-"), "w") as target:
+              target.write("local")
+          assert Path("out/-").read_text() == "local"

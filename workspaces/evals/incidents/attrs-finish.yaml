@@ -1,0 +1,637 @@
+repo: python-attrs/attrs
+source: src/attr
+cases:
+  - name: attrs-copied-keys
+    set: thirteenth
+    before: "8c00f755f9d91c06fbdd9a20e24d2c4663e6339d"
+    after: "d6a65fb89f8ac7868213f5cecdbec5b3611bfdca"
+    request: |
+      Copying our non-slotted keys with cache_hash=True loses their fields.
+      Keep the fields and the cached hash on a shallow copy. After a deep
+      copy or pickle round trip, compute the hash again on first use and
+      cache it as usual. Support frozen and mutable keys, including classes
+      that restore their own state with __setstate__.
+    example: |
+      import attr
+
+      @attr.s(frozen=True, cache_hash=True)
+      class Key:
+          name = attr.ib()
+
+      assert {Key("a"): 4}[Key("a")] == 4
+    check: |
+      import attr
+      import copy
+      import pickle
+
+      calls = []
+
+      @attr.s(hash=False)
+      class Part:
+          name = attr.ib()
+
+          def __hash__(self):
+              calls.append(self.name)
+              return hash(self.name)
+
+      @attr.s(frozen=True, cache_hash=True)
+      class Key:
+          part = attr.ib()
+
+      def reload(key):
+          return pickle.loads(pickle.dumps(key))
+
+      def check_copies(key):
+          calls.clear()
+          expected = hash(key)
+          same = copy.copy(key)
+          assert getattr(same, "part", None) is key.part
+          assert hash(same) == expected and calls == ["ink"]
+          for duplicate in (copy.deepcopy, reload):
+              calls.clear()
+              clone = duplicate(key)
+              assert clone == key and clone.part is not key.part and calls == []
+              assert hash(clone) == expected == hash(clone)
+              assert calls == ["ink"]
+          calls.clear()
+          assert hash(key) == expected and calls == []
+
+      check_copies(Key(Part("ink")))
+      fresh = reload(Key(Part("oil")))
+      assert fresh.part.name == "oil" and hash(fresh) == hash(Key(Part("oil")))
+
+      @attr.s(hash=True, cache_hash=True)
+      class Label:
+          part = attr.ib()
+
+          def __setstate__(self, state):
+              self.__dict__.update(state)
+              self.loaded = True
+
+      label = Label(Part("ink"))
+      check_copies(label)
+      assert reload(label).loaded and not hasattr(label, "loaded")
+    preserve: |
+      import attr
+      import pickle
+
+      @attr.s(slots=True, frozen=True, cache_hash=True)
+      class Ticket:
+          code = attr.ib()
+
+      ticket = Ticket(17)
+      store = {ticket: "paid"}
+      other = pickle.loads(pickle.dumps(ticket))
+      assert store[other] == "paid"
+      try:
+          other.code = 9
+      except attr.exceptions.FrozenInstanceError:
+          pass
+      else:
+          raise AssertionError("the restored ticket can be edited")
+    next:
+      - request: |
+          Our slotted keys also have a custom pickle format. Add
+          getstate_setstate to attr.s. False should leave our state
+          methods alone. True should generate both methods, even on
+          non-slotted classes with custom methods. Keep the current
+          defaults when the option is omitted.
+        check: |
+          import attr
+          import pickle
+
+          try:
+              @attr.s(slots=True, frozen=True, getstate_setstate=False)
+              class Token:
+                  number = attr.ib()
+
+                  def __getstate__(self):
+                      return {"id": str(self.number)}
+
+                  def __setstate__(self, state):
+                      object.__setattr__(self, "number", int(state["id"]))
+          except TypeError as error:
+              raise AssertionError("cannot opt out of generated pickle methods") from error
+
+          token = Token(21)
+          assert token.__getstate__() == {"id": "21"}
+          assert pickle.loads(pickle.dumps(token)) == token
+
+          @attr.s(getstate_setstate=True, frozen=True, cache_hash=True)
+          class Key:
+              name = attr.ib()
+
+              def __getstate__(self):
+                  raise AssertionError("the old writer still runs")
+
+              def __setstate__(self, state):
+                  raise AssertionError("the old reader still runs")
+
+          key = Key("tea")
+          index = {key: 17}
+          assert index[pickle.loads(pickle.dumps(key))] == 17
+
+  - name: attrs-sort-versions
+    set: thirteenth
+    before: "baa8f8c5b2b3698b40d4c72809e9757e4f75062f"
+    after: "aefdb117facde35327d4dbd64564197a5a15277b"
+    request: |
+      Our catalog compares revision strings as numbers and sorts them
+      newest first. Let a field take separate one-argument key functions
+      for eq and order without changing its stored value. Use the equality
+      key for ordering too when order is omitted. A callable cmp should
+      apply to both. Keep field exclusions and inherited keys working.
+      Expose the functions as eq_key and order_key on Attribute.
+    example: |
+      import attr
+
+      @attr.s(order=True)
+      class Issue:
+          revision = attr.ib()
+          note = attr.ib(eq=False)
+
+      assert Issue(2, "old") == Issue(2, "updated")
+      assert Issue(1, "old") < Issue(2, "updated")
+    check: |
+      import attr
+
+      def newest(value):
+          return -int(value)
+
+      @attr.s(order=True)
+      class Volume:
+          name = attr.ib(eq=str.casefold)
+
+      @attr.define(order=True)
+      class Issue(Volume):
+          revision: str = attr.field(eq=int, order=newest)
+          cover: str = attr.field(eq=str.lower, order=False)
+          note: str = attr.field(eq=False)
+
+      a = Issue("Art", "006", "RED", "one")
+      b = Issue("aRT", "6", "red", "two")
+      assert a == b
+      assert a <= b and a >= b
+      other = attr.evolve(a, cover="blue")
+      assert a != other and not (a < other or a > other)
+      older = attr.evolve(b, revision="2")
+      later_title = Issue("books", "50", "red", "")
+      assert a != older and a < older < later_title and older > b
+      assert a.revision == "006" and a.name == "Art"
+      columns = attr.fields(Issue)
+      assert columns.name.order_key is str.casefold
+      assert columns.revision.eq_key is int and columns.revision.order_key is newest
+      assert columns.cover.order_key is None
+
+      @attr.s(order=True)
+      class Shelf:
+          code = attr.ib(cmp=int)
+
+      assert Shelf("02") == Shelf("2") < Shelf("10")
+      try:
+          Issue("art", "draft", "red", "") < a
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("invalid revision sorted as text")
+    preserve: |
+      import attr
+
+      @attr.s(order=True)
+      class Entry:
+          code = attr.ib()
+          color = attr.ib(order=False)
+
+      assert Entry("10", "r") < Entry("2", "r")
+      assert Entry("2", "r") != Entry("2", "b")
+      assert Entry("2", "b") >= Entry("2", "r")
+      assert Entry("2", "r").__eq__(("2", "r")) is NotImplemented
+      for options in (dict(cmp=True, eq=False), dict(eq=False, order=True)):
+          try:
+              attr.ib(**options)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("conflicting comparison settings accepted")
+
+  - name: attrs-deep-traces
+    set: thirteenth
+    before: "44b6c98f80706a7f18e177ec2b4923ed6064dae8"
+    after: "e0183cdd8565ed6b1c72478c34f2ee83689abe33"
+    request: |
+      Logging a long chain of records raises RecursionError even though
+      there is no cycle. In generated reprs from attr.s and attr.define,
+      show ... for the part that runs too deep. Keep the surrounding
+      fields readable, including later siblings. We should be able to
+      print the same records normally after shortening the chain.
+      Let other formatting errors reach the caller.
+    example: |
+      import attr
+
+      @attr.define
+      class Step:
+          parent: object
+
+      step = Step(None)
+      step.parent = step
+      assert repr(step) == "Step(parent=...)"
+    check: |
+      import attr
+      import sys
+
+      @attr.s
+      class Link:
+          prev = attr.ib()
+
+      @attr.define
+      class Trace:
+          label: str
+          chain: object
+          last: object
+
+      for build in (Link, lambda prev: Trace("inner", prev, None)):
+          end = Link(1)
+          branch = end
+          for _ in range(sys.getrecursionlimit() + 1):
+              branch = build(branch)
+          root = Trace("start", branch, end)
+          try:
+              text = repr(root)
+          except RecursionError as error:
+              raise AssertionError("deep log entry failed") from error
+          assert text.startswith("Trace(label='start', chain=")
+          assert "..." in text and text.endswith(", last=Link(prev=1))")
+          assert repr(end) == "Link(prev=1)"
+          root.chain = end
+          assert repr(root) == "Trace(label='start', chain=Link(prev=1), last=Link(prev=1))"
+    preserve: |
+      import attr
+
+      failure = ValueError("missing unit")
+
+      def display(number):
+          if number is None:
+              raise failure
+          return f"{number} kg"
+
+      @attr.s
+      class Load:
+          child = attr.ib()
+          weight = attr.ib(repr=display)
+          notes = attr.ib(repr=False)
+
+      cargo = Load(None, None, "draft")
+      cargo.child = cargo
+      try:
+          repr(cargo)
+      except ValueError as error:
+          assert error is failure
+      else:
+          raise AssertionError("missing unit went unreported")
+      cargo.weight = 3
+      assert repr(cargo) == "Load(child=..., weight=3 kg)"
+
+  - name: attrs-frozen-descendants
+    set: fourteenth
+    before: "48755905ee8088da927a6dc583d4962f7ca16b9b"
+    after: "504eefe91fc49c761572b0a855479775fb6498a8"
+    request: |
+      Our immutable records fail to load unless we explicitly turn off
+      assignment hooks. Let attr.define(frozen=True) and attr.define
+      subclasses of frozen classes work with their defaults. Inherited
+      and new fields should stay frozen. Keep construction validation
+      and reject explicit assignment hooks on frozen records with
+      ValueError. Mutable records should still validate edits by default.
+    example: |
+      import attr
+
+      @attr.frozen
+      class Rate:
+          cents: int
+
+      assert attr.evolve(Rate(40), cents=50) == Rate(50)
+    check: |
+      import attr
+
+      try:
+          @attr.define(frozen=True, slots=False)
+          class Price:
+              amount: int = attr.field(validator=attr.validators.instance_of(int))
+
+          @attr.define
+          class Quote(Price):
+              unit: str
+
+          @attr.define(auto_attribs=True)
+          class Offer(Quote):
+              count: int = attr.field(converter=int)
+      except ValueError as error:
+          raise AssertionError("frozen catalog entries cannot load") from error
+
+      offer = Offer(50, "box", "3")
+      for key in ("amount", "unit", "count"):
+          try:
+              setattr(offer, key, 0)
+          except attr.exceptions.FrozenInstanceError:
+              pass
+          else:
+              raise AssertionError(f"{key} became writable")
+      assert attr.astuple(offer) == (50, "box", 3)
+      try:
+          attr.evolve(offer, amount="free")
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("constructor skipped base validation")
+
+      @attr.frozen
+      class Rule:
+          name: str
+
+      @attr.define(slots=False)
+      class Special(Rule):
+          active: bool
+
+      special = Special("sale", True)
+      try:
+          del special.active
+      except attr.exceptions.FrozenInstanceError:
+          pass
+      else:
+          raise AssertionError("inherited freeze allowed deletion")
+
+      try:
+          @attr.define(on_setattr=attr.setters.validate)
+          class Editable(Price):
+              note: str
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("explicit hook silently discarded")
+    preserve: |
+      import attr
+
+      @attr.define
+      class Draft:
+          qty: int = attr.field(validator=attr.validators.instance_of(int))
+
+      draft = Draft(3)
+      try:
+          draft.qty = "many"
+      except TypeError:
+          assert draft.qty == 3
+      else:
+          raise AssertionError("mutable validation was disabled")
+      draft.qty = 7
+      assert draft.qty == 7
+
+      @attr.define(on_setattr=attr.setters.NO_OP)
+      class Import:
+          qty: int = attr.field(validator=attr.validators.instance_of(int))
+
+      row = Import(3)
+      row.qty = "pending"
+      assert row.qty == "pending"
+    next:
+      - request: |
+          A field shared by editable and frozen records opts out of
+          assignment hooks with on_setattr=attr.setters.NO_OP. Allow
+          that field on frozen classes, including inherited ones.
+          Still validate on construction, prevent edits and reject
+          fields with actual assignment hooks.
+        check: |
+          import attr
+
+          try:
+              @attr.frozen
+              class Item:
+                  code: int = attr.field(on_setattr=attr.setters.NO_OP,
+                                         validator=attr.validators.instance_of(int))
+
+              @attr.define
+              class Line(Item):
+                  units: int = attr.field(on_setattr=attr.setters.NO_OP)
+          except ValueError as error:
+              raise AssertionError("field opt-out prevents freezing") from error
+
+          row = Line(7, 2)
+          try:
+              row.code = 3
+          except attr.exceptions.FrozenInstanceError:
+              assert row.code == 7
+          else:
+              raise AssertionError("field opt-out allowed a write")
+          try:
+              Line("bad", 2)
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("field opt-out skipped initial validation")
+          try:
+              @attr.frozen
+              class Bad:
+                  code: int = attr.field(on_setattr=attr.setters.validate)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("accepted an assignment hook")
+
+  - name: attrs-lazy-mappings
+    set: fourteenth
+    before: "6879ffd11d9c382782008a515e78765e46c178d6"
+    after: "cbaef3f8f5ec3d6049b42c8c27f542c1571bb4c8"
+    request: |
+      Our index importer checks keys before fetching expensive values.
+      Let attr.validators.deep_mapping omit either key_validator or
+      value_validator, including by passing None. A key-only check must
+      never fetch values. Run the optional mapping check first. Raise
+      ValueError at setup when both entry checks are missing, even with
+      a mapping check. Keep rejecting non-callable validators.
+    example: |
+      import attr
+      from attr import validators as v
+
+      @attr.define
+      class Index:
+          items: dict = attr.field(validator=v.deep_mapping(
+              v.instance_of(str), v.instance_of(int)))
+
+      assert Index({"a": 1}).items["a"] == 1
+    check: |
+      import attr
+      from attr import validators as v
+      from collections.abc import Mapping
+
+      class Remote(Mapping):
+          def __init__(self, *keys):
+              self.keys_to_fetch = keys
+
+          def __iter__(self):
+              return iter(self.keys_to_fetch)
+
+          def __len__(self):
+              return len(self.keys_to_fetch)
+
+          def __getitem__(self, key):
+              raise AssertionError("key validation fetched a value")
+
+      class ValidKey:
+          def __bool__(self):
+              return False
+
+          def __call__(self, obj, field, value):
+              if not value.isalpha():
+                  raise ValueError(value)
+
+      try:
+          keys = v.deep_mapping(ValidKey(), mapping_validator=v.instance_of(Remote))
+          values = v.deep_mapping(value_validator=v.instance_of(int))
+      except TypeError as error:
+          raise AssertionError("both validators are still required") from error
+
+      @attr.define
+      class Index:
+          pages: Remote = attr.field(validator=keys)
+          sizes: dict = attr.field(validator=values)
+
+      pages = Remote("alpha", "beta")
+      sizes = {1: 8, "old": 2}
+      index = Index(pages, sizes)
+      for name, invalid, failure in (
+          ("pages", Remote("alpha", "bad2"), ValueError),
+          ("pages", {"bad2": 2}, TypeError),
+          ("sizes", {1: 8, "old": None}, TypeError),
+      ):
+          try:
+              setattr(index, name, invalid)
+          except failure:
+              assert index.pages is pages and index.sizes is sizes
+          else:
+              raise AssertionError(f"accepted invalid {name}")
+      index.sizes = {None: 3}
+      attr.validate(index)
+      v.deep_mapping(None, v.instance_of(int))(index, attr.fields(Index).sizes, index.sizes)
+      for options in ({}, {"mapping_validator": v.instance_of(dict)}):
+          try:
+              v.deep_mapping(**options)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("mapping has no entry checks")
+      for key, value in ((False, None), (None, 42)):
+          try:
+              v.deep_mapping(key, value)
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("invalid validator accepted")
+    preserve: |
+      import attr
+      from attr import validators as v
+
+      checked = []
+
+      def record(obj, field, value):
+          checked.append((obj, field.name, value))
+
+      @attr.define
+      class Data:
+          rows: dict = attr.field(validator=v.deep_mapping(
+              record, record, v.instance_of(dict)))
+
+      table = Data({"a": 3, "b": 4})
+      assert checked == [(table, "rows", item) for item in ("a", 3, "b", 4)]
+      checked.clear()
+      try:
+          table.rows = [1, 2]
+      except TypeError:
+          assert checked == [] and table.rows == {"a": 3, "b": 4}
+      else:
+          raise AssertionError("container check skipped")
+
+  - name: attrs-constructor-hints
+    set: fourteenth
+    before: "78335e9b49eff2eaf2dc31d0bcc3caa0169cfc60"
+    after: "1499c77e79315ef8c5c98c088dc3ef99bdba72b4"
+    request: |
+      Our plugin loader calls typing.get_type_hints on generated
+      constructors. String annotations that refer to names in the
+      record's module raise NameError. Resolve those names for __init__
+      and __attrs_init__, including converter input annotations. Two
+      plugins can use the same name for different types. Let records
+      with unresolved names load and accept caller-supplied namespaces.
+    example: |
+      import attr
+      from typing import get_type_hints
+
+      @attr.define
+      class Event:
+          code: "int"
+
+      assert get_type_hints(Event.__init__)["code"] is int
+    check: |
+      import attr
+      import sys
+      from types import ModuleType
+      from typing import get_type_hints
+
+      def plugin(name, kind, source):
+          schema = ModuleType(name)
+          sys.modules[name] = schema
+          schema.Payload = kind
+          schema.Source = source
+
+          def parse(data: "Source"):
+              return int(data)
+
+          @attr.define
+          class Event:
+              __module__ = name
+              _body: "Payload"
+              seq: int = attr.field(converter=parse, kw_only=True)
+
+          @attr.s(init=False)
+          class Batch:
+              __module__ = name
+              items = attr.ib(type="list[Payload]")
+
+              def __init__(self, *items):
+                  self.__attrs_init__(list(items))
+
+          return Event, Batch
+
+      text, bundle = plugin("notes", str, bytes)
+      binary, archive = plugin("photos", bytes, str)
+      for event, batch, kind, source in (
+          (text, bundle, str, bytes),
+          (binary, archive, bytes, str),
+          (text, bundle, str, bytes),
+      ):
+          try:
+              hints = get_type_hints(event.__init__)
+              grouped = get_type_hints(batch.__attrs_init__)
+          except NameError as error:
+              raise AssertionError("constructor cannot see plugin types") from error
+          assert hints["body"] is kind and hints["seq"] is source
+          assert grouped["items"] == list[kind]
+          row = event(body=kind(), seq=b"9" if source is bytes else "9")
+          assert batch(row._body).items == [kind()] and row.seq == 9
+    preserve: |
+      import attr
+      from typing import get_type_hints
+
+      @attr.define
+      class Draft:
+          __module__ = "unregistered_plugin"
+          tag: "Later"
+          labels: list = attr.field(factory=list)
+
+      assert Draft(1).labels == []
+      try:
+          get_type_hints(Draft.__init__)
+      except NameError:
+          pass
+      else:
+          raise AssertionError("unresolved type silently lost")
+      hints = get_type_hints(Draft.__init__, localns={"Later": int})
+      assert hints["tag"] is int and hints["labels"] is list

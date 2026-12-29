@@ -136,8 +136,10 @@ same command needs no new model answer. The run is recorded like a review, and `
 The author talks to one agent. The coordinator has three jobs. Each takes one question
 and returns a typed answer.
 
-- It groups findings that share a fix. When contracts require incompatible outcomes,
-  it shows both requirements and asks the owner to choose. The
+- It groups findings that share a fix. If contracts require incompatible outcomes
+  for one case, it keeps the agreed requirements and asks the owner to choose.
+  Tenet checks that no finding appears in two groups before saving the answer.
+  If the coordinator cannot correct an overlap, the review stays unfinished. The
   [grader](../workspaces/evals/src/grade.ts) checks what the author sees separately
   from the findings that went into it.
 - It answers questions and sends corrections and exceptions to a fresh checker
@@ -218,8 +220,10 @@ If an author disproves part of a finding, the checker must show what still
 breaks the same rule in the same operation. Tenet replaces the explanation and
 “Done when” in the finding and the saved review. It drops the old title and
 supporting quote unless the checker supplies them again. The finding keeps
-its number and reply history. “Narrowed” records the correction and “Refused”
-records a rejected reason. Only the current report tells the author what to fix.
+its number and reply history. For each open finding with a reply, the report
+shows only the latest checker explanation. “Narrowed” marks a correction and
+“Refused” a rejected reason. After two consecutive refusals on every finding
+in an issue, Tenet suggests fixing it or asking the owner.
 
 After an edit, fresh reviewers read earlier decisions, start with the repair
 and check the whole assignment. For the same base and scope, reviewers and

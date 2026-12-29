@@ -1,145 +1,81 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Get started · Tenet</title>
-    <meta name="description" content="Install Tenet, add your first contracts and review a change." />
-    <link rel="icon" href="/favicon.svg" />
-    <link rel="stylesheet" href="/style.css" />
-    <script defer src="/site.js"></script>
-  </head>
-  <body class="docs">
-    <a class="skip" href="#content">Skip to content</a>
-    <header>
-      <div>
-        <a class="wordmark" href="/">tenet</a>
-        <nav aria-label="Main">
-          <a href="/start">Docs</a><a href="https://github.com/macromackie/tenet">GitHub ↗</a>
-        </nav>
-      </div>
-    </header>
-    <nav class="topics" aria-label="Topics">
-      <a href="/start" aria-current="page">Get started</a><a href="/contracts">Contracts</a
-      ><a href="/how-it-works">How it works</a><a href="/commands">Commands</a>
-    </nav>
-    <main id="content">
-      <h1>Get started</h1>
-      <p>Install Tenet, add a few rules to your repository and review a change.</p>
-      <h2>What you need</h2>
-      <ul>
-        <li><a href="https://git-scm.com">Git</a> and a repository to use it in.</li>
-        <li>A connection to <a href="https://openrouter.ai">OpenRouter</a> and a valid API key.</li>
-        <li>macOS or Linux with glibc.</li>
-        <li><a href="https://mise.jdx.dev">mise</a> or curl, to install Tenet.</li>
-      </ul>
-      <p>
-        During review, models receive your change, excerpts from files your contracts link to and the code
-        they look up through OpenRouter. Model calls cost money.
-      </p>
-      <h2>Install</h2>
-      <pre><code><span class="command">mise</span> <span class="value">use</span> <span class="option">-g</span> <span class="value">github:macromackie/tenet</span></code></pre>
-      <p>This installs one executable. Leave out <code>-g</code> to pin Tenet for one repository.</p>
-      <p>
-        mise skips releases less than a day old by default. To install this release now, run
-        <code>mise use -g github:macromackie/tenet@2.8.0</code>.
-      </p>
-      <p>
-        Without mise, <code>curl -fsSL https://tenet-contracts.com/install.sh | sh</code> puts the newest
-        Tenet in <code>~/.local/bin</code>.
-      </p>
-      <h2>Set your key</h2>
-      <pre><code><span class="command">export</span> <span class="value">OPENROUTER_API_KEY=your-key</span></code></pre>
-      <p>
-        Every command except <code>--help</code> and <code>--version</code> needs
-        <a href="/commands#key">this key</a> and access to OpenRouter, including <code>tenet init</code>.
-      </p>
-      <h2>Add contracts</h2>
-      <p>In your repository, add six starter contracts. Existing files stay intact.</p>
-      <pre class="out"><strong>$ tenet init
-</strong><span class="ok">Added 6 contracts in .contracts/.
-</span><span>Run tenet rules to see what applies. Edit a file, then run tenet.
-</span></pre>
-      <p>
-        Run <code>tenet rules</code> with a path you plan to edit. Keep the rules that fit and
-        <a href="/contracts">add your own</a>. In this example the shop added a rule that only the queue
-        retries.
-      </p>
-      <h2>Review a change</h2>
-      <p>
-        Fix known mistakes first. Run <code>tenet</code> on the whole change, including uncommitted work. Run
-        any remaining checks alongside it if they leave the reviewed files unchanged.
-      </p>
-      <p>
-        Here the queue tries each delivery up to three times. We added retries to the sender too. Before
-        reading the report, check that repeated HTTP 503s lead to failure after three requests and immediate
-        success takes one. Reuse test results that still cover this draft.
-      </p>
-      <pre class="out"><strong>$ tenet
-</strong><span>1 open issue · 6 contracts · whole change since main · 1 file · 16s · $0.04 · tree baf2772
+<h1>Get started</h1>
+<h2 id="install">Install</h2>
+<p>Use <a href="https://mise.jdx.dev">mise</a> or <a href="#other">install with curl</a>.</p>
+<pre><code><span class="command">mise</span> <span class="value">use</span> <span class="option">-g</span> <span class="value">github:macromackie/tenet</span></code></pre>
+<h2 id="agent">Set up your agent</h2>
+<p id="key">
+  Set your <a href="https://openrouter.ai/settings/keys">OpenRouter key</a> in the shell that runs Tenet.
+</p>
+<pre><code><span class="command">export</span> <span class="value">OPENROUTER_API_KEY=your-key</span></code></pre>
+<p>
+  In your Git repository, add starter rules to <code>.contracts/</code> or
+  <a href="/contracts">write your own</a>.
+</p>
+<pre><code><span class="command">tenet</span> init</code></pre>
+<p>Add this to <code>AGENTS.md</code> or the instructions your agent reads.</p>
+<pre><code>Run `tenet rules &lt;path&gt;` before editing.
+Start `tenet` when the diff is ready. Run remaining tests
+alongside it. Write temporary tests outside the checkout.
+Read the full report before editing again.
+
+Fix related issues together, then run `tenet` once.
+For questions or exceptions, use
+`tenet reply "&lt;issue number and reason&gt;"` instead.
+It checks edits too. Rerun failing tests in parallel.
+
+Before undoing a fix or changing a test, check the request
+and original behavior. If advice conflicts, reply once with
+evidence. Leave unresolved choices open for the owner.
+
+Finish when the whole diff passes and your tests agree.</code></pre>
+<p>
+  Install agent skills for
+  <a href="https://github.com/macromackie/tenet/blob/main/skills/tenet/SKILL.md">reviewing a diff</a>,
+  <a href="https://github.com/macromackie/tenet/blob/main/skills/write-contracts/SKILL.md"
+    >writing contracts</a
+  >
+  and
+  <a href="https://github.com/macromackie/tenet/blob/main/skills/reshape/SKILL.md">rethinking a design</a>.
+</p>
+<h2 id="review">Review a change</h2>
+<p>
+  Edit a file covered by a contract and run <code>tenet</code>. This example uses the
+  <a href="/contracts#example">mail contract</a>.
+</p>
+<pre class="out"><strong>$ tenet
+</strong><span class="meta"><b class="no">1 open issue</b> · 6 contracts · whole change since main · 1 file · 15s · $0.04 · tree ee5718f
 </span><span>
-</span><span class="no">1. Keep mail retries in the queue
+</span><span class="no">1. send retries instead of leaving retries to deliver
 </span><span class="place">   src/mail/send.ts:2
 </span><span class="code">   &gt; for (let attempt = 1; ; attempt++) {
-</span><span>   The worker counts each send() call as one delivery attempt, but send() now retries non-OK
-</span><span>   responses itself, duplicating the queue’s retry policy. Persistent HTTP 503s cause nine POSTs
-</span><span>   instead of three, and lowering the queue limit to one would still leave three POSTs within a
-</span><span>   single call.
-</span><span>   Done when: Each send() call makes exactly one POST, resolves on an OK response, and propagates
-</span><span>   non-OK responses and fetch rejections as failures, so the queue alone retries, stopping after
-</span><span>   one POST on immediate success or two when the first fails and the second succeeds, and throwing
-</span><span>   after three consecutive failures without a fourth POST even if it would succeed.
-</span><span>   only-the-queue-retries · no-option-without-a-caller · one-way-to-do-each-job · code-reads-as-expected · every-file-has-a-home
+</span><span class="prose">   send retries non-OK responses before reporting failure, even though deliver owns retries. If
+   every response is HTTP 503, a direct send makes three POSTs, and deliver calls send three times
+   for a total of nine POSTs instead of three.
+</span><span class="prose">   <b class="ok">Done when:</b> Each call to send makes one POST, resolves on an OK response, and rejects on a non-OK
+   response or a fetch rejection. On every job, deliver stops at the first success or reports
+   persistent failure after three POSTs.
+</span><span class="meta">   only-the-queue-retries · every-file-has-a-home · one-way-to-do-each-job · no-option-without-a-caller
 </span><span>
-</span><span>After editing, run tenet. A reply also checks your edits.
-</span><span>To explain an exception, run tenet reply "1 is fine because ..."
+</span><span>After editing, run tenet.
+</span><span>For a question or exception, <b class="code">tenet reply "1 ..."</b> also checks your edits.
 </span></pre>
-      <p>
-        Trace who retries a failed delivery. Here we removed the sender’s loop. Check a failed connection too.
-        The sender should report both kinds of failure so the queue can retry.
-      </p>
-      <p>
-        Fix related problems together. Check the diff. Run <code>tenet</code> once for the batch alongside
-        affected tests. To ask a question, correct a claim or explain an exception, use
-        <a href="/how-it-works#reply"><code>tenet reply</code></a> instead. It checks edits too.
-      </p>
-      <pre class="out"><strong>$ tenet reply "I removed the loop. Where do failed jobs retry now?"
+<h3>Fix and recheck</h3>
+<p>
+  Remove the sender’s retry loop. To ask a question while checking the fix, use
+  <a href="/how-it-works#reply"><code>tenet reply</code></a
+  >.
+</p>
+<pre class="out"><strong>$ tenet reply "I removed the loop. Where do failed jobs retry now?"
 </strong><span>
-</span><span>Failed jobs retry in `deliver()` in `src/queue/worker.ts`. It calls `send()` again if it throws,
-</span><span>stops on success, and rethrows the error on the third failed attempt.
-</span><span class="ok">Issue 1 fixed · ✓ All 6 contracts passed · whole change since main · 1 file · 6s · $0.01 · tree 491f636
+</span><span class="answer">Failed jobs retry in <b class="code">`deliver()`</b> (<b class="place">`src/queue/worker.ts:3–9`</b>), as required by the queue-only
+retry rule. <b class="code">`send()`</b> makes one POST per call and rejects on a non-OK response or fetch error;
+<b class="code">`deliver()`</b> stops on success or rethrows the third failure.
+</span><span class="meta"><b class="ok">Issue 1 fixed · ✓ All 6 contracts passed</b> · whole change since main · 1 file · 8s · $0.01 · tree f7426c0
 </span></pre>
-      <p>
-        A reply keeps the last review’s paths and comparison. Check that the review covers the whole change.
-        If a test still fails, try the same input on the current files. Once Tenet passes and your checks
-        confirm the request, finish. Include the summary and accepted reasons in your pull request. See
-        <a href="/commands#exits">exit codes</a> for unfinished reviews.
-      </p>
-      <h2>Tell your coding agent</h2>
-      <p>Add these instructions to <code>AGENTS.md</code> or the file your agent reads.</p>
-      <pre><code>Run tenet rules &lt;path&gt; before editing. Fix known mistakes before review.
-Run tenet alongside remaining checks that leave the reviewed files unchanged.
-Check the request and a nearby working case before reading the full report.
-Reuse valid test results. Keep examples and owner decisions across reports.
-Check what could still fail after the obvious fix. Keep deliberate differences.
-Trace affected callers and fix related issues together. Check the diff.
-Run tenet once for the batch alongside affected tests.
-For questions, corrections or exceptions, use tenet reply instead.
-It checks edits too. Follow the latest “Done when”.
-Finish when the whole change passes and your checks confirm the request.
-If a dispute repeats without new evidence, leave it open and tell the owner what decision remains.</code></pre>
-      <p>
-        There are also three skills that you can copy to where your agents look for theirs.
-        <a href="https://github.com/macromackie/tenet/blob/main/skills/tenet/SKILL.md">tenet</a> explains the
-        review loop.
-        <a href="https://github.com/macromackie/tenet/blob/main/skills/write-contracts/SKILL.md"
-          >write-contracts</a
-        >
-        helps you test a rule.
-        <a href="https://github.com/macromackie/tenet/blob/main/skills/reshape/SKILL.md">reshape</a> is for
-        finding a better design and moving to it step by step.
-      </p>
-    </main>
-    <footer><a href="https://github.com/macromackie/tenet">GitHub ↗</a><span>Tenet</span></footer>
-  </body>
-</html>
+<h2 id="other">Other install options</h2>
+<p>Install the latest release in <code>~/.local/bin</code> with curl.</p>
+<pre><code><span class="command">curl</span> <span class="option">-fsSL</span> https://tenet-contracts.com/install.sh | sh</code></pre>
+<p>
+  To pin a release, use <code>mise use -g github:macromackie/tenet@2.9.0</code>. Omit <code>-g</code>
+  to pin it for this repository. By default, mise skips releases less than a day old.
+</p>

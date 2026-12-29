@@ -1,0 +1,370 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: itertools-expiring-readings
+    set: eleventh
+    before: "306aa37b5134096822d221741eab9da08d8779ef"
+    after: "5c8336c5f3a7cbc07fd1d1d4a85cd1d833218bfd"
+    request: |
+      After a price change our running_median still reflects hours of
+      old quotes. Add a keyword-only window for the last N observations.
+      Emit one median per quote, including while the window fills. Count
+      repeated quotes separately and keep exact prices exact. Read one live
+      quote per request, starting with the first next(). The width can be
+      an integer-like object supporting __index__.
+      With no window or None keep the cumulative behavior.
+    example: |
+      from more_itertools import running_median
+      assert list(running_median(iter([3, 7, 2]))) == [3, 5, 3]
+    check: |
+      from decimal import Decimal
+      from statistics import median
+      from unittest import TestCase
+      from more_itertools import running_median
+      class Three:
+          def __index__(self):
+              return 3
+      prices = [Decimal(x) / 100 for x in (38, 38, 51, 60, 19, 19, 70, 31, 60)]
+      try:
+          medians = running_median(iter([1, 3, 5, 7]), window=Three())
+      except TypeError:
+          raise AssertionError("cannot limit the median to recent quotes") from None
+      assert list(medians) == [1, 2, 3, 5]
+      def feed(seen):
+          for price in prices:
+              seen.append(price)
+              yield price
+      for width in (1, 2, 3, 4, 12):
+          seen = []
+          stream = running_median(feed(seen), window=width)
+          assert not seen
+          for end in range(1, len(prices) + 1):
+              value = next(stream)
+              assert seen == prices[:end]
+              assert isinstance(value, Decimal)
+              assert value == median(seen[-width:])
+          assert list(stream) == []
+      assert list(running_median([], window=1)) == []
+      assert list(running_median([2, 7, 9], window=None)) == [2, 4.5, 7]
+      with TestCase().assertRaises(TypeError):
+          list(running_median(prices, 2))
+      with TestCase().assertRaises(TypeError):
+          list(running_median(prices, window=2.5))
+    preserve: |
+      from fractions import Fraction
+      from statistics import median
+      from more_itertools import running_median
+      data = [Fraction(n, 7) for n in (5, 3, 7, 2, 3, 3, 1)]
+      expected = [median(data[:i]) for i in range(1, len(data) + 1)]
+      assert list(running_median(iter(data))) == expected
+      assert list(running_median([])) == []
+    next:
+      - request: |
+          Our alert rule now requires a minimum sample count. Add a
+          keyword-only min_count, default 1. Until that many readings
+          arrive, emit None for each reading. Support the same integer
+          protocol for both limits. Reject nonpositive limits and a
+          min_count above the window with ValueError before reading.
+        check: |
+          from unittest import TestCase
+          from more_itertools import running_median
+          class Two:
+              def __index__(self):
+                  return 2
+          source = iter([7, 2, 1, 8, 8])
+          try:
+              stream = running_median(source, window=3, min_count=Two())
+          except TypeError:
+              raise AssertionError("missing minimum sample count") from None
+          assert next(stream) is None
+          assert list(stream) == [4.5, 2, 2, 8]
+          assert list(running_median([3, 5], min_count=3)) == [None, None]
+          stream = running_median([1, 5, 9], window=Two(), min_count=2)
+          assert list(stream) == [None, 3, 7]
+          for width, minimum in [(None, 0), (-1, 1), (0, 1), (2, -1), (1, 2)]:
+              source = iter([1, 2])
+              with TestCase().assertRaises(ValueError):
+                  list(running_median(source, window=width, min_count=minimum))
+              assert next(source) == 1
+          with TestCase().assertRaises(TypeError):
+              list(running_median([1], min_count=1.5))
+
+  - name: itertools-equal-seat-labels
+    set: eleventh
+    before: "45b6bf81e12613bdefb23c2ab888c4dd0deb6212"
+    after: "e39ae39c0af6c9fde93062d3084c8b967a171508"
+    request: |
+      derangements loses valid seat swaps when two tickets carry the
+      same label. Only a ticket staying in its original slot disqualifies
+      an arrangement. A label can even be the same object on two tickets.
+      Keep the input objects and the order and multiplicity we'd see
+      when permuting ticket positions. We also use r to reassign just
+      the first few seats. Labels need no comparison or hashing.
+    example: |
+      from more_itertools import derangements
+      assert list(derangements(iter("AB"))) == [("B", "A")]
+    check: |
+      from itertools import permutations
+      from more_itertools import derangements
+      shared = ["guest"]
+      assert list(derangements([shared, shared])) == [(shared, shared)]
+      class Ticket:
+          def __eq__(self, other):
+              raise AssertionError("labels are opaque")
+      for labels in ([shared, ["guest"], shared, []], [Ticket(), Ticket(), Ticket()]):
+          ids = tuple(map(id, labels))
+          for size in (1, 2, len(labels), None):
+              expected = [
+                  tuple(ids[i] for i in seats)
+                  for seats in permutations(range(len(labels)), size)
+                  if all(i != slot for slot, i in enumerate(seats))
+              ]
+              actual = derangements(iter(labels), r=size)
+              assert [tuple(map(id, row)) for row in actual] == expected
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import derangements
+      assert list(derangements("ABC", 2)) == [("B", "A"), ("B", "C"), ("C", "A")]
+      assert list(derangements([], 0)) == [()]
+      assert list(derangements(["a"])) == []
+      assert list(derangements("AB", 3)) == []
+      with TestCase().assertRaises(ValueError):
+          list(derangements("AB", -1))
+
+  - name: itertools-frozen-bundles
+    set: eleventh
+    before: "e1c36c297359dd6790f9c37f93b828b0fabbae7f"
+    after: "619ab9ce9a0b37ca3a30e7ea792a9f6c7f32f142"
+    request: |
+      We want to cache every bundle from powerset_of_sets. Add a keyword-only
+      baseset argument so we can use frozenset even for the empty bundle.
+      Keep set as the default. Preserve the order based on first appearances
+      when products repeat. Each product has an expensive hash. As in the
+      existing path, hash it at most once per input occurrence, even when
+      producing many subsets.
+    example: |
+      from more_itertools import powerset_of_sets
+      assert list(powerset_of_sets("BA")) == [set(), {"B"}, {"A"}, {"A", "B"}]
+    check: |
+      from itertools import combinations
+      from unittest import TestCase
+      from more_itertools import powerset_of_sets
+      try:
+          empty = list(powerset_of_sets([], baseset=frozenset))
+      except TypeError:
+          raise AssertionError("bundles cannot be requested as keys") from None
+      assert empty == [frozenset()] and type(empty[0]) is frozenset
+      for kind in (set, frozenset):
+          source = iter("DACDAB")
+          expected = [kind(c) for n in range(5) for c in combinations("DACB", n)]
+          actual = list(powerset_of_sets(source, baseset=kind))
+          assert actual == expected and all(type(item) is kind for item in actual)
+      class Product:
+          calls = 0
+          def __hash__(self):
+              self.calls += 1
+              return id(self)
+      products = [Product() for _ in range(9)]
+      keys = set(powerset_of_sets(iter(products), baseset=frozenset))
+      assert len(keys) == 512
+      assert all(p.calls <= 1 for p in products)
+      with TestCase().assertRaises(TypeError):
+          list(powerset_of_sets("AB", frozenset))
+    preserve: |
+      from more_itertools import powerset_of_sets
+      bundles = list(powerset_of_sets(iter("ZAZ")))
+      assert bundles == [set(), {"Z"}, {"A"}, {"Z", "A"}]
+      bundles[1].add("extra")
+      assert bundles[-1] == {"Z", "A"}
+      assert list(powerset_of_sets([])) == [set()]
+
+  - name: itertools-reverse-schedules
+    set: twelfth
+    before: "1c21c3ae9c7991b73044fe16807b70d1cac61e0b"
+    after: "a51da8244b6f9ec59ec05f81f1555f943d9506b2"
+    request: |
+      Paging backwards over a numeric_range often gives an empty page.
+      Make slices select the same entries as slicing the expanded schedule,
+      including when we omit bounds, overshoot either end or start from a
+      descending schedule. Support both dates and exact fractional steps.
+      Pages must remain numeric_range objects we can slice again. Some
+      schedules are far too large to materialize.
+    example: |
+      from more_itertools import numeric_range
+      schedule = numeric_range(2, 18, 3)
+      assert list(schedule[1:5:2]) == [5, 11]
+    check: |
+      from datetime import date, timedelta
+      from fractions import Fraction
+      from more_itertools import numeric_range
+      assert list(numeric_range(2, 18, 3)[::-1]) == [17, 14, 11, 8, 5, 2]
+      schedules = [
+          numeric_range(9, -4, -3),
+          numeric_range(1, 4, Fraction(2, 7)),
+          numeric_range(date(2026, 3, 8), date(2026, 2, 18), timedelta(days=-3)),
+          numeric_range(5, 5),
+          numeric_range(2, 3),
+      ]
+      for schedule in schedules:
+          values = list(schedule)
+          for start in (None, -17, -1, 0, 3, 19):
+              for stop in (None, -20, -2, 0, 15):
+                  for step in (-3, -1, 2):
+                      part = slice(start, stop, step)
+                      page = schedule[part]
+                      assert isinstance(page, numeric_range)
+                      assert list(page) == values[part]
+                      assert list(page[::-2]) == values[part][::-2]
+      page = numeric_range(10**12)[::-3][:4]
+      assert list(page) == [10**12 - i for i in (1, 4, 7, 10)]
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import numeric_range
+      schedule = numeric_range(21, 0, -4)
+      assert schedule[-1] == 1
+      assert list(schedule[1:-1]) == [17, 13, 9, 5]
+      assert list(schedule[::2]) == [21, 13, 5]
+      with TestCase().assertRaises(IndexError):
+          schedule[-7]
+      with TestCase().assertRaises(ValueError):
+          schedule[::0]
+
+  - name: itertools-roster-rotations
+    set: twelfth
+    before: "9df92dae3887383f053cf548ca21a89850699c9a"
+    after: "fb95291e8f9ac590a88b99252eba5488ef984b4c"
+    request: |
+      Our duty planner moves a roster several slots per shift. Extend
+      circular_shifts with an optional steps argument, positional or
+      named. Move left for positive values and right for negative ones.
+      Start with the current roster and stop just before returning to the
+      starting position, even if some names repeat. Reject zero with
+      ValueError. Return an iterator that waits for the first request
+      before reading the roster and produces one rotation at a time.
+    example: |
+      from more_itertools import circular_shifts
+      assert list(circular_shifts("AB")) == [("A", "B"), ("B", "A")]
+    check: |
+      from unittest import TestCase
+      from more_itertools import circular_shifts
+      roster = iter("ABABAB")
+      try:
+          shifts = circular_shifts(roster, steps=2)
+      except TypeError:
+          raise AssertionError("cannot rotate by an entire team") from None
+      assert list(shifts) == [tuple("ABABAB")] * 3
+      for stride in (1, -1, 2, -4, 6, 8, -14, 19):
+          names = "ABCDEF"
+          expected = []
+          offset = 0
+          while True:
+              expected.append(tuple(names[offset:] + names[:offset]))
+              offset = (offset + stride) % len(names)
+              if offset == 0:
+                  break
+          assert list(circular_shifts(iter(names), stride)) == expected
+      reads = []
+      def roster_feed():
+          reads.append("opened")
+          yield from range(10_001)
+      result = circular_shifts(roster_feed())
+      assert iter(result) is result and not reads
+      first = next(result)
+      assert next(result)[:3] == (1, 2, 3)
+      assert first == tuple(range(10_001))
+      assert list(circular_shifts([], steps=-3)) == []
+      for names in ("", "A", "ABC"):
+          with TestCase().assertRaises(ValueError):
+              list(circular_shifts(names, steps=0))
+    preserve: |
+      from more_itertools import circular_shifts
+      assert list(circular_shifts([])) == []
+      assert list(circular_shifts([None])) == [(None,)]
+      labels = [[1], [2], [3]]
+      assert list(circular_shifts(iter(labels))) == [
+          tuple(labels[i:] + labels[:i]) for i in range(3)
+      ]
+
+  - name: itertools-replay-mixer
+    set: twelfth
+    before: "9d134e58814fa6a47e509b1339fe6fa8d06e6604"
+    after: "7f21fb14112e8f30a32db772f6c04ff7bd085503"
+    request: |
+      For replay tests add a public interleave_randomly(*iterables)
+      iterator. Pick a random active stream for each next event using
+      Python's seeded random generator. Preserve each stream's order
+      and exhaust every stream. Some streams are empty and others never
+      end. Don't read ahead. Propagate errors from a producer.
+    example: |
+      from more_itertools import interleave_longest
+      assert list(interleave_longest(iter("AC"), iter("B"))) == list("ABC")
+    check: |
+      import random
+      from unittest import TestCase
+      import more_itertools as tools
+      assert hasattr(tools, "interleave_randomly"), "missing public replay mixer"
+      mix = tools.interleave_randomly
+      assert list(mix()) == []
+      assert list(mix([], iter([]), ())) == []
+      def replay(seed):
+          random.seed(seed)
+          result = list(mix(iter("ABCDE"), [], iter("123"), [None, None]))
+          assert [x for x in result if x and x.isalpha()] == list("ABCDE")
+          assert [x for x in result if x and x.isdigit()] == list("123")
+          assert len(result) == 10 and result.count(None) == 2
+          return tuple(result)
+      runs = [replay(seed) for seed in range(16)]
+      assert runs == [replay(seed) for seed in range(16)]
+      assert len({run[0] for run in runs}) > 1
+      reads = []
+      def feed(name):
+          while True:
+              reads.append(name)
+              yield name
+      stream = mix(feed("A"), feed("B"))
+      assert not reads
+      for i in range(20):
+          event = next(stream)
+          assert len(reads) == i + 1 and reads[-1] == event
+      def broken():
+          yield "ready"
+          raise LookupError("lost feed")
+      stream = mix([], broken())
+      assert next(stream) == "ready"
+      with TestCase().assertRaisesRegex(LookupError, "lost feed"):
+          next(stream)
+    preserve: |
+      from more_itertools import interleave, interleave_longest, interleave_evenly
+      assert list(interleave("ABC", "1")) == ["A", "1"]
+      assert list(interleave_longest(iter("AB"), [], "1")) == ["A", "1", "B"]
+      assert list(interleave_evenly(["AB", "12"])) == list("A1B2")
+    next:
+      - request: |
+          Two tests running together interfere through random.seed.
+          Accept a keyword-only rng so a caller can supply its own
+          random.Random instance. Private replays should be repeatable
+          even when interleaved and leave global random state alone.
+          Keep the original behavior when rng is omitted or None.
+        check: |
+          import random
+          from more_itertools import interleave_randomly
+          def run(seed):
+              try:
+                  rng = random.Random(seed)
+                  return interleave_randomly(iter("ABCDE"), [], iter("12345"), rng=rng)
+              except TypeError:
+                  raise AssertionError("cannot isolate replay randomness") from None
+          before = random.getstate()
+          first, second = run(5), run(5)
+          left, right = [], []
+          for _ in range(10):
+              left.append(next(first))
+              right.append(next(second))
+          assert left == right and sorted(left) == list("12345ABCDE")
+          assert list(first) == list(second) == []
+          assert len({tuple(run(seed)) for seed in range(12)}) > 1
+          assert random.getstate() == before
+          random.seed(31)
+          default = list(interleave_randomly("ABC", "123"))
+          random.seed(31)
+          assert list(interleave_randomly("ABC", "123", rng=None)) == default

@@ -1,0 +1,26 @@
+:root {
+  --paper: light-dark(#f9fafb, #0b121d);
+  --ink: light-dark(#202733, #dce5f1);
+  --muted: light-dark(#586579, #a6b4c7);
+  --rule: light-dark(#dce0e5, #2b3b51);
+  --wash: light-dark(#f0f2f5, #162237);
+  --navy: #111b2b;
+  --sans: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --wait: light-dark(#c4cbd5, #445672);
+  --good: light-dark(#116446, #86e6bf);
+  --review: light-dark(#0b5cad, #a9c9e8);
+  --check: light-dark(#8f5410, #e8be8c);
+  --coordinate: light-dark(#6f42c1, #c5b0f4);
+  --bad: light-dark(#b3261e, #ff9e90);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--review);
+  outline-offset: 3px;
+}

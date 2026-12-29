@@ -1,0 +1,366 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: itertools-header-fields
+    set: fifteenth
+    before: "15407c7185f817eb7c820ee3e82402eb4a41e2f8"
+    after: "eca97b07e92839974a44e8abdc6a9ee30105c0a4"
+    request: |
+      Our records start with a few header fields. The body may contain
+      the very same separators. Give split_at an optional maxsplit like
+      str.split. Count leading and adjacent separators, keep empty fields,
+      and leave the remaining items together after the last allowed split.
+      Zero disables splitting and -1 keeps the current behavior. We still
+      need each header field as soon as its separator arrives.
+    example: |
+      from more_itertools import split_at
+      assert list(split_at(iter("a||b"), "|".__eq__)) == [["a"], [], ["b"]]
+    check: |
+      from more_itertools import split_at
+      seen = []
+      def records():
+          for token in ("id", None, None, "content", None, "tail"):
+              seen.append(token)
+              yield token
+      try:
+          fields = split_at(records(), lambda x: x is None, maxsplit=2)
+      except TypeError:
+          raise AssertionError("split_at cannot limit header fields") from None
+      assert not seen
+      assert next(fields) == ["id"] and seen == ["id", None]
+      assert next(fields) == [] and seen == ["id", None, None]
+      assert list(fields) == [["content", None, "tail"]]
+      for record in ("", "|", "||end|", "a|b||", "unsplit"):
+          for limit in (0, 1, 2, 5, -1):
+              fields = split_at(iter(record), lambda x: x == "|", limit)
+              assert list(fields) == list(map(list, record.split("|", limit)))
+    preserve: |
+      from more_itertools import split_at
+      assert list(split_at([], bool)) == [[]]
+      rows = [[], ["cut"], [0], ["cut"]]
+      assert list(split_at(iter(rows), lambda row: row == ["cut"])) == [[[]], [[0]], []]
+    next:
+      - request: |
+          Our audit log needs to show which separator ended each field.
+          Add keep_separator=True to emit each used separator as a separate
+          one-item list after its field. Preserve the original objects.
+          The body can contain arbitrary data, so stop calling the predicate
+          once we reach maxsplit, even when the limit is zero.
+        check: |
+          from more_itertools import split_at
+          first, second = ["end"], ["end"]
+          body = object()
+          def separator(item):
+              assert item is not body
+              return item == ["end"]
+          try:
+              fields = split_at([first, second, body, first], separator,
+                                maxsplit=2, keep_separator=True)
+          except TypeError:
+              raise AssertionError("cannot retain separator records") from None
+          rows = list(fields)
+          assert rows == [[], [first], [], [second], [body, first]]
+          assert rows[1][0] is first and rows[3][0] is second
+          for keep in (True, False):
+              assert list(split_at([body], separator, maxsplit=0, keep_separator=keep)) == [[body]]
+          fields = split_at("a:;", lambda c: c in ":;", keep_separator=True)
+          assert list(fields) == [["a"], [":"], [], [";"], []]
+
+  - name: itertools-missing-final-column
+    set: fifteenth
+    before: "c57021716aecf0f8da2e452349fcaa269a203177"
+    after: "3a26b37de217906563d7cb2198bb94f35aa26fec"
+    request: |
+      Our strict zip_broadcast export sometimes succeeds when a column
+      ends one row too soon. Deliver complete rows as they arrive. On
+      the first incomplete row raise UnequalIterablesError regardless of
+      column order or where broadcast values appear. Honor scalar_types
+      and keep ordinary truncation when strict is off.
+    example: |
+      from more_itertools import zip_broadcast
+      rows = zip_broadcast("tag", iter([9, 4]), [5, 8], strict=True)
+      assert list(rows) == [("tag", 9, 5), ("tag", 4, 8)]
+    check: |
+      from unittest import TestCase
+      from more_itertools import zip_broadcast, UnequalIterablesError
+      errors = TestCase()
+      for sizes in ((3, 2, 2), (3, 3, 2), (2, 3, 2), (2, 2, 3), (1, 0, 0)):
+          a, b, c = (iter(range(n)) for n in sizes)
+          rows = zip_broadcast(None, a, "old", b, b"new", c, strict=True)
+          for i in range(min(sizes)):
+              assert next(rows) == (None, i, "old", i, b"new", i)
+          with errors.assertRaises(UnequalIterablesError):
+              next(rows, None)
+      label = ["x", "y", "z"]
+      rows = zip_broadcast("xy", label, iter([4]), scalar_types=(list,), strict=True)
+      assert next(rows) == ("x", label, 4)
+      with errors.assertRaises(UnequalIterablesError):
+          next(rows, None)
+      def feed():
+          yield 7
+          raise OSError("interrupted")
+      rows = zip_broadcast(feed(), "ok", iter([5, 6]), strict=True)
+      assert next(rows) == (7, "ok", 5)
+      with errors.assertRaises(OSError):
+          next(rows)
+    preserve: |
+      from more_itertools import zip_broadcast
+      assert list(zip_broadcast()) == []
+      assert list(zip_broadcast(None, b"tag", 6, strict=True)) == [(None, b"tag", 6)]
+      assert list(zip_broadcast("a", [], iter([]), strict=True)) == []
+      assert list(zip_broadcast(iter([2, 1]), "x", [9])) == [(2, "x", 9)]
+      assert list(zip_broadcast("xy", 7, b"ab", scalar_types=None, strict=True)) == [
+          ("x", 7, 97), ("y", 7, 98)
+      ]
+
+  - name: itertools-chained-previews
+    set: fifteenth
+    before: "8b8689046ad3e862c8128c71a8230858d5cfd4c0"
+    after: "fc0bb86f4c4d1fbdf6198f65fc95e6633731804b"
+    request: |
+      Our preview tool gets slice objects from the UI. Let us wrap a
+      stream with islice_extended(source) and apply slices with brackets,
+      including to the result of an earlier slice or a positional call.
+      Each slice should be a lazy iterator over the remaining input.
+      A bounded preview must leave later rows for the original reader.
+      Keep negative bounds and strides, and reject integer subscripts.
+    example: |
+      from more_itertools import islice_extended
+      assert list(islice_extended(iter(range(12)), 2, 8, 3)) == [2, 5]
+    check: |
+      from unittest import TestCase
+      from more_itertools import islice_extended
+      seen = []
+      def feed():
+          for item in range(30):
+              seen.append(item)
+              yield item
+      try:
+          source = islice_extended(feed())
+          head = source[1:9:2]
+      except TypeError:
+          raise AssertionError("stream cannot be sliced with brackets") from None
+      assert not seen
+      assert next(head) == 1 and seen == [0, 1]
+      assert list(head[1:]) == [5, 7]
+      assert next(source) == 9
+      assert list(source[4:0:-2]) == [14, 12]
+      assert next(source) == 15
+      data = list(range(19))
+      for bounds in ((-5, None, 2), (None, -3, None), (None, None, -1)):
+          cut = slice(*bounds)
+          preview = islice_extended(iter(data), 2, 16, 2)[cut][1:]
+          assert list(preview) == data[2:16:2][cut][1:]
+      with TestCase().assertRaises(TypeError):
+          source[2]
+      with TestCase().assertRaises(ValueError):
+          list(source[::0])
+      assert next(source) == 16
+    preserve: |
+      from more_itertools import islice_extended
+      data = list("abcdeffghij")
+      for args in ((3,), (3, None), (-6, -2), (7, 2, -2), (1, -3, 2)):
+          rows = islice_extended(iter(data), *args)
+          assert list(rows) == data[slice(*args)]
+          assert list(rows) == []
+
+  - name: itertools-queue-lengths
+    set: sixteenth
+    before: "a2f6c3f77ae3116f10a560bb01932442c31897b8"
+    after: "b4ee4232dbb82b3bb31b448618bff482f6972416"
+    request: |
+      Our dispatcher has to keep a second list of sizes just to use
+      interleave_evenly with queues that already know their lengths.
+      Make lengths optional. Omitting it or passing None should give
+      exactly the existing schedule for those sizes. Fetch jobs only
+      as dispatched. If any queue lacks a length, require explicit
+      lengths. Raise ValueError before reading jobs for missing sizes
+      or a different number of sizes and queues.
+    example: |
+      from more_itertools import interleave_evenly
+      assert list(interleave_evenly(["AB", "xy"], [2, 2])) == list("AxBy")
+    check: |
+      from unittest import TestCase
+      from more_itertools import interleave_evenly
+      seen = []
+      class Queue:
+          def __init__(self, jobs):
+              self.jobs = jobs
+          def __len__(self):
+              return len(self.jobs)
+          def __iter__(self):
+              for job in self.jobs:
+                  seen.append(job)
+                  yield job
+      queues = [Queue("ab"), Queue("UVWXY"), Queue("123")]
+      try:
+          stream = interleave_evenly(queues)
+      except TypeError:
+          raise AssertionError("dispatcher must duplicate queue sizes") from None
+      expected = list(interleave_evenly(["ab", "UVWXY", "123"], [2, 5, 3]))
+      assert not seen
+      for i, job in enumerate(expected, 1):
+          assert next(stream) == job
+          assert seen == expected[:i]
+      assert list(stream) == []
+      for jobs in (["abc", "", "XYZ"], ["", ""], ["pqr"], ["a", "ABC", "123", "xy"]):
+          explicit = list(interleave_evenly(jobs, [len(q) for q in jobs]))
+          assert list(interleave_evenly(jobs, lengths=None)) == explicit
+      for lengths in (None, [1], [], [1, 2, 3]):
+          seen.clear()
+          pending = iter("xy")
+          with TestCase().assertRaises(ValueError):
+              list(interleave_evenly([Queue("q"), pending], lengths=lengths))
+          assert not seen and next(pending) == "x"
+    preserve: |
+      from more_itertools import interleave_evenly
+      streams = [iter("xy"), iter("ABCDE")]
+      assert list(interleave_evenly(streams, lengths=[2, 5])) == list("ABxCDyE")
+      assert list(interleave_evenly([iter([]), iter([3])], [0, 1])) == [3]
+    next:
+      - request: |
+          Some shifts now have no queues at all. An empty queue list
+          should yield no jobs with inferred sizes or an empty list of
+          sizes. Still report a mismatch if someone supplies sizes
+          for queues that don't exist.
+        check: |
+          from unittest import TestCase
+          from more_itertools import interleave_evenly
+          try:
+              assert list(interleave_evenly([])) == []
+          except IndexError:
+              raise AssertionError("no queues to dispatch") from None
+          assert list(interleave_evenly((), lengths=[])) == []
+          with TestCase().assertRaises(ValueError):
+              list(interleave_evenly([], lengths=[0]))
+
+  - name: itertools-reusable-grids
+    set: sixteenth
+    before: "ba499fc5f38c7441271c3f147cfd9abbc587556d"
+    after: "e08fff0833f6d692da9aa806cec6966bc35e6355"
+    request: |
+      After one simulation reads our numeric_range, the next gets no
+      points. Make it a reusable sequence like range. Readers need
+      independent cursors, length, indexing from either end and forward
+      slices that are themselves numeric ranges. Keep exact fractional
+      steps and descending grids. For dates with no explicit step, use
+      one day. Look up a value by position or find its position with
+      index() without building or scanning the whole grid.
+    example: |
+      from more_itertools import numeric_range
+      assert list(numeric_range(7, -2, -3)) == [7, 4, 1]
+    check: |
+      from datetime import date, timedelta
+      from fractions import Fraction
+      from unittest import TestCase
+      from more_itertools import numeric_range
+      grid = numeric_range(Fraction(9, 7), Fraction(-4, 7), Fraction(-3, 7))
+      first, other = iter(grid), iter(grid)
+      assert next(first) == next(other) == Fraction(9, 7)
+      points = [Fraction(k, 7) for k in (9, 6, 3, 0, -3)]
+      assert len(grid) == len(points)
+      assert list(grid) == points
+      assert list(first) == list(other) == points[1:]
+      assert grid[-2] == points[-2] and grid[1] == points[1]
+      for i in (5, -6):
+          with TestCase().assertRaises(IndexError):
+              grid[i]
+      page = grid[-4:20:2]
+      assert type(page) is type(grid)
+      assert list(page) == points[-4:20:2] and page[-1] == points[-2]
+      start = date(2024, 2, 27)
+      dates = numeric_range(start, date(2024, 3, 3))
+      assert list(dates) == [start + timedelta(days=n) for n in range(5)]
+      assert list(dates[2::2]) == [date(2024, 2, 29), date(2024, 3, 2)]
+      empty = numeric_range(2, 3, -1)
+      assert len(empty) == 0 and not empty
+      large = numeric_range(0, 10**11, 3)
+      assert large[-1] == 99_999_999_999
+      assert large.index(99_999_999_996) == 33_333_333_332
+    preserve: |
+      from datetime import datetime, timedelta
+      from decimal import Decimal
+      from unittest import TestCase
+      from more_itertools import numeric_range
+      assert list(numeric_range(Decimal("2.3"))) == [0, 1, 2]
+      t = datetime(2021, 9, 1)
+      hour = timedelta(hours=1)
+      assert list(numeric_range(t, t + 5*hour, 2*hour)) == [t, t + 2*hour, t + 4*hour]
+      with TestCase().assertRaises(ValueError):
+          list(numeric_range(1, 4, 0))
+
+  - name: itertools-repeated-decisions
+    set: sixteenth
+    before: "0d97c55616fb9563be69fdeeda13bf4038834b7c"
+    after: "c6b7e0cc025f193412790269b3d97362e2b3ea30"
+    request: |
+      Our two partition consumers call the same costly predicate twice
+      per record. When a record changes between reads it can even land
+      on both sides. Decide once per input occurrence, including repeated
+      references to the same object. Either reader can lead. Only read
+      and classify as far as the next requested match.
+    example: |
+      from more_itertools import partition
+      short, long = partition(lambda s: len(s) > 1, ["a", "bc", "d"])
+      assert list(short) == ["a", "d"]
+      assert list(long) == ["bc"]
+    check: |
+      from more_itertools import partition
+      first, shared, last = [0], [1], [0]
+      records = [first, shared, last, shared]
+      fetched, decisions = [], []
+      def source():
+          for record in records:
+              fetched.append(record)
+              yield record
+      def classify(record):
+          decisions.append(record[0])
+          return record[0]
+      left, right = partition(classify, source())
+      assert not fetched and not decisions
+      assert next(right) is shared
+      assert len(fetched) == 2 and decisions == [0, 1]
+      assert next(left) is first
+      assert decisions == [0, 1]
+      shared[0] = 0
+      assert next(left) is last
+      assert decisions == [0, 1, 0]
+      assert list(right) == [] and decisions == [0, 1, 0, 0]
+      assert next(left) is shared and list(left) == []
+      assert decisions == [0, 1, 0, 0]
+      calls = []
+      def classify_once(item):
+          calls.append(item)
+          return item % 3
+      left, right = partition(classify_once, iter(range(1, 8)))
+      assert next(left) == 3 and calls == [1, 2, 3]
+      assert list(right) == [1, 2, 4, 5, 7]
+      assert list(left) == [6] and calls == list(range(1, 8))
+    preserve: |
+      from more_itertools import partition
+      left, right = partition(bool, iter([None, [], 7, [1], "", 2]))
+      assert list(right) == [7, [1], 2]
+      assert list(left) == [None, [], ""]
+      assert all(list(side) == [] for side in partition(bool, []))
+    next:
+      - request: |
+          Our older jobs pass None as the predicate to partition, which
+          used to split by truth value. Restore that shorthand for
+          streaming records. Keep honoring a supplied callable even if
+          the callable itself tests false.
+        check: |
+          from more_itertools import partition
+          source = iter([[], "a", 0, 3, None])
+          try:
+              left, right = partition(None, source)
+              assert next(right) == "a"
+          except TypeError:
+              raise AssertionError("missing truth-value partition") from None
+          assert list(left) == [[], 0, None] and list(right) == [3]
+          class Reject:
+              def __bool__(self):
+                  return False
+              def __call__(self, item):
+                  return False
+          left, right = partition(Reject(), [7, 9])
+          assert list(left) == [7, 9] and list(right) == []

@@ -1,0 +1,317 @@
+repo: Python-Markdown/markdown
+source: markdown
+cases:
+  - name: markdown-template-directives
+    set: eleventh
+    before: "a2a9c53ea262ea0d39e76aa18430ce071fbe68d5"
+    after: "e466f381d09692f484f8ff022273e2ac8cea0b16"
+    request: |
+      Our template engine reads directives like <!slot footer> after Markdown
+      conversion. They turn into HTML comments. Preserve them exactly inside
+      raw HTML blocks and at block boundaries inside markdown="1" containers.
+      On their own in ordinary Markdown they should display as escaped text.
+      Keep real comments, doctypes and surrounding Markdown working.
+    example: |
+      from markdown import markdown
+      assert markdown('Use <!slot footer> here') == '<p>Use &lt;!slot footer&gt; here</p>'
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+      raw = '<div>\n  <!slot lead>\n  <!slot *credit*>\n</div>'
+      md = Markdown(extensions=[MarkdownInHtmlExtension()])
+      for converter in (Markdown(), md):
+          assert converter.convert(raw) == raw
+          result = converter.reset().convert('## Intro\n\n<!slot lead>\n\n*Next*')
+          assert result.splitlines() == [
+              '<h2>Intro</h2>', '<p>&lt;!slot lead&gt;</p>', '<p><em>Next</em></p>'
+          ]
+      result = md.reset().convert(
+          '<article markdown="1">\n<!slot lead>\n\n*Text*\n\n<!slot credit>\n</article>'
+      )
+      assert result.splitlines() == [
+          '<article>', '<!slot lead>', '<p><em>Text</em></p>', '<!slot credit>', '</article>'
+      ]
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+      md = Markdown(extensions=[MarkdownInHtmlExtension()])
+      page = md.convert('<!DOCTYPE html>\n\n<!--draft-->\n\n*End*')
+      assert [line for line in page.splitlines() if line] == ['<!DOCTYPE html>', '<!--draft-->', '<p><em>End</em></p>']
+      assert md.reset().convert('See <!slot side> *now*') == '<p>See &lt;!slot side&gt; <em>now</em></p>'
+
+  - name: markdown-glossary-refresh
+    set: eleventh
+    before: "951f0dc1c9090108d0814f75a103487c2ba2b125"
+    after: "5b8aadf3267399cad1fbfe24aa25b5a267654141"
+    request: |
+      Our handbook worker calls AbbrExtension.load_glossary as teams send
+      corrections. New terms appear on reset but revised titles stay stale.
+      Use the latest supplied title for each term, including updates made
+      before registration. Constructor defaults fill gaps. Keep the current
+      page unchanged until reset and let page definitions win for that page.
+      Leave the teams' dictionaries untouched.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      terms = AbbrExtension()
+      md = Markdown(extensions=[terms])
+      terms.load_glossary({'OPS': 'Operations'})
+      assert 'title="Operations"' in md.reset().convert('OPS')
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      from xml.etree.ElementTree import fromstring
+      defaults = {'NW': 'North', 'HQ': 'Base'}
+      terms = AbbrExtension(glossary=defaults)
+      terms.load_glossary({'NW': 'Northwest'})
+      terms.load_glossary({'NW': 'North West'})
+      md = Markdown(extensions=[terms])
+      def titles(extra=''):
+          page = fromstring(md.convert('NW HQ PM' + extra))
+          return [(a.text, a.get('title')) for a in page.iter('abbr')]
+      first = [('NW', 'North West'), ('HQ', 'Base')]
+      assert titles() == first
+      patch = {'NW': 'Network', 'PM': 'Manager'}
+      terms.load_glossary(patch)
+      terms.load_glossary({'PM': 'Project Manager'})
+      assert titles() == first
+      md.reset()
+      assert titles('\n\n*[NW]: Local') == [('NW', 'Local'), ('HQ', 'Base'), ('PM', 'Project Manager')]
+      md.reset()
+      assert titles() == [('NW', 'Network'), ('HQ', 'Base'), ('PM', 'Project Manager')]
+      assert defaults == {'NW': 'North', 'HQ': 'Base'} and patch == {'NW': 'Network', 'PM': 'Manager'}
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      terms = AbbrExtension(glossary={'ID': 'Identifier'})
+      terms.load_glossary({'ID': 'Badge'})
+      md = Markdown(extensions=[terms])
+      assert 'title="Badge"' in md.convert('ID')
+      terms.reset_glossary()
+      assert 'title="Badge"' in md.convert('ID')
+      assert md.reset().convert('ID') == '<p>ID</p>'
+    next:
+      - request: |
+          Teams also retire individual entries. Let a None value in a
+          load_glossary update remove just that term on the next reset.
+          A retired phrase should no longer hide a shorter term inside
+          it. Ignore missing terms. Later updates can bring a phrase back.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.abbr import AbbrExtension
+          terms = AbbrExtension(glossary={'NY Rail': 'Operator', 'NY': 'New York', 'CA': 'Canada'})
+          md = Markdown(extensions=[terms])
+          terms.load_glossary({'NY Rail': None, 'WA': None})
+          assert 'title="Operator"' in md.convert('NY Rail')
+          assert md.reset().convert('NY Rail') == '<p><abbr title="New York">NY</abbr> Rail</p>'
+          assert 'title="Canada"' in md.convert('CA')
+          terms.load_glossary({'NY Rail': 'Transit'})
+          assert 'title="Transit"' in md.reset().convert('NY Rail')
+
+  - name: markdown-highlighted-spacing
+    set: eleventh
+    before: "96d27f191bf31e76fca8c4294a3238519d13a631"
+    after: "dc434df776fe9af36fe07c4e782e51035ce30e1f"
+    request: |
+      Our highlighter inserts spans into pre/code before prettifying.
+      The output gains a line break just before the first span and loses
+      indentation. Preserve all text and whitespace inside highlighted
+      code, including spaces before the first token. Leave empty blocks
+      untouched. Trim trailing whitespace and end nonempty plain code
+      with one newline in the same document.
+    example: |
+      import importlib.util
+      from markdown import markdown
+      assert markdown('    echo hi') == '<pre><code>echo hi\n</code></pre>'
+    check: |
+      import importlib.util
+      from markdown import Markdown
+      from markdown.treeprocessors import PrettifyTreeprocessor
+      from xml.etree.ElementTree import fromstring
+      tree = fromstring(
+          '<div><pre><code>run  <span>one</span>\t<span>two</span>  </code></pre>'
+          '<pre><code>plain   \n\n</code></pre>'
+          '<pre><code>if ok:\n    <b>go</b>()</code></pre></div>'
+      )
+      pretty = PrettifyTreeprocessor(Markdown())
+      for _ in range(2):
+          pretty.run(tree)
+          shell, plain, source = tree.findall('pre/code')
+          assert list(shell.itertext()) == ['run  ', 'one', '\t', 'two', '  ']
+          assert plain.text == 'plain\n'
+          assert list(source.itertext()) == ['if ok:\n    ', 'go', '()']
+    preserve: |
+      import importlib.util
+      from markdown import Markdown
+      from markdown.treeprocessors import PrettifyTreeprocessor
+      from xml.etree.ElementTree import fromstring
+      root = fromstring('<div><pre><code/></pre><pre><code><b>Hi</b>!</code></pre><p><code>x  </code></p></div>')
+      PrettifyTreeprocessor(Markdown()).run(root)
+      assert root.find('pre/code').text is None
+      assert root.find('pre/code/b').tail == '!'
+      assert root.find('p/code').text == 'x  '
+    next:
+      - request: |
+          Some plain examples are whitespace test vectors. Honor
+          xml:space="preserve" on code or its enclosing pre even without
+          highlighting. An explicit xml:space="default" on code should
+          override its parent and restore the usual cleanup.
+        check: |
+          import importlib.util
+          from markdown import Markdown
+          from markdown.treeprocessors import PrettifyTreeprocessor
+          from xml.etree.ElementTree import fromstring
+          root = fromstring(
+              '<div><pre><code xml:space="preserve">a  </code></pre>'
+              '<pre xml:space="preserve"><code>b\n\n</code></pre>'
+              '<pre xml:space="preserve"><code xml:space="default">c   </code></pre></div>'
+          )
+          PrettifyTreeprocessor(Markdown()).run(root)
+          assert [c.text for c in root.findall('pre/code')] == ['a  ', 'b\n\n', 'c\n']
+
+  - name: markdown-heading-targets
+    set: twelfth
+    before: "a4d442886060b28f5b51458b00c9c48ca27fe82c"
+    after: "dc26ab5c5926bcce53bddf715c590511c8a55dce"
+    request: |
+      Imported headings sometimes have {id=""} or a bare {id}. With attr_list
+      and toc these produce broken links or stop the build. Give them the
+      same unique targets as headings with no ID. Reserve explicit targets
+      even when they occur later. Keep navigation, anchor links and permalinks
+      consistent, including on pages with a restricted navigation depth.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[TocExtension()])
+      assert 'id="notes"' in md.convert('## Notes')
+      assert 'href="#notes"' in md.toc
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      from markdown.extensions.toc import TocExtension
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=[AttrListExtension(), TocExtension(toc_depth='2-3', anchorlink=True, permalink='go')])
+      md.convert('## Intro {id=""}')
+      assert md.toc_tokens[0]['id'] == 'intro'
+      content = '# Book {id}\n\n## *Part* {id .wide}\n\n## Part {id=""}\n\n### Intro {#part}'
+      headings = fromstring('<main>' + md.reset().convert(content) + '</main>')
+      targets = ['book', 'part_1', 'part_2', 'part']
+      assert [h.get('id') for h in headings] == targets
+      assert headings[1].get('class') == 'wide' and headings[1].findtext('a/em') == 'Part'
+      for h in headings:
+          assert [a.get('href') for a in h.findall('a')] == ['#' + h.get('id')] * 2
+      assert [a.get('href') for a in fromstring(md.toc).iter('a')] == ['#' + t for t in targets[1:]]
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[TocExtension(separator='_'), AttrListExtension()])
+      md.convert('## Step One {id="0"}\n\n## Step One\n\n## Appendix {#step_one}')
+      assert [t['id'] for t in md.toc_tokens] == ['0', 'step_one_1', 'step_one']
+      assert 'id="step_one"' in md.reset().convert('## Step One')
+    next:
+      - request: |
+          The exporter can pad an empty ID with spaces. Treat all-whitespace
+          IDs the same way. Keep explicit IDs with visible text unchanged.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.attr_list import AttrListExtension
+          from markdown.extensions.toc import TocExtension
+          md = Markdown(extensions=[TocExtension(), AttrListExtension()])
+          body = md.convert('## Setup {id="  "}\n\n## Setup {id=" "}\n\n## Intro {#setup}')
+          assert [t['id'] for t in md.toc_tokens] == ['setup_1', 'setup_2', 'setup']
+          for target in ('setup_1', 'setup_2', 'setup'):
+              assert f'id="{target}"' in body and f'href="#{target}"' in md.toc
+
+  - name: markdown-media-exports
+    set: twelfth
+    before: "f50ac4702108e90448919d228d465cc192a58936"
+    after: "acdbdc19959f5c02c13f741413d76e23366b4aa5"
+    request: |
+      Our video plugin creates ElementTree nodes for captions and alternate
+      sources. Markdown adds closing tags for source, track, embed and wbr.
+      Serialize them as void elements in HTML and self-closing elements in
+      XHTML, including mixed case. Keep attributes, fallback text and the
+      closing tags of ordinary empty containers intact.
+    example: |
+      from markdown.serializers import to_html_string, to_xhtml_string
+      from xml.etree.ElementTree import Element
+      image = Element('img', src='note.png')
+      assert to_html_string(image) == '<img src="note.png">'
+      assert to_xhtml_string(image) == '<img src="note.png" />'
+    check: |
+      from markdown.serializers import to_html_string, to_xhtml_string
+      from xml.etree.ElementTree import fromstring
+      card = fromstring(
+          '<figure><video><source src="clip?a=1&amp;b=2"/><TRACK kind="captions"/>'
+          'Download</video><embed src="map"/>Long<Wbr/>Name<aside/></figure>'
+      )
+      for serialize, end in [(to_html_string, '>'), (to_xhtml_string, ' />')]:
+          assert serialize(card) == (
+              f'<figure><video><source src="clip?a=1&amp;b=2"{end}<TRACK kind="captions"{end}'
+              f'Download</video><embed src="map"{end}Long<Wbr{end}Name<aside></aside></figure>'
+          )
+    preserve: |
+      from markdown.serializers import to_html_string, to_xhtml_string
+      from xml.etree.ElementTree import fromstring
+      node = fromstring('<div><hr/><span/><br/>Text &amp; more<video/></div>')
+      assert to_html_string(node) == '<div><hr><span></span><br>Text &amp; more<video></video></div>'
+      assert to_xhtml_string(node) == '<div><hr /><span></span><br />Text &amp; more<video></video></div>'
+
+  - name: markdown-callout-boundaries
+    set: twelfth
+    before: "108c1d53082d842e91285dbcf8ab2147743f7a83"
+    after: "53dec7a62b2f6ef6d7714fc76a63f9b8f341779e"
+    request: |
+      With admonition and md_in_html enabled, a div styled as an
+      admonition-preview swallows the indented example that follows it.
+      Only continue a div with the actual admonition class, wherever it
+      occurs among other classes. Leave code after unrelated containers
+      outside them. Keep nested lists in real callouts working.
+    example: |
+      from markdown import markdown
+      html = markdown('!!! tip\n    Start\n\n    More', extensions=['markdown.extensions.admonition'])
+      assert '<p>More</p>' in html and '<pre>' not in html
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.admonition import AdmonitionExtension
+      from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=[AdmonitionExtension(), MarkdownInHtmlExtension()])
+      for cls in ['admonition-preview', 'note no-admonition', 'myadmonitionbox', 'Admonition']:
+          source = f'<div markdown="1" class="{cls}">Intro</div>\n\n    run *raw*\n\nEnd'
+          page = fromstring('<main>' + md.reset().convert(source) + '</main>')
+          assert [item.tag for item in page] == ['div', 'pre', 'p']
+          assert page.findtext('pre/code') == 'run *raw*\n'
+          assert page.findtext('div/p') == 'Intro' and page.findtext('p') == 'End'
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.admonition import AdmonitionExtension
+      from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=[MarkdownInHtmlExtension(), AdmonitionExtension()])
+      for cls in ['admonition tip', 'card\tadmonition\tnew', 'alert admonition']:
+          page = md.reset().convert(f'<div markdown="1" class="{cls}">Intro</div>\n\n    *More*')
+          assert fromstring(page).findtext('p/em') == 'More'
+      page = md.reset().convert('!!! note\n    Start\n\n    * item\n\n        next\n\nOutside')
+      body = fromstring('<main>' + page + '</main>')
+      assert [p.text for p in body.findall('div/ul/li/p')] == ['item', 'next']
+      assert body.findtext('p') == 'Outside'
+    next:
+      - request: |
+          Our new theme uses aside for callouts. Give an aside with the
+          admonition class the same continuation behavior as a div. Keep
+          sections and ordinary sidebars separate from following code.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.admonition import AdmonitionExtension
+          from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+          from xml.etree.ElementTree import fromstring
+          md = Markdown(extensions=[AdmonitionExtension(), MarkdownInHtmlExtension()])
+          def render(tag, cls):
+              source = f'<{tag} markdown="1" class="{cls}">Intro</{tag}>\n\n    More'
+              return fromstring('<main>' + md.reset().convert(source) + '</main>')
+          aside = render('aside', 'tip admonition')
+          assert [p.text for p in aside.findall('aside/p')] == ['Intro', 'More']
+          assert render('aside', 'admonition-icon').findtext('pre/code') == 'More\n'
+          assert render('section', 'admonition').findtext('pre/code') == 'More\n'

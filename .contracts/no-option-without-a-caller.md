@@ -4,19 +4,20 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # Every option has a caller that needs it
 
-Add an option only when current callers need different values. Trace each new parameter or setting to its uses.
-One caller can need several values. Passing the default explicitly and omitting it make the same choice.
-Before keeping a default, compare its effect with what existing callers got before the change.
-If it adds a restriction nobody needs, remove that restriction along with the option.
-A wrapper, fallback or separate layer must handle a real boundary or failure that the simpler code misses.
+Trace each new parameter or setting to callers that need different values today. One caller can need several.
+Omitting an option and passing its default count as the same choice.
+
+Compare the default with what callers got before. If it adds a restriction nobody needs,
+remove both the option and the restriction. A wrapper, fallback or extra layer needs a real
+boundary or failure the simpler code misses.
 
 ## Why
 
-An unused option makes maintainers account for behavior no caller needs.
+Even an unused option gives the next person another case to handle.
 
 ## Bad
 
-Every caller writes `loadUser(id)`:
+Every caller uses `loadUser(id)`.
 
     export function loadUser(id: string, { retries = 3, cache = true, fallback = null } = {}) {
 
@@ -28,5 +29,5 @@ Every caller writes `loadUser(id)`:
 
 - Values that differ between deployments, such as an address or a key.
 - Handling bad input where data enters the system from outside.
-- A command or setting that the documentation tells people to use, or that another program sets, such as a build tool's
-  own environment variable.
+- Commands or settings the docs tell people to use.
+- Values another program supplies, such as a build tool’s environment variable.

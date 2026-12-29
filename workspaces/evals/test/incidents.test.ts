@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { batches, incidents, partials, selectIncidents } from "../src/incidents/cases.ts";
-import { inputs, makeDraft, restore, validate, type Pair } from "../src/incidents/experiment.ts";
+import {
+  contractsFor,
+  inputs,
+  makeDraft,
+  restore,
+  validate,
+  type Pair,
+} from "../src/incidents/experiment.ts";
 import { frozenDrafts } from "../src/incidents/sessions.ts";
 
 const cases = incidents();
@@ -32,6 +39,20 @@ test("each project contributes distinct pinned fixes to each comparison", () => 
     expect(before).toMatch(/^[a-f0-9]{40}$/);
     expect(after).toMatch(/^[a-f0-9]{40}$/);
     expect(before).not.toBe(after);
+  }
+});
+
+test("later changes share the same package rule and keep the request visible", () => {
+  const history = selectIncidents("history", [], false);
+  for (const tasks of Map.groupBy(history, (task) => task.repo).values()) {
+    const contract = tasks[0]!.contract!;
+    expect(tasks.length).toBeGreaterThan(1);
+    for (const task of tasks) {
+      const rules = contractsFor(task, "session");
+      expect(rules[".contracts/package.md"]).toBe(contract);
+      expect(rules[".contracts/callers.md"]).toContain("[REQUEST.md](../REQUEST.md)");
+      expect(Object.keys(rules)).toHaveLength(2);
+    }
   }
 });
 
@@ -94,11 +115,16 @@ test("an unchanged file cannot turn an empty start into a repair", async () => {
   await expect(makeDraft(cases[0]!, base, { ...base })).rejects.toThrow("No changes");
 });
 
-test("every development incident has a separate partial fix and no held-out task has one", () => {
+test("only development tasks have partial fixes, including one per historical package", () => {
   const drafts = partials();
+  const history = selectIncidents("history", [], true);
+  expect(history).toHaveLength(6);
+  expect(new Set(history.map((task) => task.repo)).size).toBe(history.length);
+  expect(() => selectIncidents(undefined, [cases.find((task) => task.set === "hold")!.name], true)).toThrow();
   expect([...drafts.keys()].sort()).toEqual(
     cases
       .filter((t) => t.set === "tune")
+      .concat(history)
       .map((t) => t.name)
       .sort(),
   );

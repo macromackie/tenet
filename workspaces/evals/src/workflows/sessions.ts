@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { withDraft } from "../cases.ts";
 import { authorModel } from "../model.ts";
-import { median, rank, timing } from "../report.ts";
+import { convergence, timing } from "../report.ts";
 import {
   type Arm,
   arms,
@@ -22,6 +22,10 @@ import { findWorkflow, sessionWorkflows, type Workflow } from "./sets.ts";
 export async function sessions(work: Workflow, binaries: Binaries, index: number, editor = edit) {
   const { project, task } = work;
   const job = sessionAssignment(work);
+  const runFollowUp = followUp(
+    async (files) => !(await failures(files, [task.next.example, ...task.next.verify])).length,
+    (files) => attempt(handoff(job, task, files), editor, {}),
+  );
 
   function assisted(binary: string, rounds: Round[]) {
     return withDraft(job.base, job.draft, ({ root }) =>
@@ -37,11 +41,7 @@ export async function sessions(work: Workflow, binaries: Binaries, index: number
       return { ...checks, correct: correct(checks) };
     });
     const first = { ...initial.result, ...scores };
-    const follow = await followUp(
-      first,
-      async () => !(await failures(initial.files, [task.next.example, ...task.next.verify])).length,
-      () => attempt(handoff(job, task, initial.files), editor, {}),
-    );
+    const follow = await runFollowUp(arm, first, initial.files);
     return { first, alreadySolved: follow?.alreadySolved ?? false, next: follow?.result };
   }
 
@@ -63,8 +63,7 @@ type Trial = Awaited<ReturnType<typeof sessions>>;
 function report(results: Trial[]) {
   for (const arm of arms) {
     const stages = results.map((r) => r[arm].first);
-    const completed = stages.filter((s) => s.passed);
-    const passed = completed.length;
+    const passed = stages.filter((s) => s.passed).length;
     const both = results.filter((r) => r[arm].next?.passed).length;
     const already = results.filter((r) => r[arm].alreadySolved).length;
     const reviews = stages.flatMap((s) => s.reviews);
@@ -77,26 +76,14 @@ function report(results: Trial[]) {
       `${arm}: ${passed}/${results.length} verified, ${both}/${passed - already} follow-ups passed, ${already} already solved. ${timeouts} timeouts, ${owners} escalations. ${timing(times)}. $${cost.toFixed(3)}${each}.`,
     );
     if (arm === "alone") continue;
-    const counts = completed.map((s) => s.reviews.length).sort((a, b) => a - b);
-    // Failed sessions still count toward the number of completions needed.
-    const calls = (fraction: number) => counts[rank(results.length, fraction)] ?? "unreached";
-    const by = [1, 2, 3].map((n) => counts.filter((c) => c <= n).length);
-    const repairs = stages.filter((s) => s.repair !== null);
-    const cleared = repairs.filter((s) => s.clearedRepair).length;
-    const missing = stages.filter((s) => !s.reviews[0]?.correct && s.repair === null).length;
+    const faulty = stages.filter((s) => s.reviews[0]?.correct === false);
+    console.log(convergence(stages, faulty).join("\n"));
     const green = reviews.filter((r) => r.falseGreen).length;
     const incomplete = reviews.filter((r) => r.unfinished.length).length;
-    const tail = stages.filter((s) => s.reviews.length > 3).length;
-    const initial = stages.map((s) => s.reviews[0]?.seconds ?? 0);
-    const wait = stages.map((s) => s.reviews.slice(1).reduce((sum, r) => sum + r.seconds, 0));
     const requests = reviews.reduce((sum, r) => sum + r.calls, 0);
     const retries = reviews.reduce((sum, r) => sum + r.retries, 0);
     console.log(
-      `  Verified by call 1/2/3: ${by.join("/")} of ${results.length}. ${tail} reached call 4. ${cleared}/${repairs.length} first working repairs cleared immediately. ${missing} never reached a working repair.`,
-    );
-    console.log(`  Calls to verified submission: median ${calls(0.5)}, p90 ${calls(0.9)}.`);
-    console.log(
-      `  ${reviews.length} reviews, ${green} false greens, ${incomplete} incomplete. ${requests} review model calls including ${retries} retries. Median duration: ${median(initial).toFixed(1)}s first review, ${median(wait).toFixed(1)}s all rechecks.`,
+      `  ${reviews.length} reviews, ${green} false greens, ${incomplete} incomplete. ${requests} review model calls including ${retries} retries.`,
     );
   }
   for (const arm of ["baseline", "alone"] as const) {

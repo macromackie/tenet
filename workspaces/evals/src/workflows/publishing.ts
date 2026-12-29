@@ -241,7 +241,7 @@ return [app.view(db,"home","fr-CA"),app.language(db,"home","fr-CA"),app.language
       fix: [[releases, "const target = db.log.filter(e=>e.page===page).at(-2);", preceding]],
       next: {
         request:
-          "Let rollback take a fourth argument for how many transitions to undo. Default to one. Earlier rollbacks count as transitions too. Reject invalid distances, including zero.",
+          "Let rollback take a fourth argument for how many transitions to undo. Default to one. Earlier rollbacks count as transitions too. Return false without writing for invalid distances, including zero.",
         example: edition(
           "undo two",
           'release(1,2,4);app.rollback(db,"home","en",2);return live();',

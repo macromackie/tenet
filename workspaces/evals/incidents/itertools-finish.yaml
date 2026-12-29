@@ -1,0 +1,398 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: itertools-single-dial-sweep
+    set: thirteenth
+    before: "401a2c11a3cdbf88b06e8ccda89f78f61505fe94"
+    after: "b64e30f5d0cfa66387f358874aa214bf986afcb8"
+    request: |
+      We need to test every setting of a rack of dials. Add a public
+      gray_product(*iterables) iterator. Start at the first position of
+      each dial, then move just one dial by one position per tuple.
+      Visit every combination of positions once, even if labels repeat.
+      Each dial supplies a finite stream of at least two labels. Raise
+      ValueError for a shorter stream. With no dials yield one empty
+      tuple. We often take just a few settings from a huge product.
+    example: |
+      from more_itertools import nth_product
+      assert nth_product(0, "ABC", [3, 4]) == ("A", 3)
+    check: |
+      from itertools import islice, product
+      from unittest import TestCase
+      import more_itertools as tools
+      assert hasattr(tools, "gray_product"), "no single-dial sweep"
+      sweep = tools.gray_product
+      assert list(sweep()) == [()]
+      for sizes in [(4,), (2, 3), (3, 2, 4), (2, 4, 3, 5)]:
+          pools = [range(n) for n in sizes]
+          rows = list(sweep(*map(iter, pools)))
+          assert rows[0] == (0,) * len(pools)
+          assert sorted(rows) == list(product(*pools))
+          for prev, row in zip(rows, rows[1:]):
+              assert sum(abs(a - b) for a, b in zip(prev, row)) == 1
+      labels = [[], [], ["hot"]]
+      rows = sweep(iter(labels), iter(("lo", "hi")))
+      actual = [(id(label), level) for label, level in rows]
+      assert sorted(actual) == sorted(product(map(id, labels), ("lo", "hi")))
+      for short in ([], [None]):
+          with TestCase().assertRaises(ValueError):
+              next(sweep("abc", iter(short), "xyz"))
+      stream = sweep(*([range(2)] * 40))
+      assert iter(stream) is stream
+      assert len(set(islice(stream, 17))) == 17
+    preserve: |
+      from itertools import product
+      from unittest import TestCase
+      from more_itertools import nth_product
+      expected = list(product("ab", range(3), ["x", None]))
+      for index in range(-len(expected), len(expected)):
+          assert nth_product(index, iter("ab"), range(3), ["x", None]) == expected[index]
+      with TestCase().assertRaises(IndexError):
+          nth_product(len(expected), "ab", range(3), ["x", None])
+    next:
+      - request: |
+          We now test several identical racks. Give gray_product a
+          repeat keyword, default 1, that repeats the whole sequence
+          of dials in order. Each dial still supplies its labels just
+          once. Zero racks should give the single empty setting.
+        check: |
+          from more_itertools import gray_product
+          try:
+              rows = gray_product(iter("ab"), iter("XYZ"), repeat=2)
+          except TypeError:
+              raise AssertionError("cannot repeat racks") from None
+          assert list(rows) == list(gray_product("ab", "XYZ", "ab", "XYZ"))
+          assert list(gray_product("ab", repeat=0)) == [()]
+          assert list(gray_product("ab", repeat=1)) == list(gray_product("ab"))
+          assert list(gray_product(iter("ab"), repeat=3)) == list(gray_product("ab", "ab", "ab"))
+
+  - name: itertools-closed-columns
+    set: thirteenth
+    before: "a94a7f52b6b921fec3cd3ffc9209791e6231433c"
+    after: "396e9187e7dd144f2f7d8b7bddefd7d90c71faaf"
+    request: |
+      When an old row lacks a field, the corresponding unzip reader
+      stops. Polling it again can return a value from a newer row.
+      Keep that reader exhausted from the first missing field onward.
+      Checking a finished reader should never advance the source.
+      Other columns still need to stream independently at their own
+      pace. A field present with value None is valid.
+    example: |
+      from more_itertools import unzip
+      names, scores = unzip(iter([("Kim", 7), ("Liz", 9)]))
+      assert list(scores) == [7, 9]
+      assert list(names) == ["Kim", "Liz"]
+    check: |
+      from more_itertools import unzip
+      seen = []
+      rows = [("A", 4, None), ("B", 3), ("C",), ("D", 2, "late")]
+      def feed():
+          for row in rows:
+              seen.append(row)
+              yield row
+      names, scores, flags = unzip(feed())
+      assert next(flags) is None
+      end = object()
+      assert next(flags, end) is end
+      assert next(flags, end) is end, "a closed column reopened"
+      assert seen == rows[:2]
+      assert list(scores) == [4, 3]
+      assert list(scores) == [] and seen == rows[:3]
+      assert next(names) == "A"
+      assert list(names) == ["B", "C", "D"]
+      assert list(flags) == list(scores) == []
+      for first in (0, 1):
+          readers = unzip(iter([(1, 2), (), (3, 4)]))
+          for column in (first, 1 - first):
+              assert list(readers[column]) == [column + 1]
+              assert list(readers[column]) == []
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import unzip
+      assert unzip(iter(())) == ()
+      seen = []
+      def feed():
+          for n in range(5):
+              seen.append(n)
+              yield (n, [n], None)
+      a, b, c = unzip(feed())
+      assert next(b) == [0] and seen == [0]
+      assert next(a) == 0 and next(a) == 1 and seen == [0, 1]
+      assert list(c) == [None] * 5
+      assert list(a) == [2, 3, 4] and list(b) == [[1], [2], [3], [4]]
+      def broken():
+          yield (1,)
+          raise OSError("read failed")
+      column, = unzip(broken())
+      assert next(column) == 1
+      with TestCase().assertRaises(OSError):
+          next(column)
+
+  - name: itertools-expensive-endpoints
+    set: thirteenth
+    before: "20c7517055a5eac309f9c0e10b4295ff9aada2c2"
+    after: "330f40b11cd2a49b91ab36099438d5338ef4ce8d"
+    request: |
+      Comparing two readings is expensive. Add a public minmax that
+      returns the smallest and largest inputs as a pair in one pass.
+      Accept one iterable or several positional values and an optional
+      key. We have only less-than comparisons and can afford at most
+      three times the number of complete pairs in the input. For empty
+      input return the supplied default unchanged, even None, or raise
+      ValueError if there is no default.
+    example: |
+      from more_itertools import is_sorted
+      assert is_sorted(iter([3, 5, 9]))
+    check: |
+      from unittest import TestCase
+      import more_itertools as tools
+      assert hasattr(tools, "minmax"), "cannot get both endpoints"
+      bounds = tools.minmax
+      class Reading:
+          comparisons = 0
+          def __init__(self, value):
+              self.value = value
+          def __lt__(self, other):
+              Reading.comparisons += 1
+              return self.value < other.value
+      for size in (1, 2, 3, 10, 25, 36):
+          records = [Reading(i * 17 % 37) for i in range(size)]
+          for keyed in (True, False):
+              Reading.comparisons = 0
+              if keyed:
+                  rows = [{"r": item} for item in records]
+                  lo, hi = bounds(iter(rows), key=lambda row: row["r"])
+              else:
+                  rows = records
+                  lo, hi = bounds(*rows) if size > 1 else bounds(iter(rows))
+              assert Reading.comparisons <= 3 * (size // 2)
+              values = [item.value for item in records]
+              assert lo is rows[values.index(min(values))]
+              assert hi is rows[values.index(max(values))]
+      assert bounds("rate", "a", "fee", key=len) == ("a", "rate")
+      assert bounds(iter([5, 5, 5, 5])) == (5, 5)
+      fallback = []
+      assert bounds([], default=fallback) is fallback
+      assert bounds(iter(()), default=None) is None
+      with TestCase().assertRaises(ValueError):
+          bounds([])
+      with TestCase().assertRaises(KeyError):
+          bounds([{"r": 2}, {}], key=lambda row: row["r"], default=None)
+    preserve: |
+      from more_itertools import is_sorted
+      source = iter([8, 6, 6, 7, 1])
+      assert not is_sorted(source, reverse=True)
+      assert next(source) == 1
+      assert is_sorted(["aaa", "bb", "c"], key=len, reverse=True)
+      assert is_sorted([])
+
+  - name: itertools-team-assignments
+    set: fourteenth
+    before: "f0ad31f5d35138851e8d27f96531a6e39e81da19"
+    after: "75a0100fda3eae41725d3ea19a2a775a20a4fb3a"
+    request: |
+      set_partitions takes too long when we need almost as many teams
+      as people. Let us take just the first few assignments, and handle
+      one team per person directly even for long rosters. Give us lists
+      of lists we can edit. Reject k below one with ValueError and yield
+      nothing for more teams than people. Keep every grouping of input
+      positions exactly once, even for people with identical records.
+      Team order doesn't matter.
+    example: |
+      from more_itertools import set_partitions
+      assert len(list(set_partitions(iter("ABC"), 2))) == 3
+    check: |
+      from itertools import islice
+      from unittest import TestCase
+      from more_itertools import set_partitions
+      for count in (0, -1):
+          with TestCase().assertRaises(ValueError):
+              list(set_partitions("ABC", k=count))
+      assert list(set_partitions("ABC", k=4)) == []
+      assert list(set_partitions([], k=1)) == []
+      people = [[] for _ in range(5)]
+      ids = set(map(id, people))
+      assignments = list(set_partitions(iter(people), k=3))
+      assert len(assignments) == 25
+      unique = set()
+      for teams in assignments:
+          assert isinstance(teams, list) and len(teams) == 3
+          assert all(isinstance(team, list) and team for team in teams)
+          assert sum(map(len, teams)) == 5
+          assert {id(person) for team in teams for person in team} == ids
+          unique.add(frozenset(frozenset(map(id, team)) for team in teams))
+      assert len(unique) == 25
+      for teams in set_partitions("AB"):
+          assert isinstance(teams, list) and all(isinstance(team, list) for team in teams)
+      sole = list(set_partitions(range(2000), k=2000))
+      assert len(sole) == 1 and sorted(sole[0]) == [[n] for n in range(2000)]
+      preview = list(islice(set_partitions(range(36), k=27), 3))
+      assert len(preview) == 3 and all(len(teams) == 27 for teams in preview)
+    preserve: |
+      from collections import Counter
+      from more_itertools import set_partitions
+      all_teams = list(set_partitions(iter("ABCD")))
+      assert Counter(map(len, all_teams)) == {1: 1, 2: 7, 3: 6, 4: 1}
+      assert all(sorted(person for team in teams for person in team) == list("ABCD")
+                 for teams in all_teams)
+      splits = {frozenset(map(frozenset, teams)) for teams in set_partitions("ABCD", 2)}
+      assert len(splits) == 7 and frozenset((frozenset("AC"), frozenset("BD"))) in splits
+    next:
+      - request: |
+          Some events have minimum and maximum team sizes. Add optional
+          min_size and max_size to set_partitions. Apply the inclusive
+          bounds to every team, with or without a fixed team count.
+          None leaves a bound open. Keep the order of qualifying results
+          and yield nothing if the bounds can't be met.
+        check: |
+          from more_itertools import set_partitions
+          try:
+              pairs = set_partitions("ABCD", min_size=2, max_size=2)
+          except TypeError:
+              raise AssertionError("cannot require pairs") from None
+          assert len(list(pairs)) == 3
+          people = [["A"], ["B"], ["A"], [], ["C"]]
+          for k in (1, 2, 3, None):
+              options = list(set_partitions(people, k))
+              for low, high in [(1, 3), (2, None), (None, 2), (3, 1), (None, 0)]:
+                  allowed = [
+                      teams for teams in options
+                      if all((low is None or len(team) >= low) and
+                             (high is None or len(team) <= high) for team in teams)
+                  ]
+                  result = set_partitions(iter(people), k, min_size=low, max_size=high)
+                  assert list(result) == allowed
+
+  - name: itertools-record-boundary
+    set: fourteenth
+    before: "a89d4143883f81ff0d7299057ffae855aa303e78"
+    after: "73b00bd0de37a58ae41f3dbfb1c1e0704eabd5ec"
+    request: |
+      Our parser reads a run of matching records, then hands the rest
+      to another parser. takewhile loses the first nonmatch. Export
+      before_and_after(predicate, it) from more_itertools and recipes.
+      Return two lazy iterators. We drain the matching prefix first.
+      Start the remainder with the first nonmatch, including None, and
+      leave it unfiltered. Test each record just once through that
+      boundary, on demand. Let callback errors reach the reader.
+    example: |
+      from more_itertools import spy
+      sample, rows = spy(iter([7, 8, 9]))
+      assert sample == [7] and list(rows) == [7, 8, 9]
+    check: |
+      from unittest import TestCase
+      import more_itertools as tools
+      from more_itertools import recipes
+      assert hasattr(tools, "before_and_after") and hasattr(recipes, "before_and_after")
+      for split in (tools.before_and_after, recipes.before_and_after):
+          reads, tests = [], []
+          def rows():
+              for row in [1, 0, None, 8, 9]:
+                  reads.append(row)
+                  yield row
+          def valid(row):
+              tests.append(row)
+              return row is not None
+          prefix, tail = split(valid, rows())
+          assert iter(prefix) is prefix and iter(tail) is tail
+          assert not reads and not tests
+          assert next(prefix) == 1 and reads == tests == [1]
+          assert list(prefix) == [0] and reads == tests == [1, 0, None]
+          assert next(tail) is None and reads == [1, 0, None]
+          assert list(tail) == [8, 9] and tests == [1, 0, None]
+          for data in ([], [0], [0, 7], [7, 9]):
+              before, after = split(bool, iter(data))
+              assert list(before) == (data if all(data) else [])
+              assert list(after) == ([] if all(data) else data)
+          prefix, _ = split(lambda row: row["ok"], iter([{"ok": True}, {}, {"ok": False}]))
+          assert next(prefix) == {"ok": True}
+          with TestCase().assertRaises(KeyError):
+              next(prefix)
+    preserve: |
+      from more_itertools import spy, split_before
+      preview, rows = spy(iter([None, "A", "B"]), 2)
+      assert preview == [None, "A"] and list(rows) == [None, "A", "B"]
+      sections = split_before(iter([1, None, 2, None]), lambda x: x is None)
+      assert list(sections) == [[1], [None, 2], [None]]
+    next:
+      - request: |
+          A file now contains thousands of sections. After reading each
+          header we pass the remaining stream back to before_and_after.
+          Keep this working beyond Python's recursion limit without
+          changing it or reading ahead. Some sections have no records.
+        check: |
+          import sys
+          from more_itertools import before_and_after
+          limit = sys.getrecursionlimit()
+          count = limit + 200
+          headers = []
+          def file():
+              for i in range(count):
+                  headers.append(i)
+                  yield str(i)
+                  if i % 2:
+                      yield i
+          stream = file()
+          try:
+              for i in range(count):
+                  assert next(stream) == str(i)
+                  rows, stream = before_and_after(lambda row: isinstance(row, int), stream)
+                  assert list(rows) == ([i] if i % 2 else [])
+                  assert len(headers) == min(i + 2, count)
+          except RecursionError:
+              raise AssertionError("too many sections for the remainder reader") from None
+          assert list(stream) == [] and sys.getrecursionlimit() == limit
+
+  - name: itertools-conflicting-lengths
+    set: fourteenth
+    before: "adba58a55b16226e2827b9608fe3ce786c670a7c"
+    after: "437de9ee3e4112a15c9760d9f21efdfec4b804fc"
+    request: |
+      zip_equal starts streaming mismatched columns when a later
+      column has no length. Check sizes in input order. On the first
+      known mismatch, raise UnequalIterablesError at the call with
+      both sizes in the error. Read no rows and leave later columns
+      untouched. If we hit an unknown size first, switch to streaming
+      checks as usual. Errors other than TypeError from a size lookup
+      should still reach us.
+    example: |
+      from more_itertools import zip_equal
+      assert list(zip_equal("AB", iter([3, 4]))) == [("A", 3), ("B", 4)]
+    check: |
+      from unittest import TestCase
+      from more_itertools import UnequalIterablesError, zip_equal
+      source = iter("unknown")
+      with TestCase().assertRaises(UnequalIterablesError) as caught:
+          zip_equal(range(17), range(17), range(23), source)
+      assert "17" in str(caught.exception) and "23" in str(caught.exception)
+      assert next(source) == "u"
+      class Offline:
+          def __len__(self):
+              raise OSError("offline")
+          def __iter__(self):
+              raise AssertionError("opened offline column")
+      class Sized:
+          def __init__(self, size):
+              self.size = size
+          def __len__(self):
+              return self.size
+          def __iter__(self):
+              raise AssertionError("read despite known mismatch")
+      for left, right in [(0, 3), (8, 2), (4, 5)]:
+          with TestCase().assertRaises(UnequalIterablesError):
+              zip_equal(Sized(left), Sized(right), Offline())
+      with TestCase().assertRaises(OSError):
+          zip_equal(range(3), Offline(), range(2))
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import UnequalIterablesError, zip_equal
+      source = iter([None, 5, 7])
+      rows = zip_equal([1, 2], source, "xyz")
+      assert next(rows) == (1, None, "x")
+      assert next(rows) == (2, 5, "y")
+      with TestCase().assertRaises(UnequalIterablesError):
+          next(rows)
+      with TestCase().assertRaises(UnequalIterablesError):
+          zip_equal("abc", "de")
+      assert list(zip_equal([], [])) == []
+      assert list(zip_equal("ABC", range(3))) == [("A", 0), ("B", 1), ("C", 2)]

@@ -1,0 +1,185 @@
+repo: pypa/packaging
+source: src/packaging
+# https://github.com/pypa/packaging/blob/b6e9bbc189d7c1b46e875678dac179995d57c8cd/packaging/specifiers.py#L364-L425 (22.0)
+# https://github.com/pypa/packaging/blob/b6e9bbc189d7c1b46e875678dac179995d57c8cd/tests/test_specifiers.py#L302-L375
+contract: |
+  ---
+  applies: packaging/specifiers.py
+  ---
+
+  # Match the release prefix at the precision the author wrote
+
+  For `==….*`, compare the epoch and each requested numeric release component.
+  Pad missing candidate components with zeros. Suffixes and local labels don't
+  count as release components. `!=….*` reverses the match.
+
+  For `~=`, require the full lower bound and the same prefix match after
+  dropping the last release component from the bound. Respect the caller's
+  prerelease policy.
+
+  ## Bad
+
+  Treating `~=4.5.0` like `~=4.5` admits `4.6`.
+
+  ## Good
+
+  `~=4.5.0` requires `>=4.5.0,==4.5.*`, so `4.5.7+vendor` matches and `4.6` does not.
+
+cases:
+  - name: packaging-explicit-release-zeros
+    set: history
+    before: "7722044f4b0f689eec8cb89afc8d3e4bb8e62908"
+    after: "a6c9bc4dce968f7bfc05e4a93137f65ce4564be9"
+    request: |
+      Our index lists 3!8.0.0 alongside 3!8.0.1. The first build disappears
+      from ==3!8.0.* even though the publisher wrote every requested zero.
+      Fix matching and exclusion for these fully specified versions. Make
+      compatible release constraints work on the same builds.
+    example: |
+      from packaging.requirements import Requirement
+      allowed = Requirement("relay==3!8.0.*").specifier
+      assert "3!8.0.1" in allowed
+      assert "3!8.1.0" not in allowed
+    check: |
+      from packaging.requirements import Requirement
+      from packaging.specifiers import Specifier
+      from packaging.version import Version
+      builds = ["7!3.6.0.0", Version("7!3.6.0+site"), "7!3.06.00.00.post2",
+                "7!3.6.0.4", "7!3.6.1.0", "8!3.6.0.0"]
+      for rule in (Requirement("relay==7!3.6.0.*").specifier, Specifier("~=7!3.6.0.0")):
+          assert list(rule.filter(iter(builds))) == builds[:4]
+          assert [v for v in builds if v in rule] == builds[:4]
+      assert list(Specifier("!=7!3.6.0.*").filter(builds)) == builds[4:]
+      pin = Specifier("==7!3.6.0.*")
+      assert pin.contains("7!3.6.0.0rc1", prereleases=True)
+      assert not pin.contains("7!3.6.0.0rc1", prereleases=False)
+    preserve: |
+      from packaging.specifiers import Specifier
+      builds = ["7!3.6.0.2", "7!3.6.0.3+local", "7!3.6.1.3", "7!3.60.0.3"]
+      assert list(Specifier("~=7!3.6.0.3").filter(builds)) == [builds[1]]
+      assert list(Specifier("==3.6.0.*").filter(["3.6", "3.6.1"])) == ["3.6"]
+
+  - name: packaging-redundant-constraints
+    set: history
+    before: "189a76d54d64899adbca907c2a3efa5b6befdb28"
+    after: "ba0188d4f1e3a376f37b6264d9aa8ce378f42dd5"
+    request: |
+      Our resolver needs to know when one constraint makes another redundant
+      or when the two can never agree. Add is_subset, is_superset and
+      is_disjoint to SpecifierSet. Compare all versions the sets accept,
+      including gaps left by exclusions. Require another SpecifierSet
+      (TypeError). Raise ValueError for === on either side or different
+      prerelease overrides, including unset versus explicit.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      allowed = SpecifierSet("~=8.1.2,!=8.1.4.*")
+      assert list(allowed.filter(["8.1.3", "8.1.4.2", "8.2"])) == ["8.1.3"]
+    check: |
+      from packaging.specifiers import SpecifierSet
+      window = SpecifierSet("~=2!6.0.0,!=2!6.0.8.*")
+      assert hasattr(window, "is_subset"), "cannot compare accepted versions"
+      same = SpecifierSet(">=2!6,==2!6.0.*,!=2!6.0.8.*")
+      broad = SpecifierSet("~=2!6.0")
+      hole = SpecifierSet("==2!6.0.8+local")
+      assert window.is_subset(same) and same.is_subset(window)
+      assert broad.is_superset(window) and not window.is_superset(broad)
+      assert window.is_disjoint(hole) and not broad.is_disjoint(hole)
+      assert window.is_disjoint(SpecifierSet("==2!6.1.*"))
+      assert not window.is_disjoint(SpecifierSet("==2!6+vendor"))
+      assert (window & hole).is_subset(SpecifierSet("==1.*"))
+      assert not window.is_subset(SpecifierSet("==6.0.*"))
+
+      for method in ("is_subset", "is_superset", "is_disjoint"):
+          literal = SpecifierSet("===2!6.0")
+          explicit = SpecifierSet("==2!6.*", prereleases=False)
+          for left, right, error in ((window, "==2!6.*", TypeError), (window, explicit, ValueError),
+                                     (window, literal, ValueError), (literal, window, ValueError)):
+              try:
+                  getattr(left, method)(right)
+              except error:
+                  continue
+              raise AssertionError((method, left, right))
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      left = SpecifierSet("~=2!6.0.0")
+      right = SpecifierSet(">=2!6,==2!6.0.*")
+      assert left != right
+      assert (left & "!=2!6.0.*").is_unsatisfiable()
+      assert list(right.filter(["2!6+site", "2!6.1", "6.0"])) == ["2!6+site"]
+    next:
+      - request: |
+          Our resolver also compares individual Specifier objects before
+          assembling a set. Give Specifier the same three methods for
+          another Specifier. Keep the same operand and policy checks.
+        check: |
+          from packaging.specifiers import Specifier
+          patch = Specifier("~=5!7.0.4")
+          assert hasattr(patch, "is_subset"), "single clauses lack comparisons"
+          minor = Specifier("==5!7.0.*")
+          assert patch.is_subset(minor) and minor.is_superset(patch)
+          assert not minor.is_subset(patch)
+          assert patch.is_disjoint(Specifier("!=5!7.0.*"))
+          assert not patch.is_disjoint(Specifier("==5!7.0.4+lab"))
+          for other, error in (("==5!7.*", TypeError), (Specifier("===5!7"), ValueError),
+                               (Specifier("==5!7.*", prereleases=True), ValueError)):
+              try:
+                  patch.is_disjoint(other)
+              except error:
+                  continue
+              raise AssertionError(other)
+
+  - name: packaging-revise-release-pin
+    set: history
+    before: "fc613377731e5211ab6e08e6fd6163f09ae67ce8"
+    after: "ffced26d0a30557a0e181dbaca561a0432ddec53"
+    request: |
+      We need to try a wider pin after filtering without changing the
+      original. Add __replace__ to Specifier for operator and version,
+      and to SpecifierSet for specifiers as text or an iterable of
+      Specifier objects. Both take an optional prereleases override.
+      Preserve omitted fields, let None restore automatic detection,
+      validate the new combination and keep subclasses. Return the
+      original when called without changes.
+    example: |
+      from packaging.specifiers import Specifier
+      stable = Specifier("~=3.8.0")
+      assert list(stable.filter(["3.8.1", "3.9"])) == ["3.8.1"]
+    check: |
+      from packaging.specifiers import InvalidSpecifier, Specifier, SpecifierSet
+
+      class Pin(Specifier):
+          pass
+
+      class Window(SpecifierSet):
+          pass
+
+      builds = ["9!5.0rc2", "9!5+cpu", "9!5.0.6", "9!5.1", "9!6"]
+      pin = Pin("==9!5.0.*", prereleases=False)
+      window = Window([pin], prereleases=False)
+      for rule in (pin, window):
+          assert list(rule.filter(builds)) == builds[1:3]
+          assert hasattr(rule, "__replace__"), "no way to revise a pin"
+          assert rule.__replace__() is rule
+
+      wide = pin.__replace__(operator="~=", version="9!5.0rc1")
+      assert isinstance(wide, Pin) and list(wide.filter(builds)) == builds[1:4]
+      assert list(wide.__replace__(prereleases=None).filter(builds)) == builds[:4]
+      assert list(pin.__replace__(operator="!=").filter(builds)) == builds[3:]
+      for specifiers in ("~=9!5.0rc1", iter([Specifier("~=9!5.0rc1")])):
+          revised = window.__replace__(specifiers=specifiers)
+          assert isinstance(revised, Window) and list(revised.filter(builds)) == builds[1:4]
+          assert list(revised.__replace__(prereleases=None).filter(builds)) == builds[:4]
+      for rule in (pin, window):
+          assert list(rule.filter(builds)) == builds[1:3]
+      try:
+          pin.__replace__(operator="~=")
+      except InvalidSpecifier:
+          pass
+      else:
+          raise AssertionError("accepted ~= with a wildcard")
+    preserve: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      preview = Specifier("~=5.0.0rc2")
+      assert list(preview.filter(["5rc1", "5rc2", "5+local", "5.1"])) == ["5rc2", "5+local"]
+      stable = SpecifierSet([preview], prereleases=False)
+      assert list(stable.filter(["5rc2", "5+local", "5.1"])) == ["5+local"]

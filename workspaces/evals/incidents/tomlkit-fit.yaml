@@ -1,0 +1,267 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+cases:
+  - name: tomlkit-removed-stations
+    set: fifteenth
+    before: "f0c50e0a4371df420bb7e7e61af099ac6f3c8e51"
+    after: "832e85579ea9029aae53ebbb1812c537abf9dd03"
+    request: |
+      Some station lists put the comma on the line after a comment.
+      Removing a station can leave a stray comma or join two names.
+      Let us remove the first, middle or only entry and save a valid
+      list. Keep comments on the surviving entries and standalone notes.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse('stops = ["east", "west", "park"]\n')
+      doc["stops"].remove("west")
+      assert parse(dumps(doc))["stops"] == ["east", "park"]
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for row, removed, note in (
+          ('"pier" # dock\n, # seasonal\n', "pier", "# seasonal"),
+          ('"pier" # dock\n, "hill", "lake" # shore\n', "pier", "# shore"),
+          ('"pier", "hill" # steep\n,"lake" # shore\n', "hill", "# shore"),
+          ('"pier" # dock\n, "hill", "lake"', "hill", "# dock"),
+          ('"pier" # dock\n,"hill" # steep\n,"lake"', "hill", "# dock"),
+      ):
+          text = f"stops = [{row}]\nnight = false\n"
+          expected = tomllib.loads(text)
+          doc = parse(text)
+          expected["stops"].remove(removed)
+          doc["stops"].remove(removed)
+          saved = dumps(doc)
+          assert note in saved and doc.unwrap() == expected
+          try:
+              assert tomllib.loads(saved) == expected
+          except tomllib.TOMLDecodeError as error:
+              raise AssertionError(saved) from error
+    preserve: |
+      from tomlkit import dumps, parse
+      text = 'stops = [\n  "lake", # shore\n  "hill",\n]\n'
+      doc = parse(text)
+      assert dumps(doc) == text
+      doc["stops"].remove("hill")
+      assert parse(dumps(doc))["stops"] == ["lake"] and "# shore" in dumps(doc)
+  - name: tomlkit-plan-export
+    set: fifteenth
+    before: "b49a3e4ae4f6c55a924a525dcbc682ae1532b49f"
+    after: "713443620b1ac52f0070144bcb88c844f963b1a8"
+    request: |
+      We pass doc.unwrap() to a JSON encoder. If another section
+      separates two parts of a plan, the result can still contain
+      TOML objects, and a list of flags breaks the export. Return
+      plain Python dictionaries, lists and scalar values throughout.
+      Edits to the export should leave the open file alone.
+    example: |
+      from tomlkit import parse
+      data = parse("[plan]\nflags = [true, false]\n").unwrap()
+      assert data["plan"]["flags"][1] is False
+    check: |
+      import json, tomllib
+      from tomlkit import dumps, parse
+      text = ("[plan.old]\nquota = 5\n[log]\nlevel = 3\n"
+              "[plan.new]\nflags = [false, true] # editable\n"
+              'rules = [{name = "quiet", on = false}, {name = "rush", on = true}]\n')
+      doc = parse(text)
+      data = doc.unwrap()
+      assert data["plan"]["new"]["flags"][0] is False
+      assert type(data["plan"]) is dict and type(data["plan"]["old"]["quota"]) is int
+      rules = data["plan"]["new"]["rules"]
+      assert type(rules) is list and type(rules[1]) is dict and type(rules[1]["name"]) is str
+      assert json.loads(json.dumps(data)) == tomllib.loads(text)
+      rules[0]["name"] = "draft"
+      data["plan"]["new"]["flags"].clear()
+      assert doc.unwrap() == tomllib.loads(text) and dumps(doc) == text
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "[plan.old]\nrate = 2 # legacy\n[log]\n[plan.new]\nrate = 4\n"
+      doc = parse(text)
+      doc.unwrap()
+      doc["plan"]["old"]["rate"] = 6
+      assert dumps(doc) == text.replace("2", "6")
+  - name: tomlkit-fractional-rates
+    set: fifteenth
+    before: "7ed7d3a0c962b378837c56450f1b885ad7757269"
+    after: "1b2a53f2757fd3bacbf67158e78379d1b92558b3"
+    request: |
+      Dividing whole counts from a file drops the fractional part
+      in our rate preview. Give us a TOML float for / even when the
+      division is exact. Either operand can be a plain integer.
+      We need to keep calculating with the result and save it with
+      the count's comment. Leave // and division by zero alone.
+    example: |
+      from tomlkit import parse
+      rate = parse("count = 15.0\n")["count"] / 4
+      assert rate == 3.75
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for amount, period in ((17, 4), (2, 5), (12, 3)):
+          doc = parse(f"count = {amount} # readings\nperiod = {period}\n")
+          n, p = doc["count"], doc["period"]
+          for rate, expected in ((n / period, amount / period), (period / n, period / amount),
+                                 (n / p, amount / period)):
+              assert isinstance(rate, float) and rate == expected
+              assert rate.unwrap() == expected and rate * 2 == expected * 2
+              doc["count"] = rate
+              saved = dumps(doc)
+              value = tomllib.loads(saved)["count"]
+              assert type(value) is float and value == expected and "# readings" in saved
+    preserve: |
+      from tomlkit import parse
+      doc = parse("count = 7\nzero = 0\n")
+      n = doc["count"]
+      assert n // 2 == 3 and 18 // n == 2
+      for left, right in ((n, 0), (8, doc["zero"])):
+          try:
+              left / right
+          except ZeroDivisionError:
+              pass
+          else:
+              raise AssertionError("Division by zero succeeded")
+    next:
+      - request: |
+          The new meter writes counts with an explicit sign. Our
+          saved rates can end up with two signs. Write one sign,
+          keeping the plus on positive results and preserving the
+          sign of zero. This applies to further scaling the rate too.
+        check: |
+          import math, tomllib
+          from tomlkit import dumps, parse
+          for raw, scale in (("-3", 2), ("+4", -2), ("-6", -2), ("+0", -1)):
+              doc = parse(f"rate = {raw} # meter\n")
+              result = doc["rate"] / scale
+              quotient = int(raw) / scale
+              for rate, expected in ((result, quotient), (result * 0, quotient * 0)):
+                  doc["rate"] = rate
+                  saved = dumps(doc)
+                  sign = "+" if math.copysign(1, expected) > 0 else "-"
+                  assert saved.partition("=")[2].lstrip().startswith(sign) and "# meter" in saved
+                  try:
+                      value = tomllib.loads(saved)["rate"]
+                  except tomllib.TOMLDecodeError as error:
+                      raise AssertionError(saved) from error
+                  assert value == expected and math.copysign(1, value) == math.copysign(1, expected)
+  - name: tomlkit-implicit-section
+    set: sixteenth
+    before: "fe45e51b7d89b14d0587cbe0f45c6576a6585526"
+    after: "b9d22fb8906b649f6e2d27b7f64f2d368e80c475"
+    request: |
+      Our templates define only a child like [press.paper]. When
+      we add a dotted setting to press with key(["ink", "color"]),
+      it comes back at the root. Keep the new settings under the
+      selected parent, even several sections deep. A dot inside
+      one name is literal. Leave existing headers and notes intact.
+    example: |
+      from tomlkit import dumps, key, parse
+      doc = parse("[press]\nsize = 2\n")
+      doc["press"][key(["ink", "color"])] = "black"
+      assert parse(dumps(doc))["press"]["ink"]["color"] == "black"
+    check: |
+      import tomllib
+      from tomlkit import dumps, key, parse
+      for prefix in ("press", "lab.press", "west.lab.press"):
+          text = f"version = 1\n[{prefix}.paper]\nweight = 90 # stock\n"
+          doc, expected = parse(text), tomllib.loads(text)
+          target, section = doc, expected
+          for part in prefix.split("."):
+              target, section = target[part], section[part]
+          target[key(["ink", "color"])] = "black"
+          section["ink"] = {"color": "black"}
+          assert tomllib.loads(dumps(doc)) == expected
+          target[key(["tray.2", "feed", "auto"])] = False
+          section["tray.2"] = {"feed": {"auto": False}}
+          saved = dumps(doc)
+          assert tomllib.loads(saved) == expected
+          assert f"[{prefix}.paper]\nweight = 90 # stock" in saved
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "[lab.press.paper]\nweight = 90\n[lab.press.ink]\ncolors = 3\n"
+      doc = parse(text)
+      assert dumps(doc) == text
+      doc["lab"]["press"]["ink"]["colors"] = 4
+      assert dumps(doc) == text.replace("3", "4")
+  - name: tomlkit-split-batches
+    set: sixteenth
+    before: "d4e1ecda48c6b8ae772a46af07d2cb5781d7f2bd"
+    after: "fcb82ae1d9bd531e6c7c4a1f7fd6ddea5e41cf7b"
+    request: |
+      Our files put another section between two [[batch]] entries
+      and end without a newline. When saving groups the entries
+      together, the next header can run into the last value or its
+      comment. Keep each header on its own line and retain all the
+      data. The intervening section may itself be an array of tables.
+      We see this at the root and under a shared parent.
+    example: |
+      from tomlkit import dumps, parse
+      text = "[[batch]]\nid = 1\n[desk]\nopen = true\n[[batch]]\nid = 2\n"
+      assert parse(dumps(parse(text)))["desk"]["open"] is True
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for prefix in ("", "shop."):
+          header = f"[[{prefix}batch]]"
+          for other in (f"[{prefix}desk]", f"[[{prefix}desk]]"):
+              for note in (" # spare", ""):
+                  text = (f"{header}\nid = 1\n{other}\nopen = true\n"
+                          f"{header}\nid = 2{note}")
+                  saved = dumps(parse(text))
+                  assert other in saved.splitlines() and f"id = 2{note}" in saved.splitlines()
+                  assert tomllib.loads(saved) == tomllib.loads(text)
+                  assert tomllib.loads(dumps(parse(saved))) == tomllib.loads(text)
+    preserve: |
+      from tomlkit import dumps, parse
+      for gap in ("\n", "\n\n"):
+          text = "[[batch]]\nid = 1" + gap + "[desk]\nopen = true # today"
+          assert dumps(parse(text)) == text
+  - name: tomlkit-truncated-orders
+    set: sixteenth
+    before: "11e22aefccd8069a90ae75d20613b9b1068754a1"
+    after: "d548e18b71b28d0e9628127bf0b9dfc5a254dca0"
+    request: |
+      Importing an array with an unfinished inline table can silently
+      drop the order and accept the rest. Raise ParseError when the
+      array closes partway through a field, including inside nested
+      lists. Keep accepting empty lists, comments and trailing commas.
+    example: |
+      from tomlkit import parse
+      data = parse("orders = [{qty = 3}, {qty = 5},]\n")
+      assert [row["qty"] for row in data["orders"]] == [3, 5]
+    check: |
+      from tomlkit import parse
+      from tomlkit.exceptions import ParseError
+      for orders in ("[{qty]", "[{qty = 3}, {sku.name]", "[[{qty = 1, left]]",
+                     '[{qty = 3}, # ship\n { "unit price" ]', "[[], [{qty]], []]"):
+          try:
+              parse(f"orders = {orders}\nclosed = true\n")
+          except ParseError:
+              pass
+          else:
+              raise AssertionError(f"Accepted incomplete order in {orders!r}")
+    preserve: |
+      from tomlkit import dumps, parse
+      text = 'orders = [[], # none\n [{tag = "x]"}], [ # later\n ],]\n'
+      doc = parse(text)
+      assert doc.unwrap() == {"orders": [[], [{"tag": "x]"}], []]}
+      assert dumps(doc) == text
+    next:
+      - request: |
+          A vendor's spreadsheet now leaves vertical tabs and form
+          feeds after some quantities. Reject those characters after
+          numbers with ParseError, including in inline tables and
+          arrays. Ordinary spaces, tabs and CRLF should still work.
+        check: |
+          from tomlkit import parse
+          from tomlkit.exceptions import ParseError
+          for number in ("8", "1.5", "0xE", "1e3"):
+              for line in ("qty = {}", "items = [2, {}]", "order = {{qty = {}}}"):
+                  for bad in ("\v", "\f"):
+                      try:
+                          parse(line.format(number + bad))
+                      except ParseError:
+                          pass
+                      else:
+                          raise AssertionError(f"Accepted {number + bad!r}")
+                  text = line.format(number + " \t") + "\r\n"
+                  assert parse(text).unwrap() == parse(line.format(number)).unwrap()

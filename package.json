@@ -1,6 +1,6 @@
 {
   "name": "tenet",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "private": true,
   "description": "Checks a change against the contracts of its codebase, the way a test runner checks code.",
   "license": "MIT",
@@ -9,13 +9,18 @@
   },
   "type": "module",
   "scripts": {
-    "check": "bun check --no-script && bun lint --no-script && bun fmt --check && bun test --aot --parallel",
+    "check": "bun run site && bun check --no-script && bun lint --no-script && bun fmt --check && bun test --aot --parallel",
     "build": "bun workspaces/cli/build.ts",
     "tenet": "bun workspaces/cli/src/cli.ts",
-    "evals": "bun workspaces/evals/src/run.ts"
+    "evals": "bun workspaces/evals/src/run.ts",
+    "site": "bun workspaces/web/build.ts"
   },
   "devDependencies": {
-    "@types/bun": "1.5.0"
+    "@pierre/theme": "2.1.0",
+    "@types/bun": "1.5.0",
+    "@ui-sdk/core": "0.1.0-beta.24",
+    "@ui-sdk/web": "0.1.0-beta.24",
+    "shiki": "4.8.2"
   },
   "workspaces": [
     "workspaces/*"
