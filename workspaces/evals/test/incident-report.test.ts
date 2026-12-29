@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { MODELS } from "@tenet/cli/reviewer";
 import type { Pair } from "../src/incidents/experiment.ts";
 import { report, sessionReport } from "../src/incidents/report.ts";
+import { authorModel } from "../src/model.ts";
+import { bundleReport } from "../src/report.ts";
 
 function outcome(correct: boolean, stop = "finished"): Pair["draft"] {
   const ok = { ok: true, output: "" };
@@ -25,7 +26,7 @@ function pair(name: string, alone: boolean, assisted: boolean): Pair {
     inputs: name,
     before: "",
     request: "",
-    model: MODELS.review,
+    model: authorModel,
     assistedFirst: false,
     draft: outcome(false),
     alone: outcome(alone),
@@ -48,12 +49,19 @@ test("pair time on successful working drafts and score final behavior even witho
   function arm(seconds: number, correct = true, submitted = true) {
     const result = outcome(correct, submitted ? "finished" : "time");
     return {
-      first: { ...result, chargedSeconds: result.passed ? seconds : 300, reviews: [], clearedRepair: null },
+      first: {
+        ...result,
+        seconds,
+        chargedSeconds: result.passed ? seconds : 300,
+        reviews: [],
+        clearedRepair: null,
+      },
+      next: [],
     };
   }
   const draft = { ...outcome(true), changes: { "pkg/model.py": "edited" } };
-  const capture = { trial: 1, frozen: true, authorLed: true, captured: true, partial: false };
-  const working = { ...capture, draft, alone: arm(10), baseline: arm(15), candidate: arm(8) };
+  const capture = { trial: 1, frozen: true, captured: true, partial: false };
+  const working = { ...capture, draft, alone: arm(10), tenet: arm(8) };
   const answer = { edits: [], probe: "", read: [], search: [], next: "test" as const };
   const proposed = (ok: boolean) => ({
     ...working,
@@ -64,23 +72,26 @@ test("pair time on successful working drafts and score final behavior even witho
       ],
     },
   });
-  expect(sessionReport([proposed(true), proposed(false)])).toContain("Planned test. Candidate slower on 0/1");
+  expect(sessionReport([proposed(true), proposed(false)])).toContain("Planned test. Tenet slower on 0/1");
   const text = sessionReport([
     working,
-    { ...working, candidate: arm(16) },
-    { ...working, candidate: arm(20, false) },
+    { ...working, tenet: arm(16) },
+    { ...working, tenet: arm(20, false) },
     { ...working, trial: 2 },
     {
       ...working,
       draft: { ...outcome(false), changes: draft.changes },
       alone: arm(10, false),
-      candidate: arm(30, true, false),
+      tenet: arm(30, true, false),
     },
     { ...working, draft: outcome(false), alone: arm(10, false) },
   ]);
   expect(text).toContain("slower on 1/2");
   expect(text).toContain("Median 2.0s, p90 6.0s");
   expect(text).toContain("Repairs 1, regressions 1");
+  expect(text).toContain("Tenet verified 3/5. Median 16.0s, p90 300.0s");
+  expect(text).toContain("1 passed checks without finishing");
+  expect(text).toContain("20.0% longer");
 });
 
 test("count only measured waits and keep failed sessions in the denominator", () => {
@@ -93,14 +104,16 @@ test("count only measured waits and keep failed sessions in the denominator", ()
       reviews: Array.from({ length: calls }, (_, i) => ({
         seconds: 19,
         clear: passed || i === calls - 1,
+        falseGreen: passed && i < calls - 1,
+        unfinished: [],
         correct: !passed || i === calls - 1,
       })),
       steps: [...waits.map((reviewWaitSeconds) => ({ seconds: 10, reviewWaitSeconds })), { seconds: 4 }],
       clearedRepair: passed,
     };
-    const arm = { first };
-    const partial = { trial: 1, frozen: false, authorLed: false, captured: false, partial: true };
-    return { ...partial, draft, alone: arm, baseline: arm, candidate: arm };
+    const arm = { first, next: [] };
+    const partial = { trial: 1, frozen: false, captured: false, partial: true };
+    return { ...partial, draft, alone: arm, tenet: arm };
   }
   const text = sessionReport([trial(true, [0], 1), trial(true, [8, 3], 2), trial(false, [13], 2)]);
   expect(text).toContain("2/3 first working repairs cleared immediately");
@@ -109,6 +122,48 @@ test("count only measured waits and keep failed sessions in the denominator", ()
   expect(text).toContain("1/2 measured. Median 3.0s, p90 3.0s");
   expect(text).toContain("2/3 timed. Median 20.5s, p90 31.0s");
   expect(text).toContain("2/2 timed. Median 4.0s, p90 4.0s");
+  expect(text).toContain("False passes 1");
+});
+
+test("each follow-up starts from the first submission and a failed start still counts", () => {
+  const first = { ...outcome(true), chargedSeconds: 5, reviews: [], clearedRepair: null };
+  const solved = { request: "No change needed", alreadySolved: true };
+  const requested = { request: "Extend the behavior", alreadySolved: false };
+  const tenet = { first, next: [solved, { ...requested, result: first }] };
+  const alone = {
+    first: { ...first, passed: false, chargedSeconds: 300 },
+    next: [{ ...solved, alreadySolved: false }, requested],
+  };
+  const retry = {
+    first,
+    next: [
+      { ...solved, alreadySolved: false, result: first },
+      { ...requested, result: { ...first, passed: false, chargedSeconds: 300 } },
+    ],
+  };
+  const text = bundleReport([
+    { trial: 1, alone, tenet },
+    { trial: 2, alone: tenet, tenet: retry },
+  ]);
+  expect(text).toContain("Unaided completed 0/2 pairs. Median 600.0s");
+  expect(text).toContain("Tenet completed 2/2 pairs. Median 7.5s, p90 10.0s");
+  expect(text).toContain("$0.040");
+  expect(text).toContain("Through follow-up. Tenet slower on 1/1. Median 5.0s");
+});
+
+test("a correction adds actual time and spending without overwriting the failed first submission", () => {
+  const passed = { ...outcome(true), chargedSeconds: 5, reviews: [], clearedRepair: null };
+  const missed = { ...passed, ...outcome(false), chargedSeconds: 300 };
+  const firstTry = { first: passed, next: [] };
+  const recovered = { first: missed, repair: passed, next: [] };
+  const failed = { first: missed, repair: missed, next: [] };
+  const text = bundleReport([
+    { trial: 1, alone: recovered, tenet: firstTry },
+    { trial: 1, alone: failed, tenet: firstTry },
+  ]);
+  expect(text).toContain("Unaided verified 0/2. Median 300.0s");
+  expect(text).toContain("Median 305.0s, p90 600.0s. $0.080");
+  expect(text).toContain("Through repair. Tenet slower on 0/1. Median -5.0s");
 });
 
 test("count completed repairs, behavioral regressions, timeouts and missing reviews separately", () => {
@@ -140,7 +195,7 @@ test("the exact two-sided sign test excludes ties and compares the prior review 
   const pairs = Array.from({ length: 7 }, (_, i) => pair(String(i), false, i < 6));
   const prior = pairs.map((p) => ({ ...p, assisted: outcome(p.name === "6") })).reverse();
   const text = report(pairs, prior);
-  expect(text).toContain("Tenet vs unaided (all)  wins 6, losses 0, ties 1. Two-sided sign test p=0.0313");
+  expect(text).toContain("Tenet vs rules only (all)  wins 6, losses 0, ties 1. Two-sided sign test p=0.0313");
   expect(text).toContain("Tenet vs baseline (all)  wins 6, losses 1, ties 0. Two-sided sign test p=0.125");
   expect(report([pair("tie", false, false)])).toContain("No discordant pairs.");
 });
@@ -157,7 +212,7 @@ test("separate completed reviews from different outcomes when neither author saw
   prior[1]!.assisted.advice = undefined;
   prior[3]!.assisted.advice!.unfinished.push("timeout");
   const text = report(pairs, prior);
-  expect(text).toContain("Tenet vs unaided (all)  wins 2, losses 2, ties 0");
+  expect(text).toContain("Tenet vs rules only (all)  wins 2, losses 2, ties 0");
   expect(text).toContain("Review completed  wins 1, losses 1, ties 0");
   expect(text).toContain("Both reviews completed  wins 1, losses 0, ties 0");
   expect(text.match(/Neither author saw a review\s+wins 0, losses 1, ties 0/g)).toHaveLength(2);
@@ -171,7 +226,7 @@ test("reject unequal incident sets, duplicate names, changed inputs and differen
   expect(() => report([a, b], [b, b])).toThrow("same incidents");
   expect(() => report([a], [b])).toThrow("Different inputs");
   expect(() => report([a], [{ ...a, inputs: "new checks" }])).toThrow("Different inputs");
-  expect(() => report([a], [{ ...a, alone: outcome(false) }])).toThrow("unaided result");
+  expect(() => report([a], [{ ...a, alone: outcome(false) }])).toThrow("rules-only result");
   expect(() => report([a, { ...b, partial: true }])).toThrow("separately");
   const other = pair("a", true, true);
   other.draft.changes = { "pkg/model.py": "new" };

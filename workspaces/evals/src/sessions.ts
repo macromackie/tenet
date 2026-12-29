@@ -1,7 +1,6 @@
 // Both session runners verify a pass against the exact tree the author submitted.
 import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { issuesFile } from "@tenet/cli/cli";
 import { freeze } from "@tenet/cli/git";
 import { tenetFolder } from "@tenet/cli/memory";
@@ -9,42 +8,29 @@ import { requireAccess } from "@tenet/cli/reviewer";
 import { applyChanges, changedFiles, type Files } from "./cases.ts";
 import { inParallel, repeatCount } from "./parallel.ts";
 import { watchTrace } from "./review.ts";
-import { type Attempt, incomplete, type Session, sessionBudget } from "./turn.ts";
+import { type Attempt, incomplete, type Session, sessionBudget, tenetSkill } from "./turn.ts";
 
-export type Binaries = { baseline: string; candidate: string };
-export const arms = ["alone", "baseline", "candidate"] as const;
+export const arms = ["alone", "tenet"] as const;
 export type Arm = (typeof arms)[number];
 
-function orderFor(index: number) {
-  const order: Arm[] = index % 2 ? ["candidate", "baseline"] : ["baseline", "candidate"];
-  order.splice(index % 3, 0, "alone");
-  return order;
-}
-
-export const comparisonOptions = {
-  baseline: { type: "string" },
-  candidate: { type: "string" },
+const trialFlags = {
   repeat: { type: "string", default: "1" },
   "at-once": { type: "string", default: "2" },
   save: { type: "string" },
 } as const;
 
-type Options = { baseline?: string | undefined; candidate?: string | undefined; repeat: string };
+export const sessionFlags = { ...trialFlags, tenet: { type: "string" } } as const;
+export const comparisonOptions = {
+  ...trialFlags,
+  baseline: { type: "string" },
+  candidate: { type: "string" },
+} as const;
 
-async function schedule<T>(selected: T[], values: Options) {
-  const repeat = repeatCount(values.repeat);
-  if (!values.candidate || !values.baseline)
-    throw new Error("Pass --candidate and --baseline with the paths to two compiled Tenet binaries.");
-  const paths = { candidate: resolve(values.candidate), baseline: resolve(values.baseline) };
-  function version(path: string) {
-    const { success, stdout } = Bun.spawnSync([path, "--version"]);
-    if (!success || !stdout.toString().startsWith("tenet "))
-      throw new Error(`Expected a Tenet binary at ${path}`);
-    return stdout.toString().trim();
-  }
-  const versions = { candidate: version(paths.candidate), baseline: version(paths.baseline) };
-  await requireAccess();
-  return { paths, versions, jobs: trials(selected, repeat) };
+function binaryVersion(path: string) {
+  const { success, stdout } = Bun.spawnSync([path, "--version"]);
+  if (!success || !stdout.toString().startsWith("tenet "))
+    throw new Error(`Expected a Tenet binary at ${path}`);
+  return stdout.toString().trim();
 }
 
 // Alternate the first author both across cases and across repeats of the same case.
@@ -54,38 +40,61 @@ export function trials<T>(selected: T[], repeat: number) {
   ).flat();
 }
 
-export async function reviewTrials<T>(selected: T[], values: Options) {
-  const { paths, versions, jobs } = await schedule(selected, values);
-  const reviews = jobs.flatMap(({ task, index, trial }) =>
-    orderFor(index)
-      .filter((arm) => arm !== "alone")
-      .map((arm) => ({ task, trial, arm })),
-  );
+export async function reviewTrials<T>(
+  selected: T[],
+  values: { baseline?: string | undefined; candidate?: string | undefined; repeat: string },
+) {
+  const jobs = trials(selected, repeatCount(values.repeat));
+  if (!values.candidate || !values.baseline)
+    throw new Error("Pass --candidate and --baseline with the paths to two compiled Tenet binaries.");
+  const paths = { candidate: resolve(values.candidate), baseline: resolve(values.baseline) };
+  const versions = { candidate: binaryVersion(paths.candidate), baseline: binaryVersion(paths.baseline) };
+  await requireAccess();
+  const reviews = jobs.flatMap(({ task, index, trial }) => {
+    const order: (keyof typeof paths)[] = index % 2 ? ["candidate", "baseline"] : ["baseline", "candidate"];
+    return order.map((arm) => ({ task, trial, arm }));
+  });
   return { paths, versions, reviews };
 }
 
-type Outcome = {
-  first: Attempt & { passed: boolean; reviews: { unfinished: string[] }[] };
-  next: Attempt | undefined | { result: Attempt | undefined }[];
+type Stage = Attempt & { passed: boolean; reviews: { unfinished: string[] }[] };
+export type Outcome<T> = {
+  first: T;
+  repair?: T | null;
+  next: { request: string; alreadySolved: boolean; result?: T | undefined }[];
 };
 
-function incompleteSession({ first, next }: Outcome) {
-  const followUps = Array.isArray(next) ? next.map((n) => n.result) : [next];
-  return incomplete(first.reviews, [first, ...followUps]);
+export function sessionStages<T>({ first, repair, next }: Outcome<T>) {
+  const stages = [first];
+  if (repair) stages.push(repair);
+  for (const { result } of next) if (result) stages.push(result);
+  return stages;
 }
 
-export async function runSessions<T, R extends { name: string } & Record<Arm, Outcome>>(
+function incompleteSession(outcome: Outcome<Stage>) {
+  const stages = sessionStages(outcome);
+  return incomplete(
+    stages.flatMap((s) => s.reviews),
+    stages,
+  );
+}
+
+export async function runSessions<T, R extends { name: string } & Record<Arm, Outcome<Stage>>>(
   selected: T[],
-  values: Options & Parameters<typeof inParallel>[2],
-  run: (task: T, paths: Binaries, index: number) => Promise<R>,
+  values: { tenet?: string | undefined; repeat: string } & Parameters<typeof inParallel>[2],
+  run: (task: T, binary: string, index: number) => Promise<R>,
 ) {
-  const { paths, versions, jobs } = await schedule(selected, values);
+  const jobs = trials(selected, repeatCount(values.repeat));
+  if (!values.tenet) throw new Error("Pass --tenet with the path to a compiled Tenet binary.");
+  const binary = resolve(values.tenet);
+  const version = binaryVersion(binary);
+  await requireAccess();
   const results = await inParallel(
     jobs,
     async ({ task, index, trial }) => {
-      const result = await run(task, paths, index);
+      const result = await run(task, binary, index);
       console.log(result.name, ...arms.map((a) => `${a} ${result[a].first.passed ? "pass" : "fail"}`));
-      return { ...result, versions, trial };
+      return { ...result, version, skill: tenetSkill, trial };
     },
     values,
   );
@@ -173,30 +182,21 @@ export function reviewer(
 }
 
 export async function compare<T>(index: number, run: (arm: Arm) => Promise<T>) {
-  const order = orderFor(index);
+  const order = index % 2 ? arms.toReversed() : [...arms];
   const outcomes = {} as Record<Arm, T>;
   for (const arm of order) outcomes[arm] = await run(arm);
   return { order, ...outcomes };
 }
 
-// One request in one trial. A fresh author should never break a tie between identical submissions.
-export function followUp<T extends { cost: number }>(
-  solved: (files: Files) => Promise<boolean>,
-  attempt: (files: Files) => Promise<{ result: T }>,
+export async function followUp<T>(
+  request: string,
+  first: { passed: boolean },
+  solved: () => Promise<boolean>,
+  run: () => Promise<{ result: T }>,
 ) {
-  const seen: { arm: Arm; files: Files; result: T | undefined }[] = [];
-  return async (arm: Arm, first: { passed: boolean }, files: Files) => {
-    if (!first.passed) return;
-    const prior = seen.find((entry) => isDeepStrictEqual(entry.files, files));
-    if (prior) {
-      const result = prior.result && { ...prior.result, cost: 0, reusedFrom: prior.arm };
-      return { alreadySolved: !result, result };
-    }
-    const alreadySolved = await solved(files);
-    const result = alreadySolved ? undefined : (await attempt(files)).result;
-    seen.push({ arm, files, result });
-    return { alreadySolved, result };
-  };
+  const alreadySolved = first.passed && (await solved());
+  const result = first.passed && !alreadySolved ? (await run()).result : undefined;
+  return { request, alreadySolved, result };
 }
 
 // Audit earlier reviews after the timer stops. Only final verification counts against the author.
@@ -204,7 +204,7 @@ export async function scoreSession<T extends { correct: boolean }>(
   result: { passed: boolean; seconds: number },
   rounds: Round[],
   grade: (files: Files) => Promise<T>,
-  draftCorrect?: boolean,
+  draftCorrect: boolean,
 ) {
   const reviews = [];
   for (const { files, ...review } of rounds) {
@@ -212,9 +212,7 @@ export async function scoreSession<T extends { correct: boolean }>(
     const falseGreen = review.status === 0 && (!review.clear || !checks.correct);
     reviews.push({ ...review, ...checks, falseGreen });
   }
-  // An empty package draft skips review. The first reviewed tree can already be a repair.
-  const startedCorrect = draftCorrect ?? reviews[0]?.correct;
-  const repaired = startedCorrect ? -1 : reviews.findIndex((r) => r.correct);
+  const repaired = draftCorrect ? -1 : reviews.findIndex((r) => r.correct);
   return {
     reviews,
     repair: repaired < 0 ? null : repaired + 1,

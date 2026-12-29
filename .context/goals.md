@@ -6,11 +6,26 @@ description: What a good review changes for the owner, the author and the next p
 
 # Goals
 
-**An agent should want to run Tenet on every diff.** Our first priority
-is to help the author finish without slowing them down. A fast command
-that sends the author on a needless detour still costs time. We accept
-that some bugs will get through. Chasing perfect coverage at the expense
-of everyday use defeats the purpose.
+**An agent should want to run Tenet on every diff.** Help the author
+finish sooner while keeping the work at least as good. An agent can
+already solve many tasks unaided. Saving time on those tasks counts.
+Chasing every possible bug at the expense of everyday use defeats the purpose.
+
+[Compare the whole workflow](evaluation.md). Start two authors on the
+same request and original code. One works without Tenet. The other
+uses the contracts, agent skill and live reviews. Try the next request
+on each result. If a rule keeps retries in the queue today, tomorrow's
+change to the retry limit may take just one edit.
+
+**Save the author a job.** Reviewers check the contracts while the author
+tests the change. A second manual sweep of those rules defeats the purpose.
+If review costs time, show which bug it prevented or which later edit it
+made easier. A fast answer is useful only if it meets the same requirements.
+
+Count a catch when it changes the result. Can the caller do something
+that failed without Tenet? Did the author avoid another round of work?
+Measure time through that correction. A longer list of findings earns
+no credit on its own.
 
 ## Convergence
 
@@ -38,10 +53,10 @@ of existing code (`tenet --all`) separately.
 
 ## What matters most
 
-1. **Protect the author's time.** Compare the same work with and without Tenet.
-   Count waiting, reading, testing, edits and replies. Check the slowest sessions
-   and the ordinary clean diff. Even a correct finding can cost more than
-   it saves. If authors routinely have to defend sound work, fix that first.
+1. **Protect the author's time.** Count waiting, reading, testing, edits
+   and replies. Check the slowest sessions and the ordinary clean diff.
+   Even a correct finding can cost more than it saves. If authors
+   routinely have to defend sound work, fix that first.
 2. **Keep it easy to use.** Give the author one short path from evidence to a
    decision. Prefer removing a question, setting or step. Put hard cases in
    the evals before adding anything to the review.

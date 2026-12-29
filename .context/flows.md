@@ -11,23 +11,26 @@ and a connection to OpenRouter.
 
 ## Finish a change
 
-**When the whole diff passes and your checks agree, finish.** A reply that
-clears the whole diff counts.
+**Tenet checks the contracts while you test the behavior.** When the whole
+diff passes and your checks agree, finish. A reply that clears the whole
+diff counts. Skip a second manual review of the same rules.
 
-1. **Before editing**, read the rules for the paths you plan to change.
-   One command can cover both sides of a change, like `tenet rules src/mail src/queue`.
-2. **Start `tenet` when the diff is ready.** Include tests you plan to commit
-   and fix known failures first. Tenet reviews the diff from the merge base with
-   the main branch, including uncommitted work. Leave the tree unchanged while
-   you run remaining checks. If you need a temporary test, write and run it now
-   outside the checkout. Reuse passing results while the files and inputs match.
-3. **Read the whole report**, including `.tenet/issues.txt` if named. Check the
-   comparison, paths and accepted reasons. Verify uncovered files separately.
+1. **Use the supplied rules.** Open examples to settle a specific question. If you need the rules, run
+   `tenet rules src/mail src/queue` with your paths. For a rename, looking up
+   either path shows the rules for both. Make the change,
+   include tests you plan to commit and fix known failures.
+2. **Start `tenet` when the diff is ready.** It reviews the diff from the
+   merge base with the main branch, including uncommitted work. Leave the
+   diff unchanged while you run the remaining checks. Keep temporary tests
+   outside the checkout. Reuse passing results while the inputs match.
+3. **Read the whole report**, including `.tenet/issues.txt` if named. Check
+   the comparison, paths and accepted reasons. Verify uncovered files yourself.
+   If the review stopped early, resume with the printed command before editing.
 
 | Review exit | What to do |
 | --- | --- |
 | 0 | Finish required checks. If you reviewed only part of the diff, run `tenet` on the whole change. |
-| 1 | Fix related issues together or [reply](#reply-and-recheck). Resume any unfinished review with the printed command. |
+| 1 | Fix related issues together or [reply](#reply-and-recheck). |
 | 2 | No verdict. Follow the message to restore access, check coverage or resume the review. |
 
 Before testing again, name what’s still in doubt. If a test fails, check

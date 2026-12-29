@@ -21,6 +21,8 @@ test("every run records who was asked what, and only this machine can read it", 
   expect(run.measurements).toMatchObject({ added: 1, removed: 1, copied: 0 });
   const [reviewer, second] = run.agents;
   expect(reviewer).toMatchObject({ role: "review", files: ["src/a.ts"] });
+  expect(reviewer!.promptChars!.shared).toBeGreaterThan(0);
+  expect(reviewer!.promptChars!.question).toBeGreaterThan(0);
   expect(reviewer!.calls.map(({ turn, asked }) => [turn, asked?.length])).toEqual([
     [1, 1],
     [2, 0],

@@ -124,10 +124,13 @@ export function open(frozen: Frozen) {
       const headEnd = out.indexOf(10, at);
       const head = out.subarray(at, headEnd).toString();
       at = headEnd + 1;
-      const size = Number(/ blob (\d+)$/.exec(head)?.[1] ?? Number.NaN);
-      if (Number.isNaN(size)) continue;
-      const text = out.toString("utf8", at, at + size);
+      const object = /^\S+ (\S+) (\d+)$/.exec(head);
+      if (!object) continue;
+      const size = Number(object[2]);
+      const start = at;
       at += size + 1;
+      if (object[1] !== "blob") continue;
+      const text = out.toString("utf8", start, start + size);
       if (isText(text)) files.set(path, text);
     }
     return files;

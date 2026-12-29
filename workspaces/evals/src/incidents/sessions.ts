@@ -7,10 +7,9 @@ import { inParallel } from "../parallel.ts";
 import { incomplete, type Session, sessionBudget } from "../turn.ts";
 import {
   type Arm,
-  type Binaries,
   compare,
-  comparisonOptions,
   followUp,
+  sessionFlags,
   reviewer,
   type Round,
   runSessions,
@@ -18,10 +17,22 @@ import {
 } from "../sessions.ts";
 import { type Case, selectIncidents, verify } from "./cases.ts";
 import { execute, loadSource } from "./environment.ts";
-import { attempt, captureDraft, type Capture, contractsFor, inputs, makeDraft } from "./experiment.ts";
+import {
+  attempt,
+  captureDraft,
+  type Capture,
+  contractsFor,
+  inputs,
+  makeDraft,
+  requestFor,
+} from "./experiment.ts";
 import { sessionReport } from "./report.ts";
 
-type Job = { task: Case; source: Parameters<typeof makeDraft>[2]; capture?: Capture | undefined };
+type Job = {
+  task: Case;
+  source?: Exclude<Parameters<typeof makeDraft>[2], "natural">;
+  capture?: Capture | undefined;
+};
 type Frozen = Pick<Case, "name" | "repo" | "before" | "request"> & {
   changes: Files;
   capture?: Capture;
@@ -56,91 +67,116 @@ export function frozenDrafts(entries: unknown, set: string | undefined, names: s
   });
 }
 
-async function prepare({ task, source, capture }: Job) {
-  const base = await loadSource(task.repo, task.source, task.before);
-  const draft = await makeDraft(task, base, source, capture);
-  const request = task.request + "\n\n## Public example\n\n```python\n" + task.example + "\n```\n";
-  const checkout = { ...base, ...contractsFor(task, "session"), "REQUEST.md": request };
-  return { base, checkout, draft, capture };
+type Start = {
+  base: Files;
+  draft?: Awaited<ReturnType<typeof makeDraft>> | undefined;
+  capture?: Capture | undefined;
+};
+
+async function prepare({ task, source, capture }: Job): Promise<Start> {
+  const base = await loadSource(task);
+  const draft = source ? await makeDraft(task, base, source, capture) : undefined;
+  return { base, draft, capture };
 }
 
-async function sessions(
-  task: Case,
-  start: Awaited<ReturnType<typeof prepare>>,
-  paths: Binaries,
-  index: number,
-  authorLed: boolean,
-) {
-  const { base, checkout, draft, capture } = start;
-  const resume = (session: Session) =>
-    attempt(task, draft.files, { base, session: { ...session, authorLed }, resume: capture });
-  const followUps = (task.next ?? []).map((follow) => ({
-    request: follow.request,
-    run: followUp(
-      async (files) => (await execute(files, follow.check)).ok,
-      (files) => attempt(task, files, { session: {}, next: follow }),
-    ),
-  }));
+type Follow = NonNullable<Case["next"]>[number];
 
-  async function run(arm: Arm) {
+// Give both authors the same kind of feedback. Tracebacks can contain hidden assertions.
+function repairRequest(task: Case, { stop, checks }: Awaited<ReturnType<typeof attempt>>["result"]) {
+  if (stop !== "finished") return;
+  const failed = [];
+  if (!checks.requested.ok) failed.push("the requested behavior");
+  if (!checks.preserved.ok) failed.push("existing behavior outside the request");
+  if (failed.length)
+    return `${task.request}\n\nThe submitted change failed checks for ${failed.join(" and ")}. Find and fix the gap.`;
+}
+
+async function sessions(task: Case, start: Start, binary: string, index: number) {
+  async function stage(arm: Arm, task: Case, { base, draft, capture }: Start, follow?: Follow) {
+    const files = draft?.files ?? base;
     const rounds: Round[] = [];
-    const initial =
-      arm === "alone"
-        ? await resume({})
-        : await withDraft(checkout, draft.result.changes, ({ root }) =>
-            resume({ review: reviewer(paths[arm], root, draft.files, rounds) }),
-          );
+    const run = (session: Session) =>
+      attempt(task, files, {
+        base,
+        session,
+        resume: capture,
+        next: follow,
+      });
 
-    async function grade(files: Files) {
-      let checks = draft.result.checks;
-      if (changed(draft.files, files).length) {
-        checks = changed(initial.files, files).length ? await verify(files, task) : initial.result.checks;
-      }
-      return { changes: changedFiles({ from: draft.files, to: files }), checks, correct: checks.correct };
+    async function assisted() {
+      const request =
+        requestFor(task, follow) + "\n\n## Public example\n\n```python\n" + task.example + "\n```\n";
+      const checkout = { ...base, ...contractsFor(task, "session"), "REQUEST.md": request };
+      return withDraft(checkout, changedFiles({ from: base, to: files }), ({ root }) =>
+        run({ review: reviewer(binary, root, files, rounds) }),
+      );
     }
-    const scores = await scoreSession(initial.result, rounds, grade, draft.result.checks.correct);
-    const first = { ...initial.result, ...scores };
-    const next = [];
-    for (const follow of followUps) {
-      const outcome = await follow.run(arm, first, initial.files);
-      if (outcome) next.push({ request: follow.request, ...outcome });
+
+    const outcome = arm === "alone" ? await run({}) : await assisted();
+    async function grade(reviewed: Files) {
+      const checks = !changed(outcome.files, reviewed).length
+        ? outcome.result.checks
+        : await verify(reviewed, task, follow);
+      return { changes: changedFiles({ from: files, to: reviewed }), checks, correct: checks.correct };
     }
-    return { first, next };
+    // The original revision fails the request. Already solved follow-ups skip this stage.
+    const scores = await scoreSession(outcome.result, rounds, grade, draft?.result.checks.correct ?? false);
+    return { files: outcome.files, result: { ...outcome.result, ...scores } };
   }
 
-  const { order, ...outcomes } = await compare(index, run);
-  return { order, authorLed, draft: draft.result, ...outcomes };
+  // Compare the first attempts back to back, before either author starts more work.
+  const submissions = await compare(index, (arm) => stage(arm, task, start));
+  const outcomes = await compare(index, async (arm) => {
+    const { files, result: first } = submissions[arm];
+    const request = repairRequest(task, first);
+    let repair = null;
+    if (request) {
+      const retry = await stage(arm, { ...task, request }, { base: start.base, draft: submissions[arm] });
+      repair = retry.result;
+    }
+    const next = [];
+    for (const follow of task.next ?? []) {
+      next.push(
+        await followUp(
+          follow.request,
+          first,
+          async () => (await execute(files, follow.check)).ok,
+          () => stage(arm, task, { base: files }, follow),
+        ),
+      );
+    }
+    return { first, repair, next };
+  });
+  return { ...(start.draft && { draft: start.draft.result }), ...outcomes };
 }
 
 if (import.meta.main) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      ...comparisonOptions,
+      ...sessionFlags,
       set: { type: "string" },
       partial: { type: "boolean" },
       accepted: { type: "boolean" },
       drafts: { type: "string" },
       capture: { type: "boolean" },
-      "author-led": { type: "boolean", default: false },
     },
   });
   const path = values.drafts;
   const frozen = path !== undefined;
-  if (values["author-led"] && !frozen) throw new Error("Use --author-led with --drafts.");
   if ([values.partial, values.accepted, frozen, values.capture].filter(Boolean).length > 1)
     throw new Error("Choose one of --partial, --accepted, --capture and --drafts.");
-  if ((frozen || values.capture) && values.save && existsSync(values.save))
+  if (values.save && existsSync(values.save))
     throw new Error("Save the results to a new file to preserve the drafts and earlier trials.");
   if (values.capture) {
-    if (!values.save || values.baseline || values.candidate || values.repeat !== "1")
+    if (!values.save || values.tenet || values.repeat !== "1")
       throw new Error("Use --capture with --save, without binaries or repeats.");
     const selected = selectIncidents(values.set, positionals, false);
     await requireAccess();
     const captures = await inParallel(
       selected,
       async (task) => {
-        const base = await loadSource(task.repo, task.source, task.before);
+        const base = await loadSource(task);
         const draft = await captureDraft(task, base);
         console.log(task.name, draft.capture.stop, Object.keys(draft.changes).length, "files");
         return draft;
@@ -156,12 +192,15 @@ if (import.meta.main) {
         : 0,
     );
   }
-  const kind = values.partial ? "partial" : values.accepted ? "accepted" : "natural";
+  const kind = values.partial ? "partial" : values.accepted ? "accepted" : undefined;
   const jobs: Job[] = frozen
     ? frozenDrafts(await Bun.file(path).json(), values.set, positionals)
-    : selectIncidents(values.set, positionals, !!values.partial).map((task) => ({ task, source: kind }));
+    : selectIncidents(values.set, positionals, !!values.partial).map((task) => ({
+        task,
+        ...(kind && { source: kind }),
+      }));
 
-  // Repeated trials share the same first author's work, including empty or unfinished drafts.
+  // Only supplied diffs share an edit. Each author starts fresh on the original source otherwise.
   const drafts = new Map<Job, ReturnType<typeof prepare>>();
   function shared(job: Job) {
     if (!drafts.has(job)) drafts.set(job, prepare(job));
@@ -169,9 +208,9 @@ if (import.meta.main) {
   }
   // Reject a bad draft anywhere in the selection before starting paid work.
   if (frozen) await inParallel(jobs, shared, { "at-once": values["at-once"] });
-  const rows = await runSessions(jobs, values, async (job, paths, index) => {
+  const rows = await runSessions(jobs, values, async (job, binary, index) => {
     const { task } = job;
-    const result = await sessions(task, await shared(job), paths, index, values["author-led"]);
+    const result = await sessions(task, await shared(job), binary, index);
     const { name, repo, before, set, request } = task;
     return {
       name,
@@ -179,7 +218,9 @@ if (import.meta.main) {
       before,
       set,
       request,
+      tests: task.tests,
       model: authorModel,
+      contracts: contractsFor(task, "session"),
       budget: sessionBudget,
       partial: kind === "partial",
       accepted: kind === "accepted",

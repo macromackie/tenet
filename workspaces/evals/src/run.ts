@@ -184,7 +184,11 @@ if (values.workflows) {
     );
     for (const item of r.outcomes)
       console.log(
-        "  " + item.contract + "  " + counted.map((stage) => stage + " " + item[stage]).join(" → "),
+        "  " +
+          item.contract +
+          "  " +
+          counted.map((stage) => stage + " " + item[stage]).join(" → ") +
+          (item.delivered && item.visible !== "caught" ? " (caught by another contract)" : ""),
       );
     for (const missed of r.unmatched) console.log("  Unmatched: " + missed.text);
     for (const result of r.decisions)
@@ -197,7 +201,10 @@ if (values.workflows) {
       );
   }
   const hits = (stage: (typeof stages)[number]) => problems.filter((p) => p[stage] === "caught").length;
-  console.log(`\nAuthor saw usable advice for ${hits("visible")} of ${problems.length} planted problems.`);
+  const delivered = problems.filter((p) => p.delivered).length;
+  console.log(
+    `\nAuthor saw usable advice for ${delivered} of ${problems.length} planted problems. Expected contract: ${hits("visible")}.`,
+  );
   if (!values.plain)
     console.log(
       `Before display: reviewer ${hits("reviewer")}, checker ${hits("checker")}, coordinator ${hits("coordinator")}.`,

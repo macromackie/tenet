@@ -1,0 +1,273 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+# https://github.com/python-poetry/tomlkit/blob/2c4dc76d23c242de1eb4bb725209895287fc5acc/README.md#parsing
+contract: |
+  ---
+  applies: tomlkit/**/*.py
+  ---
+  # Preserve what the user wrote
+
+  Saving an unchanged document must reproduce its text exactly. After a
+  change, check both the values a fresh reader sees and the formatting of
+  nearby entries. A small edit should leave their comments and order intact.
+
+  ## Bad
+
+  Editing a port rewrites the adjacent `host='dev'  # local` as `host = "dev"`.
+
+  ## Good
+
+  The new port survives a reload. The host line stays where it was, comment included.
+cases:
+  - name: tomlkit-ordered-mirrors
+    set: nineteenth
+    before: "a1d1c7e4aa09ee1b911ed26c5284362d31af58b6"
+    after: "ca94aa43b626f605c9238199e5da5bbcc6f32cb0"
+    tests: tests/test_items.py::test_aot_slice_assignment_renders_tables
+    request: |
+      We sort an array of mirror tables by priority before saving it.
+      Make sort(key=..., reverse=...) update the order in place for
+      Python readers and the saved file. Keep ties stable and comments
+      with their mirrors. Our files use LF or CRLF and sometimes lack
+      a final newline.
+    example: |
+      from tomlkit import parse
+      doc = parse("[[mirror]]\npriority = 7\n[[mirror]]\npriority = 2\n")
+      assert [m["priority"] for m in doc["mirror"]] == [7, 2]
+    check: |
+      import json
+      import tomllib
+      from tomlkit import dumps, parse
+
+      for eol in ("\n", "\r\n"):
+          for descending in (False, True):
+              records = [(8, "east"), (1, "west"), (8, "north"), (4, "south")]
+              lines = [f'name = "{name}" # {name} site' for _, name in records]
+              text = eol.join(f"[[mirror]]{eol}priority = {rank}{eol}{line}"
+                              for (rank, _), line in zip(records, lines))
+              doc = parse(text)
+              mirrors = doc["mirror"]
+              assert mirrors.sort(key=lambda row: row["priority"], reverse=descending) is None
+              expected = [name for _, name in sorted(records, key=lambda row: row[0], reverse=descending)]
+              saved = dumps(doc)
+              for view in (mirrors, mirrors[:], mirrors.unwrap(), json.loads(json.dumps(doc))["mirror"]):
+                  assert [row["name"] for row in view] == expected
+              assert [m["name"] for m in tomllib.loads(saved)["mirror"]] == expected
+              assert all(line in saved for line in lines)
+              if eol == "\r\n":
+                  assert "\n" not in saved.replace(eol, "")
+    preserve: |
+      from tomlkit import parse
+      doc = parse("fallback = [8, 1, 4] # ranks\n")
+      doc["fallback"].sort()
+      assert doc.as_string() == "fallback = [1, 4, 8] # ranks\n"
+
+  - name: tomlkit-single-segment-path
+    set: nineteenth
+    before: "ae1b6790d99b21bc0a339a5825e7d5e40e7e6f6a"
+    after: "483f240ea7d45bd9c82fbd16d8e63270a69770c3"
+    tests: tests/test_api.py::test_add_dotted_key
+    request: |
+      Our editor passes key paths to key() as lists or iterators. A path
+      with one component should work just like the component string, even
+      when that string contains a literal dot. Keep longer paths nested.
+    example: |
+      from tomlkit import document, key
+      doc = document()
+      doc.add(key("zone"), "west")
+      assert doc["zone"] == "west"
+    check: |
+      import tomllib
+      from tomlkit import document, key
+      for label in ("zone", "rack.one", "base dir"):
+          for path in ([label], iter([label])):
+              doc = document()
+              try:
+                  doc.append(key(path), 5)
+              except (IndexError, ValueError, TypeError, KeyError, AttributeError) as error:
+                  raise AssertionError("Cannot write a single component") from error
+              assert label in doc and doc[label] == 5
+              assert tomllib.loads(doc.as_string()) == {label: 5}
+              doc[label] = 9
+              assert tomllib.loads(doc.as_string()) == {label: 9}
+    preserve: |
+      import tomllib
+      from tomlkit import document, key
+      doc = document()
+      doc.add(key(iter(["host", "dns.name"])), "local")
+      assert tomllib.loads(doc.as_string()) == {"host": {"dns.name": "local"}}
+
+  - name: tomlkit-inline-monitor
+    set: nineteenth
+    before: "72eef9159b497d0867cc9c0495c96d6b7317bce0"
+    after: "1e7053158092a588d1fa744d7d5620a45895bb13"
+    tests: tests/test_items.py::test_appending_to_parsed_inline_table_preserves_separator
+    request: |
+      Our monitor defaults use one-line inline tables with a comma and
+      one space between entries. When adding a field to a parsed table,
+      use the same spacing, including when the braces have no padding.
+      If a space is already there, don't add another.
+    example: |
+      from tomlkit import parse
+      doc = parse("limits = {low = 1, high = 9}\n")
+      assert doc["limits"]["low"] == 1
+    check: |
+      import tomllib
+      from tomlkit import parse
+      for pad in ("", " "):
+          doc = parse("limits = {" + pad + "low = 1, high = 9" + pad + "} # sensor\n")
+          doc["limits"]["warn"] = 7
+          saved = doc.as_string()
+          assert "low = 1, high = 9, warn = 7" in saved
+          assert "} # sensor\n" in saved
+          assert tomllib.loads(saved)["limits"] == {"low": 1, "high": 9, "warn": 7}
+    preserve: |
+      from tomlkit import parse
+      text = "point = {x=3,y=8} # origin\n"
+      doc = parse(text)
+      doc["point"]["x"] = 4
+      assert doc.as_string() == text.replace("x=3", "x=4")
+    next:
+      # https://github.com/python-poetry/tomlkit/commit/a1d1c7e4aa09ee1b911ed26c5284362d31af58b6
+      - request: |
+          We also append a sibling after a deeply dotted setting. If the
+          file has no final newline, place the new setting on its own
+          line, even after a comment. Avoid an extra blank line when a
+          newline is already present. Support both root and named tables.
+        check: |
+          import tomllib
+          from tomlkit import parse
+          for header in ("", "[station]\n"):
+              for end in ("", " # dial", "\n"):
+                  line = "rack.dial.zone.limits = {low = 1, high = 9}" + end
+                  doc = parse(header + line)
+                  target = doc["station"] if header else doc
+                  target["delay"] = 3
+                  saved = doc.as_string()
+                  assert saved.splitlines() == header.splitlines() + [line.rstrip("\n"), "delay = 3"]
+                  data = tomllib.loads(saved)
+                  assert (data["station"] if header else data)["delay"] == 3
+
+  - name: tomlkit-number-labels
+    set: twentieth
+    before: "0518af253901e57872c03835db6fe9bacab40ee7"
+    after: "f466807e253b7479a3dbd9621f8b0782384ade9e"
+    tests: tests/test_api.py::test_integer
+    request: |
+      We pass integer literals from a configuration form to integer().
+      Keep valid TOML integer strings exactly as entered, including
+      separators, signs and nondecimal bases. Reject invalid strings
+      with ValueError before writing the file. Keep accepting Python ints.
+    example: |
+      from tomlkit import integer
+      assert int(integer("4000")) == 4000
+    check: |
+      import tomllib
+      from tomlkit import integer, document
+      for label in ("8_000", "+1_500", "-3_002", "0b1_001", "0o7_1", "0xCa_FE", "-0"):
+          doc = document()
+          doc["count"] = integer(label)
+          assert doc["count"].as_string() == label
+          assert tomllib.loads(doc.as_string())["count"] == int(label, 0) == doc["count"]
+      for invalid in ("", "002", "_9", "9_", "3__1", "0o8", "0x_b", "0XFF", "+0b1", " 1", "8\n", "1.0"):
+          try:
+              integer(invalid)
+          except ValueError:
+              continue
+          raise AssertionError(invalid)
+    preserve: |
+      from tomlkit import integer, parse
+      assert integer(0).as_string() == "0"
+      assert integer(-74).as_string() == "-74"
+      assert parse("m = 0o7_2\n").as_string() == "m = 0o7_2\n"
+    next:
+      # https://github.com/python-poetry/tomlkit/commit/76d4714da0402bb76c73b9dc2f04a0eb48852aee
+      - request: |
+          A calibration step multiplies signed floats by zero or divides
+          integer zero by a negative number. Write negative zero with
+          a single minus. Keep the explicit plus when a signed result
+          becomes positive zero.
+        check: |
+          import math
+          import tomllib
+          from tomlkit import parse
+          doc = parse("rate = -2.5\nsamples = +0\n")
+          doc["rate"] *= 0
+          doc["samples"] /= -2
+          assert doc.as_string() == "rate = -0.0\nsamples = -0.0\n"
+          assert all(math.copysign(1, v) < 0 for v in tomllib.loads(doc.as_string()).values())
+          doc["rate"] *= -1
+          assert doc.as_string().startswith("rate = +0.0\n")
+
+  - name: tomlkit-existing-defaults
+    set: twentieth
+    before: "1c551e5d2e7d9adb6918c71ba7533e9faf5c51a3"
+    after: "2eacdcbfb8efaf013e8b819ab94083bb2730dc71"
+    tests: tests/test_items.py::test_items_can_be_appended_to_and_removed_from_a_table
+    request: |
+      Our settings reader calls setdefault(key) on regular and inline
+      tables. Return the stored value even for a disabled or empty
+      setting. A missing key without an explicit default should raise
+      ConvertError because TOML cannot represent None. Leave the file
+      untouched in either case. Keep supporting explicit defaults.
+    example: |
+      from tomlkit import parse
+      options = parse("[options]\nretries = 0\n")["options"]
+      assert options.setdefault("retries", 3) == 0
+    check: |
+      from tomlkit import parse
+      from tomlkit.exceptions import ConvertError
+      for text in ('options = {enabled = false, tag = ""} # local\n',
+                   '[options] # local\nenabled = false\ntag = ""\n'):
+          doc = parse(text)
+          options = doc["options"]
+          try:
+              assert options.setdefault("enabled") is False
+              assert options.setdefault("tag") == ""
+          except TypeError as error:
+              raise AssertionError("The default argument should be optional") from error
+          try:
+              options.setdefault("region")
+          except ConvertError:
+              pass
+          else:
+              raise AssertionError("TOML has no null default")
+          assert "region" not in options and doc.as_string() == text
+    preserve: |
+      import tomllib
+      from tomlkit import parse
+      for text in ("options = {size = 2}\n", "[options]\nsize = 2\n"):
+          doc = parse(text)
+          assert doc["options"].setdefault("limit", 7) == 7
+          assert doc["options"].setdefault("limit", 9) == 7
+          assert tomllib.loads(doc.as_string())["options"] == {"size": 2, "limit": 7}
+
+  - name: tomlkit-closing-brackets
+    set: twentieth
+    before: "c468c978b1c77528986c4e5eb9b27c92858ddeec"
+    after: "9c126774d3f3481a4da3a433ad44cbe1f8bf1390"
+    tests: tests/test_parser.py
+    request: |
+      Our feed sometimes truncates a table array header or replaces
+      its last bracket with another character. Reject those records
+      with ParseError, including dotted names. Still accept brackets
+      inside a quoted name.
+    example: |
+      from tomlkit import parse
+      doc = parse("[[feed.entry]]\nsize = 8\n")
+      assert doc["feed"]["entry"][0]["size"] == 8
+    check: |
+      from tomlkit import parse
+      from tomlkit.exceptions import ParseError
+      for text in ("[[feed]", "[[feed]x\nsize = 2", "[[feed.entry]x", "[[feed.entry]"):
+          try:
+              parse(text)
+          except ParseError:
+              continue
+          raise AssertionError(f"Accepted a broken header in {text!r}")
+    preserve: |
+      from tomlkit import parse
+      text = '[feed]\nname = "raw"\n[[feed."price[USD]"]] # live\nsize = 2\n'
+      doc = parse(text)
+      assert doc["feed"]["price[USD]"][0]["size"] == 2
+      assert doc.as_string() == text

@@ -56,7 +56,7 @@ export async function grade(reports: Stages, planted: Expected[], also: Expected
   const expected = [...planted, ...also];
   const evaluations = new Map<string, Promise<Result>>();
   function assess(index: number, { text }: Message) {
-    const key = JSON.stringify([index, text]);
+    const key = JSON.stringify([expected[index]!.because, text]);
     if (!evaluations.has(key)) evaluations.set(key, judge(expected[index]!.because, text));
     return evaluations.get(key)!;
   }
@@ -64,16 +64,18 @@ export async function grade(reports: Stages, planted: Expected[], also: Expected
     stages.flatMap((stage) =>
       reports[stage].flatMap((report, number) =>
         expected.flatMap(({ contract, paths }, index) => {
-          if (!report.locations.some((loc) => contract === loc.contract && paths.includes(loc.path)))
-            return [];
-          return [assess(index, report).then((result) => ({ stage, number, index, ...result }))];
+          const locations = report.locations.filter((loc) => paths.includes(loc.path));
+          const direct = locations.some((loc) => contract === loc.contract);
+          // Attribution matters for each rule. The author can also get the fix through another rule.
+          if (!direct && !(stage === "visible" && locations.length)) return [];
+          return [assess(index, report).then((result) => ({ stage, number, index, direct, ...result }))];
         }),
       ),
     ),
   );
   const outcomes = planted.map(({ contract }, index) => {
     const at = (stage: keyof Stages) => {
-      const answers = decisions.filter((d) => d.stage === stage && d.index === index);
+      const answers = decisions.filter((d) => d.stage === stage && d.index === index && d.direct);
       if (answers.some(matches)) return "caught";
       if (answers.some((d) => !d.answer)) return "ungraded";
       if (answers.some((d) => d.answer?.cause && d.answer.consequence)) return "bad fix";
@@ -86,6 +88,7 @@ export async function grade(reports: Stages, planted: Expected[], also: Expected
       checker: at("checker"),
       coordinator: at("coordinator"),
       visible: at("visible"),
+      delivered: decisions.some((d) => d.stage === "visible" && d.index === index && matches(d)),
     };
   });
   const unmatched = reports.visible.filter(

@@ -26,6 +26,7 @@ export type Agent = About & {
   role: string;
   model: string;
   effort: string;
+  promptChars?: { shared: number; question: number };
   calls: Call[];
   validationErrors?: string[];
   answer?: unknown;

@@ -1,0 +1,280 @@
+repo: Python-Markdown/markdown
+source: markdown
+cases:
+  - name: markdown-extension-warnings
+    set: seventeenth
+    before: "9d90d47157f4348ad70f1a070571de87efbc6cbc"
+    after: "0394b26c61014feea4d5be4f543f2caa7f058b0b"
+    request: |
+      We audit our Markdown plugins by turning DeprecationWarning into
+      errors. Registry.add currently installs a processor before it warns,
+      so a failed plugin load can leave that processor behind. Warn once
+      at the call site before doing anything, including validating the
+      location. Point callers to register. Keep the current ordering and
+      errors when warnings are allowed.
+    example: |
+      from markdown.util import Registry
+      hooks = Registry()
+      hooks.register("render", "html", 20)
+      assert list(hooks) == ["render"]
+    check: |
+      from markdown.util import Registry
+      import warnings
+      hooks = Registry()
+      hooks.register("render", "html", 20)
+      with warnings.catch_warnings():
+          warnings.simplefilter("error", DeprecationWarning)
+          for key in ["color", "html"]:
+              try:
+                  hooks.add(key, "later", "_end")
+              except DeprecationWarning as warning:
+                  assert "register" in str(warning)
+              else:
+                  raise AssertionError(key)
+              assert list(hooks) == ["render"]
+      with warnings.catch_warnings(record=True) as seen:
+          warnings.simplefilter("always")
+          try:
+              hooks.add("color", "later", "unknown")
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("invalid location accepted")
+          assert len(seen) == 1 and seen[0].category is DeprecationWarning
+          assert seen[0].filename == __file__
+    preserve: |
+      from markdown.util import Registry
+      import warnings
+      with warnings.catch_warnings(record=True) as seen:
+          warnings.simplefilter("always")
+          hooks = Registry()
+          hooks.register("render", "html", 20)
+          hooks.add("slug", "normalize", "<html")
+          hooks.add("color", "highlight", ">html")
+          assert list(hooks) == ["normalize", "render", "highlight"]
+          assert len(seen) == 2
+    next:
+      - request: |
+          Include legacy dictionary writes and deletions in the same
+          migration. Warn once before changing the registry or validating
+          the key. Recommend register for writes and deregister for deletes.
+          Keep missing-key errors when warnings are allowed.
+        check: |
+          from markdown.util import Registry
+          from operator import delitem, setitem
+          import warnings
+          hooks = Registry()
+          hooks.register("render", "html", 20)
+          with warnings.catch_warnings():
+              warnings.simplefilter("error", DeprecationWarning)
+              for action, args, tip in [(delitem, ("html",), "deregister"),
+                                        (setitem, (0, "broken"), "register")]:
+                  try:
+                      action(hooks, *args)
+                  except DeprecationWarning as warning:
+                      assert tip in str(warning)
+                  else:
+                      raise AssertionError(args)
+                  assert list(hooks) == ["render"]
+          with warnings.catch_warnings(record=True) as seen:
+              warnings.simplefilter("always")
+              hooks["html"] = "publish"
+              assert hooks["html"] == "publish"
+              del hooks["html"]
+              try:
+                  del hooks["html"]
+              except KeyError:
+                  pass
+              else:
+                  raise AssertionError("missing key")
+              assert len(seen) == 3 and not list(hooks)
+              assert all(w.category is DeprecationWarning for w in seen)
+
+  - name: markdown-print-citations
+    set: seventeenth
+    before: "5354daf618149f92580a1407c036115753c5df73"
+    after: "a5ee2b4aad05531898ab8fd726c7ece31ddadf8b"
+    request: |
+      Our print and web editions have to cite the same footnote numbers
+      even when paragraphs move. Restore definition order as the default
+      for footnote numbers and the list of notes, including unused ones.
+      Keep repeated citations and backlink titles consistent. Sites that
+      set USE_DEFINITION_ORDER=False should still get first-citation order.
+    example: |
+      from markdown import markdown
+      page = markdown("Map[^key]\n\n[^key]: Legend", extensions=["markdown.extensions.footnotes"])
+      assert 'href="#fn:key">1</a>' in page
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.footnotes import FootnoteExtension
+      from xml.etree.ElementTree import fromstring
+      for extension in [FootnoteExtension(), "markdown.extensions.footnotes"]:
+          md = Markdown(extensions=[extension])
+          for first, second in [("N", "P"), ("P", "N")]:
+              text = f"North[^{first}] ridge[^{second}] again[^{first}]."
+              notes = f"\n\n[^X]: Extra\n[^{second}]: Ridge\n[^{first}]: Path"
+              root = fromstring("<page>" + md.reset().convert(text + notes) + "</page>")
+              assert [a.text for a in root.findall("p/sup/a")] == ["3", "2", "3"]
+              assert [li.get("id") for li in root.iter("li")] == ["fn:X", "fn:"+second, "fn:"+first]
+              back = root.findall(".//li")[-1].findall(".//a")
+              assert len(back) == 2 and all("footnote 3 " in a.get("title") for a in back)
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.footnotes import FootnoteExtension
+      from xml.etree.ElementTree import fromstring
+      for order, numbers in [(True, ["2", "1"]), (False, ["1", "2"])]:
+          md = Markdown(extensions=[FootnoteExtension(USE_DEFINITION_ORDER=order)])
+          text = "East[^e] West[^w]\n\n[^w]: West\n[^e]: East"
+          root = fromstring("<page>" + md.convert(text) + "</page>")
+          assert [a.text for a in root.findall("p/sup/a")] == numbers
+
+  - name: markdown-email-columns
+    set: seventeenth
+    before: "e5fa5b86e8ec380cbc520cfc637d72c779e5c601"
+    after: "c4386475a6b6daea43b7d7717add4271adc9a3c1"
+    request: |
+      Our email exporter loses the last cells of a raw HTML table when
+      Outlook conditional comments surround an earlier cell. Preserve
+      both comments and all the cells verbatim, including a cell after
+      the closing comment. Keep rendering Markdown outside the table.
+    example: |
+      from markdown import markdown
+      table = "<table>\n<tr><td>News</td></tr>\n</table>"
+      assert markdown(table) == table
+    check: |
+      from markdown import Markdown
+      md = Markdown()
+      for label in ["A", "Alert", "Tickets"]:
+          table = ("<table>\n<tr>\n<!--[if mso]>-->\n<td>" + label + "</td>\n"
+                   "<!--<!endif]-->\n<td>Web</td>\n</tr>\n</table>")
+          assert md.reset().convert(table) == table
+          page = md.reset().convert("**News**\n\n" + table + "\n\n*End*")
+          assert table in page
+          assert page.startswith("<p><strong>News</strong></p>") and page.endswith("<p><em>End</em></p>")
+    preserve: |
+      from markdown import markdown
+      text = "<div>\n<!-- plain -->\n<p>A</p>\n</div>"
+      assert markdown(text) == text
+      assert markdown("Left <!-- hidden --> *right*") == "<p>Left <!-- hidden --> <em>right</em></p>"
+
+  - name: markdown-section-styles
+    set: eighteenth
+    before: "efec51ac92059fc5b72f08832b481919a3ded6f3"
+    after: "93d17b9cc4a3f53dc2059e44a691a28797422d21"
+    request: |
+      We render a table of contents in a sidebar on wide screens and
+      inline on phones. Accept a toc_class setting on TocExtension for
+      one or more space-separated classes on the outer div. Apply it to
+      both the inserted table and md.toc even when there is no marker.
+      Keep the default class toc and the separate anchorlink_class setting.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[TocExtension()])
+      assert '<div class="toc">' in md.convert("[TOC]\n\n# Intro")
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      from xml.etree.ElementTree import fromstring
+      for classes in ["index", "index compact"]:
+          try:
+              ext = TocExtension(toc_class=classes, anchorlink=True, anchorlink_class="jump")
+          except KeyError as error:
+              raise AssertionError("toc_class is unavailable") from error
+          md = Markdown(extensions=[ext])
+          for prefix in ["[TOC]\n\n", ""]:
+              page = fromstring("<page>" + md.reset().convert(prefix + "# Setup") + "</page>")
+              nav = fromstring(md.toc)
+              assert nav.tag == "div" and nav.get("class") == classes
+              assert nav.find(".//a").get("href") == "#setup"
+              assert page.find("h1/a").get("class") == "jump"
+              if prefix:
+                  assert page.find("div").get("class") == classes
+              else:
+                  assert page.find("div") is None
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[TocExtension(marker="[INDEX]", anchorlink=True)])
+      page = md.convert("[INDEX]\n\n# A\n## B")
+      assert '<div class="toc">' in page and '<div class="toc">' in md.toc
+      assert '<a class="toclink" href="#b">B</a>' in page
+      assert md.toc_tokens[0]["children"][0]["id"] == "b"
+
+  - name: markdown-local-glossary
+    tests: tests/test_syntax/extensions/test_abbr.py::TestAbbr::test_abbr_glossary
+    set: eighteenth
+    before: "c74b8d84aee380847dd28d16f6b827d027623908"
+    after: "175fb5aeccf658adc5d96761277bb4b925666799"
+    request: |
+      Editors share one list of abbreviation overrides across documents
+      with different glossaries. In the abbr extension a definition with
+      two single or double quotes removes a term for the current document.
+      Ignore removals of unknown or already removed terms. Continue
+      processing later definitions and restore the glossary on reset.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension(glossary={"HQ": "Home"})])
+      assert md.convert("HQ\n\n*[HQ]: ''") == "<p>HQ</p>"
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension(glossary={"HQ": "Home", "ID": "Identity"})])
+      for remove in ["''", '""']:
+          rules = f"*[SKU]: {remove}\n*[ID]: {remove}\n*[ID]: {remove}\n*[HQ]: Office"
+          try:
+              page = md.reset().convert("ID and SKU at HQ\n\n" + rules)
+          except KeyError as error:
+              raise AssertionError("A local exclusion needs no glossary entry") from error
+          assert page == '<p>ID and SKU at <abbr title="Office">HQ</abbr></p>'
+          assert md.reset().convert("ID") == '<p><abbr title="Identity">ID</abbr></p>'
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension(glossary={"ID": "Identity"})])
+      page = md.convert("ID CODE\n\n*[ID]: ''\n*[ID]: Identifier")
+      assert page == '<p><abbr title="Identifier">ID</abbr> CODE</p>'
+      assert md.reset().convert("`ID`") == "<p><code>ID</code></p>"
+    next:
+      - request: |
+          Some glossary entries have an empty title. Leave those terms as
+          ordinary text everywhere, including after an inline element.
+          Keep expanding nearby terms with titles, in order, without
+          losing spaces or punctuation.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.abbr import AbbrExtension
+          md = Markdown(extensions=[AbbrExtension(glossary={"ID": "", "HQ": "Home"})])
+          for source, element in [("*our*", "<em>our</em>"), ("[our](/)", '<a href="/">our</a>')]:
+              page = md.reset().convert("ID " + source + " ID HQ, ID HQ.")
+              term = '<abbr title="Home">HQ</abbr>'
+              assert page == f"<p>ID {element} ID {term}, ID {term}.</p>"
+
+  - name: markdown-longer-code-fences
+    tests: tests/test_syntax/inline/test_code.py
+    set: eighteenth
+    before: "3d70cfccdc0b54c0783edd5e7d168c5d8bfc0b1e"
+    after: "59f6dbc53bf4688c66ca832abb66c6a424f0626f"
+    request: |
+      Our inline code examples sometimes lose the first letters of a
+      command when a writer types too many closing backticks. When the
+      only following run is longer than the opener, leave both runs and
+      the text between them literal. Keep rendering surrounding Markdown.
+      An exact match farther on still wins. Preserve the existing shorter
+      closing run behavior.
+    example: |
+      from markdown import markdown
+      assert markdown("Run `build`") == "<p>Run <code>build</code></p>"
+    check: |
+      from markdown import Markdown
+      md = Markdown()
+      for opening, closing in [(1, 2), (2, 5), (3, 4)]:
+          command = "`" * opening + " deploy now " + "`" * closing
+          source = "**Run** " + command + " *later*."
+          assert md.reset().convert(source) == f"<p><strong>Run</strong> {command} <em>later</em>.</p>"
+    preserve: |
+      from markdown import markdown
+      assert markdown("Run `` start ``` end `` now") == "<p>Run <code>start ``` end</code> now</p>"
+      assert markdown("Run ``` start `` now") == "<p>Run <code>` start</code> now</p>"
+      assert markdown("Read `a < b` and `x`") == "<p>Read <code>a &lt; b</code> and <code>x</code></p>"

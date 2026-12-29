@@ -27,6 +27,16 @@ test("the change is everything since the main branch: committed, edited and new 
   expect(repository.git("status", "--porcelain")).toBe(before);
 });
 
+test("directories and missing paths never shift file contents onto another path", () => {
+  using repository = new Repository({ "README.md": "Start here" });
+  const files = { "src/a.ts": "first", "src/b.ts": "second" };
+  repository.write(files);
+  using snapshot = freeze(repository.root);
+  expect(Object.fromEntries(snapshot.readAll(["missing", "src", ...Object.keys(files)]))).toEqual(files);
+  expect(snapshot.read("src")).toBeUndefined();
+  expect(snapshot.read("src/b.ts")).toBe("second");
+});
+
 test("a rewrite and a mode change both count as edits since the last review", () => {
   using repository = new Repository({ "run.sh": "echo one\n" });
   repository.git("config", "core.filemode", "true");

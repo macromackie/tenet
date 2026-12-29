@@ -19,6 +19,10 @@ export const batches = [
   "fourteenth",
   "fifteenth",
   "sixteenth",
+  "seventeenth",
+  "eighteenth",
+  "nineteenth",
+  "twentieth",
 ] as const;
 
 type Task = { request: string; check: string };
@@ -28,6 +32,7 @@ type Incident = Task & {
   before: string;
   after: string;
   example: string;
+  tests?: string;
   preserve: string;
   next?: Task[];
 };
@@ -41,8 +46,9 @@ export function incidents() {
       const { repo, source, contract, cases } = read<Package & { cases: Incident[] }>("incidents", file);
       if (contract !== undefined && !contract.trim()) throw new Error(`${file}: empty package contract.`);
       return cases.map((item) => {
-        if ("contract" in item || (item.set === "history") !== (contract !== undefined))
-          throw new Error(`${file}: supply a package contract only for history cases.`);
+        const projectRule = ["history", "nineteenth", "twentieth"].includes(item.set);
+        if ("contract" in item || projectRule !== (contract !== undefined))
+          throw new Error(`${file}: unexpected or missing package contract for ${item.set}.`);
         return { ...item, repo, source, ...(contract && { contract }) };
       });
     });
@@ -65,7 +71,7 @@ export function selectIncidents(set: string | undefined, names: string[], partia
 }
 
 export async function verify(files: Files, task: Case, next?: Task) {
-  const example = await execute(files, task.example);
+  const example = await execute(files, task.example, task.tests);
   const requested = await execute(files, next?.check ?? task.check);
   const preserved = await execute(files, task.preserve);
   const earlier = next ? await execute(files, task.check) : undefined;
@@ -108,11 +114,11 @@ export async function partial(task: Case, start: Files) {
 
 // Require a behavioral failure on the parent. A missing dependency cannot certify a case.
 export async function certify(task: Case) {
-  const { repo, source, name, before, after } = task;
-  const start = await loadSource(repo, source, before);
+  const { repo, name, before, after } = task;
+  const start = await loadSource(task);
   const original = await verify(start, task);
   const incomplete = partials().has(name) ? (await partial(task, start)).checks : undefined;
-  const accepted = await loadSource(repo, source, after);
+  const accepted = await loadSource(task, after);
   if (task.contract) {
     const rule = parseContract(".contracts/package.md", task.contract);
     if (!rule || typeof rule === "string" || !changed(start, accepted).some(rule.governs))

@@ -74,7 +74,7 @@ test("a fresh author inherits only the files from its own arm, even after an uns
   const [path, draft, fix] = task.fix[0]!;
   const wrong = 'if (status === "duplicate") return "bad";';
   const edit: Edit = [path, draft, marker + "\n  " + wrong];
-  const answer = (edits: Edit[] = [], probe = "") => ({
+  const answer = (edits: Edit[], probe = "") => ({
     cost: 0.01,
     answer: { edits: edits.map(([path, replace, text]) => ({ path, replace, with: text })), probe },
   });
@@ -92,7 +92,7 @@ test("a fresh author inherits only the files from its own arm, even after an uns
       if (request === task.next.request) {
         expect(review).toBeUndefined();
         expect(JSON.stringify(input)).not.toContain("persist the id");
-        if (last) return answer();
+        if (last) return { cost: 0.01, answer: { finish: true } };
         expect(input.before).toEqual({});
         inherited.push(files[path]!.includes(marker));
         return answer(task.next.fix);
@@ -100,7 +100,7 @@ test("a fresh author inherits only the files from its own arm, even after an uns
       expect(JSON.stringify(input)).not.toContain(task.next.request);
       if (!review) {
         expect(files[path]).not.toContain(marker);
-        return answer();
+        return { cost: 0.01, answer: { finish: true } };
       }
       if (!last) return answer([edit, [path, "not there", ""]]);
       if (last.error && !last.applied.length) {
@@ -116,7 +116,7 @@ test("a fresh author inherits only the files from its own arm, even after an uns
         return answer([[path, wrong, fix]], task.example.run);
       }
       expect(last.probe?.output).toBe(JSON.stringify(task.example.expected));
-      return answer();
+      return { cost: 0.01, answer: { finish: true } };
     },
   );
   expect(inherited).toEqual([true, false]);
@@ -138,6 +138,8 @@ test("a fresh author inherits only the files from its own arm, even after an uns
 test("diagnostic hints stay in their own review and authors start from the same draft", async () => {
   const work = findWorkflow("partial-shipment");
   const { draft } = assignment(work);
+  const visible = { ...draft };
+  delete visible[".contracts/every-contract-can-be-broken.md"];
   const contract = ".contracts/replay.md";
   const manifest = "src/manifest.js";
   const roots = new Set<string>();
@@ -168,11 +170,11 @@ test("diagnostic hints stay in their own review and authors start from the same 
         expect(last.script).toBe("return 42");
         expect(last.probe).toEqual({ ok: true, output: "42" });
       } else {
-        expect(files).toEqual(draft);
+        expect(files).toEqual(visible);
         messages.push(review);
         if (!review) return { cost: 0, answer: { edits: [edit], probe: "return 42" } };
       }
-      return { cost: 0, answer: { edits: [], probe: "" } };
+      return { cost: 0, answer: { finish: true } };
     },
   );
   expect(roots.size).toBe(6);

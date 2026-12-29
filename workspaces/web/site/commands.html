@@ -22,8 +22,8 @@
   </dd>
   <dt><code>tenet serve</code></dt>
   <dd>
-    Open the printed address to inspect the last 50 runs, including model calls, time and cost. Only your
-    machine can open it. Press <kbd>Ctrl+C</kbd> to stop.
+    Open the printed address to inspect the last 50 runs, including prompt sizes, model calls, time and cost.
+    Only your machine can open it. Press <kbd>Ctrl+C</kbd> to stop.
   </dd>
 </dl>
 <h2 id="contracts">Contracts</h2>
@@ -33,7 +33,7 @@
   <dt><code>tenet rules</code></dt>
   <dd>List contracts and the paths they cover.</dd>
   <dt><code>tenet rules &lt;path&gt;</code></dt>
-  <dd>Show the contracts that apply to a file or directory.</dd>
+  <dd>Show the rules for a file or directory. A renamed file keeps the rules for both paths.</dd>
   <dt><code>tenet eval &lt;contract&gt;</code></dt>
   <dd>
     Check the examples and <a href="/contracts#try">try the rule</a> on up to eight recent changes to files it

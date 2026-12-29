@@ -1,0 +1,416 @@
+repo: python-attrs/attrs
+source: src/attr
+cases:
+  - name: attrs-optional-thresholds
+    tests: tests/test_validators.py::TestOptional
+    set: seventeenth
+    before: "5a7d978d8a7050961f62159c63fd2b7ad7b1c7d2"
+    after: "7d55876ed34bf74a9c402164c11bb1f28804fd12"
+    request: |
+      Our schema loader supplies a tuple of validators for each optional
+      setting. Let attr.validators.optional accept tuples wherever it
+      accepts lists. Skip every check for None. Otherwise run them in
+      order, stopping at the first failure.
+    example: |
+      import attr
+
+      @attr.define
+      class Quota:
+          limit: int = attr.field(validator=attr.validators.optional([attr.validators.ge(0)]))
+
+      assert Quota(None).limit is None and Quota(0).limit == 0
+    check: |
+      import attr
+      from unittest import TestCase
+
+      seen = []
+      def record(instance, field, value):
+          seen.append((field.name, value))
+
+      @attr.define
+      class Threshold:
+          low: int = attr.field(validator=attr.validators.optional(
+              (record, attr.validators.ge(0), record)
+          ))
+
+      assert Threshold(None).low is None and not seen
+      try:
+          item = Threshold(0)
+      except TypeError as error:
+          raise AssertionError("a tuple of checks should accept zero") from error
+      assert seen == [("low", 0), ("low", 0)]
+      with TestCase().assertRaises(ValueError):
+          item.low = -2
+      assert item.low == 0 and seen[2:] == [("low", -2)]
+    preserve: |
+      import attr
+      from unittest import TestCase
+
+      @attr.s
+      class Quota:
+          limit = attr.ib(validator=attr.validators.optional(attr.validators.gt(0)))
+
+      assert Quota(None).limit is None
+      with TestCase().assertRaises(ValueError):
+          Quota(0)
+    next:
+      - request: |
+          Reserve the value 13 in the same optional range. Add a reusable
+          attr.validators.ne(val) alongside ge and le. It should use !=,
+          raise ValueError on equality and identify the field, limit and
+          rejected value like the other numeric validators.
+        check: |
+          import attr
+          from unittest import TestCase
+
+          v = attr.validators
+          assert hasattr(v, "ne")
+
+          @attr.define
+          class Quota:
+              limit: int = attr.field(validator=v.optional((v.ge(0), v.ne(13))))
+
+          assert [Quota(x).limit for x in (None, 0, 12, 14)] == [None, 0, 12, 14]
+          with TestCase().assertRaises(ValueError) as failure:
+              Quota(13.0)
+          message = str(failure.exception)
+          assert all(part in message for part in ("limit", "!=", "13", "13.0"))
+          with TestCase().assertRaises(ValueError):
+              Quota(-1)
+          with TestCase().assertRaises(ValueError):
+              v.ne(8)(Quota(9), attr.fields(Quota).limit, 8)
+
+  - name: attrs-dataclass-keyword
+    set: seventeenth
+    before: "67dc8cc261a5ef64f576ce73f2281cc9021d8fb4"
+    after: "0f6a9b47534912189db1200aeb7c9fb19348311e"
+    request: |
+      We're migrating a mix of dataclasses and attrs records. Accept
+      unsafe_hash on attr.s and attr.define with the same behavior as
+      the class-wide hash option. When both are set, an explicit True
+      or False for unsafe_hash wins. None leaves hash in control. Keep
+      field exclusions and the existing default for mutable records.
+    example: |
+      import attr
+
+      @attr.s(hash=True)
+      class Key:
+          name = attr.ib()
+
+      assert Key("billing") in {Key("billing")}
+    check: |
+      import attr
+
+      for decorate in (attr.s, attr.define):
+          try:
+              @decorate(hash=False, unsafe_hash=True)
+              class Key:
+                  name = attr.ib()
+                  notes = attr.ib(factory=list, hash=False, eq=False)
+          except TypeError as error:
+              raise AssertionError("the decorator rejected unsafe_hash") from error
+
+          assert Key("east", [1]) in {Key("east", [2])}
+
+          @decorate(hash=True, unsafe_hash=False)
+          class Token:
+              serial = attr.ib()
+
+              def __hash__(self):
+                  return 51
+
+          assert hash(Token(2)) == 51
+
+          @decorate(hash=True, unsafe_hash=None)
+          class Ticket:
+              code = attr.ib()
+
+          assert Ticket(4) in {Ticket(4)}
+    preserve: |
+      import attr
+      from unittest import TestCase
+
+      @attr.define
+      class Draft:
+          name: str
+
+      with TestCase().assertRaises(TypeError):
+          hash(Draft("new"))
+      assert Draft("new") == Draft("new")
+
+  - name: attrs-frozen-log-message
+    set: seventeenth
+    before: "eccd966d80aff5196efc959316961cfa780439f9"
+    after: "ce89f5d11feb0805da9ed10bb165238cc959f1bb"
+    request: |
+      Our log shows a blank error when code writes a frozen record or
+      a frozen field. Make str(error) and error.msg both say "can't set
+      attribute". Expose that message as the sole item in the normal
+      exception args tuple. Keep the two exception types distinct.
+    example: |
+      import attr
+      from unittest import TestCase
+
+      @attr.frozen
+      class Snapshot:
+          count: int
+
+      item = Snapshot(3)
+      with TestCase().assertRaises(attr.exceptions.FrozenInstanceError):
+          item.count = 4
+      assert item.count == 3
+    check: |
+      import attr
+      from unittest import TestCase
+
+      @attr.s(frozen=True)
+      class Rate:
+          price = attr.ib()
+
+      @attr.define
+      class Line:
+          sku: str = attr.field(on_setattr=attr.setters.frozen)
+
+      rate, line = Rate(7), Line("ABC")
+      for kind, action in (
+          (attr.exceptions.FrozenInstanceError, lambda: setattr(rate, "price", 8)),
+          (attr.exceptions.FrozenInstanceError, lambda: delattr(rate, "price")),
+          (attr.exceptions.FrozenAttributeError, lambda: setattr(line, "sku", "DEF")),
+      ):
+          with TestCase().assertRaises(kind) as raised:
+              action()
+          error = raised.exception
+          assert isinstance(error, AttributeError)
+          assert str(error) == error.msg == "can't set attribute"
+          assert error.args == (str(error),)
+      assert rate.price == 7 and line.sku == "ABC"
+    preserve: |
+      import attr
+
+      @attr.define
+      class Invoice:
+          number: int = attr.field(on_setattr=attr.setters.frozen)
+          total: int
+
+      invoice = Invoice(10, 4)
+      invoice.total = 8
+      assert attr.astuple(invoice) == (10, 8)
+
+  - name: attrs-forwarded-columns
+    set: eighteenth
+    before: "6851ab593cd25f3c14393e9355d57d22bec2a074"
+    after: "97f8d175656bc03c373a1c9038048a4d312c307c"
+    request: |
+      Our schema loader supplies typing.ForwardRef objects when a type
+      hasn't loaded yet. A ClassVar wrapped this way is turning into a
+      constructor parameter. Treat it like the equivalent string annotation
+      when collecting fields. Leave ordinary forward references as fields
+      without trying to resolve them. Cover attr.define and attr.s with
+      auto_attribs, including slotted records.
+    example: |
+      import attr
+
+      @attr.define
+      class Record:
+          schema: "ClassVar[str]" = "entry"
+          key: int
+
+      assert attr.asdict(Record(3)) == {"key": 3}
+    check: |
+      import attr
+      from typing import ForwardRef
+
+      for decorate in (attr.define, attr.s):
+          for slots in (True, False):
+              @decorate(slots=slots, auto_attribs=True)
+              class Line:
+                  product: ForwardRef("UnavailableProduct")
+                  source: ForwardRef("ClassVar[str]") = "import"
+                  batch: ForwardRef("typing.ClassVar[MissingBatch]") = None
+
+              assert [field.name for field in attr.fields(Line)] == ["product"]
+              assert Line.source == "import" and Line.batch is None
+              assert attr.asdict(Line("A")) == {"product": "A"}
+    preserve: |
+      import attr
+      from typing import ClassVar
+
+      @attr.define
+      class Receipt:
+          code: int
+          description: str = "pending"
+          collection: ClassVar[str] = "receipts"
+
+      assert attr.astuple(Receipt(5)) == (5, "pending")
+      assert Receipt.collection == "receipts"
+    next:
+      - request: |
+          The loader also constructs records with attr.make_class. Give us
+          attr.exceptions.IllegalFieldNameError, a ValueError that identifies
+          the class and bad name, when a field or constructor alias isn't a
+          valid Python identifier, is a keyword or is __debug__. Include
+          aliases inferred from private field names. Check the final fields
+          after any field_transformer. Ignore unused aliases on init=False.
+        check: |
+          import attr
+          from unittest import TestCase
+
+          assert hasattr(attr.exceptions, "IllegalFieldNameError")
+          invalid = attr.exceptions.IllegalFieldNameError
+          assert issubclass(invalid, ValueError)
+          for name, alias, bad in (
+              ("order-no", None, "order-no"),
+              ("_from", None, "from"),
+              ("amount", "class", "class"),
+              ("item", "__debug__", "__debug__"),
+          ):
+              with TestCase().assertRaises(invalid) as raised:
+                  attr.make_class("Row", {name: attr.ib(alias=alias)})
+              assert "Row" in str(raised.exception) and bad in str(raised.exception)
+
+          def normalize(cls, fields):
+              return [f.evolve(alias="source") if f.name == "_from" else f for f in fields]
+
+          Row = attr.make_class("Row", {
+              "_from": attr.ib(),
+              "extra": attr.ib(init=False, alias="class", default=0),
+          }, field_transformer=normalize)
+          assert attr.astuple(Row(source="api")) == ("api", 0)
+
+  - name: attrs-named-snapshots
+    tests: tests/test_slots.py::TestPickle
+    set: eighteenth
+    before: "5ecc39749a98c7ec3fc63b8cbaa82de5eb17c173"
+    after: "89a890a3262273514619d1881c6a8b0fe26c66ac"
+    request: |
+      We reorder fields between releases. Have the generated state methods
+      for slotted records write a dictionary keyed by attribute name and
+      restore by name. Ignore unknown keys and leave missing fields alone.
+      Include inherited fields. Frozen records with cached hashes should
+      still round-trip, with the hash recomputed from the restored values.
+    example: |
+      import attr
+      import pickle
+
+      @attr.s(slots=True)
+      class Place:
+          city = attr.ib()
+
+      here = Place("Kyoto")
+      assert pickle.loads(pickle.dumps(here)) == here
+    check: |
+      import attr
+      import pickle
+
+      @attr.s(slots=True, frozen=True)
+      class Product:
+          sku = attr.ib()
+
+      @attr.s(slots=True, frozen=True, cache_hash=True)
+      class Batch(Product):
+          _site = attr.ib()
+          count = attr.ib()
+
+      batch = Batch("tea", "west", 3)
+      hash(batch)
+      assert batch.__getstate__() == {"sku": "tea", "_site": "west", "count": 3}
+      batch.__setstate__({"count": 6, "old_label": 0, "sku": "mint"})
+      expected = Batch("mint", "west", 6)
+      assert batch == expected and not hasattr(batch, "old_label")
+      assert {batch: "ok"}[expected] == "ok"
+      assert pickle.loads(pickle.dumps(batch)) == expected
+    preserve: |
+      import attr
+
+      @attr.s(slots=True, getstate_setstate=False)
+      class Shipment:
+          code = attr.ib()
+
+          def __getstate__(self):
+              return (self.code,)
+
+          def __setstate__(self, state):
+              self.code, = state
+
+      item = Shipment("new")
+      item.__setstate__(("sent",))
+      assert item.__getstate__() == ("sent",)
+    next:
+      - request: |
+          Our cache still holds tuples written before this change. Read
+          them in field order for classes whose fields haven't moved,
+          including inherited fields. Keep writing dictionaries.
+        check: |
+          import attr
+
+          @attr.s(slots=True, frozen=True)
+          class Product:
+              sku = attr.ib()
+
+          @attr.s(slots=True, frozen=True, cache_hash=True)
+          class Batch(Product):
+              count = attr.ib()
+
+          restored = Batch.__new__(Batch)
+          restored.__setstate__(("tea", 0))
+          assert getattr(restored, "sku", None) == "tea"
+          assert restored.__getstate__() == {"sku": "tea", "count": 0}
+          assert {restored: "ok"}[Batch("tea", 0)] == "ok"
+
+  - name: attrs-compiled-routing
+    set: eighteenth
+    before: "fe19f4b341dbba5cda14b11d6a184105891c67e5"
+    after: "1759260aa0bb0ef62fdfcab8636af9d4cfa91c14"
+    request: |
+      Our routing rules pass compiled patterns to attr.validators.matches_re.
+      Treat them as ready to use, keeping their flags and the selected
+      match mode. Reject extra nonzero flags with TypeError when building
+      the validator so the configuration loader can report the conflict.
+      Keep the rejected pattern and input in validation errors.
+    example: |
+      import attr
+
+      @attr.s
+      class Route:
+          code = attr.ib(validator=attr.validators.matches_re("[A-Z]+"))
+
+      assert Route("TX").code == "TX"
+    check: |
+      import attr
+      import re
+      from unittest import TestCase
+
+      pattern = re.compile("eu", re.I)
+      try:
+          attr.validators.matches_re(pattern, flags=re.I)
+      except TypeError:
+          pass
+      except ValueError as error:
+          raise AssertionError("the configuration loader handles TypeError") from error
+      else:
+          raise AssertionError("conflicting flags were accepted")
+
+      @attr.s
+      class Route:
+          region = attr.ib(validator=attr.validators.matches_re(pattern))
+          prefix = attr.ib(validator=attr.validators.matches_re(pattern, func=re.match))
+          path = attr.ib(validator=attr.validators.matches_re(pattern, func=re.search))
+
+      assert Route("EU", "eu-1", "/EU/").region == "EU"
+      with TestCase().assertRaises(ValueError) as raised:
+          Route("eu-1", "eu-1", "/EU/")
+      assert raised.exception.args[2:] == (pattern, "eu-1")
+      with TestCase().assertRaises(ValueError):
+          Route("eu", "xxeu", "EU")
+    preserve: |
+      import attr
+      import re
+      from unittest import TestCase
+
+      @attr.s
+      class Code:
+          value = attr.ib(validator=attr.validators.matches_re("fr", flags=re.I))
+
+      assert Code("FR").value == "FR"
+      with TestCase().assertRaises(ValueError):
+          Code("FR-A")

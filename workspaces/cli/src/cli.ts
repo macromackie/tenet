@@ -100,7 +100,7 @@ export async function main(args: string[], cwd: string): Promise<number> {
   const inRepository = (path: string) => toRepository(root, cwd, path);
   if (command === "rules") {
     using snapshot = freeze(cwd);
-    return rules(loadContracts(snapshot), snapshot, rest.map(inRepository));
+    return rules(snapshot, rest.map(inRepository));
   }
   const folder = tenetFolder(root);
   using _oneAtATime = lock(join(folder, "lock"));
@@ -124,7 +124,8 @@ export async function main(args: string[], cwd: string): Promise<number> {
   const review = plan(snapshot, contracts, scope.paths);
   const { changes, paths, reviews, uncovered } = review;
   if (!reply) branch.remember(scope, snapshot.base);
-  const memory = branch.history(scope);
+  const { memory, warning } = branch.history(scope);
+  if (warning) print(warning);
   const flags = scope.base === EVERYTHING ? ["--all"] : scope.base ? ["--base", scope.base] : [];
   const report = await checkChange({ plan: review, memory, folder }, { stopAt: STOP_AFTER_MS, reply });
   if (report.unfinished.length)
@@ -511,21 +512,31 @@ function unread(paths: Set<string>): string {
   return old ? `\n${old} is for the first Tenet. This one reads .contracts/<name>.md.` : "";
 }
 
-function rules(contracts: Contract[], { paths: all }: Snapshot, paths: string[]): number {
+export function rulesForPaths(snapshot: Snapshot, paths: string[]) {
+  const contracts = loadContracts(snapshot);
+  if (!paths.length) return { governing: contracts, renames: [] };
+  const selected = (path: string) => paths.some((under) => isUnder(path, under));
+  const existing = [...snapshot.paths].filter(selected);
+  const changes = snapshot.changes.filter(({ path, from }) => selected(path) || (from && selected(from)));
   const governing = contracts.filter(
-    ({ governs }) =>
-      paths.length === 0 ||
-      paths.some((under) => governs(under) || [...all].some((path) => isUnder(path, under) && governs(path))),
+    (rule) => paths.some(rule.governs) || existing.some(rule.governs) || governed(rule, changes).length > 0,
   );
+  const renames = changes.flatMap(({ path, from }) => (from ? [`${from} → ${path}`] : []));
+  return { governing, renames };
+}
+
+function rules(snapshot: Snapshot, paths: string[]): number {
+  const { governing, renames } = rulesForPaths(snapshot, paths);
+  if (renames.length) print(`Checking both paths of each rename:\n${renames.join("\n")}\n`);
   for (const one of governing)
     print(
       paths.length > 0
         ? `[${one.id}]\n${one.text}\n`
         : `${one.id}\n  ${one.title}\n  applies: ${one.applies.join(", ")}`,
     );
-  if (!paths.length) for (const line of unmatched(governing, all)) print(line);
+  if (!paths.length) for (const line of unmatched(governing, snapshot.paths)) print(line);
   const none = paths.length > 0 ? "No contract governs that." : `There are no contracts. Try "tenet init".`;
-  if (governing.length === 0) print(none + unread(all));
+  if (governing.length === 0) print(none + unread(snapshot.paths));
   return KEPT;
 }
 

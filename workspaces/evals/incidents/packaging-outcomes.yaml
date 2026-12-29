@@ -1,0 +1,257 @@
+repo: pypa/packaging
+source: src/packaging
+# https://github.com/pypa/packaging/blob/b6e9bbc189d7c1b46e875678dac179995d57c8cd/docs/specifiers.rst#L36-L51
+contract: |
+  ---
+  applies: packaging/specifiers.py
+  ---
+  # Keep the caller's version when filtering releases
+
+  A resolver can pass a version as text or as a `Version`. For ordinary
+  version comparisons, both forms must select the same candidates.
+  When filtering a mix of the two, return the matching inputs in order
+  and in their original form.
+
+  ## Bad
+
+  Filtering `[Version("2.0"), "2.1"]` by `>=2` returns two strings.
+
+  ## Good
+
+  Both entries pass. The first is still a `Version` and the second is text.
+
+cases:
+  - name: packaging-legacy-mirror
+    set: nineteenth
+    tests: tests/test_requirements.py::TestRequirementParsing
+    before: "55335c1b6dacbdb33d362de70a2850e26905976a"
+    after: "39ce7d47a83ad399c0f7d7322a951078a12dd6d4"
+    request: |
+      A private index still serves builds named like vendor-spring.
+      Honor === pins on these labels in Specifier and SpecifierSet,
+      ignoring case. An empty set should keep the labels even when
+      previews are disabled. A label alone shouldn't suppress a
+      matching preview when there are no final releases.
+    example: |
+      from packaging.specifiers import Specifier
+      assert list(Specifier("===4.2").filter(["4.2", "4.2.0"])) == ["4.2"]
+    check: |
+      from packaging.requirements import Requirement
+      from packaging.specifiers import Specifier, SpecifierSet
+      from packaging.version import InvalidVersion
+
+      items = ["BETA-pack", "4.0rc5", "beta-PACK", "beta"]
+      try:
+          for pin in (Specifier("===beta-pack"), Requirement("paint===beta-pack").specifier):
+              assert "BETA-PACK" in pin and not pin.contains("beta")
+              assert list(pin.filter(iter(items), prereleases=False)) == items[::2]
+          assert list(SpecifierSet().filter(items)) == items
+          assert list(SpecifierSet().filter(items + ["4"])) == items[:1] + items[2:] + ["4"]
+          assert list(SpecifierSet().filter(items, prereleases=False)) == items[:1] + items[2:]
+      except InvalidVersion:
+          raise AssertionError("An opaque pin raised a version error") from None
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+      assert list(SpecifierSet(">=2").filter(["vendor", "2.2a1", Version("3")])) == [Version("3")]
+
+  - name: packaging-window-keys
+    set: nineteenth
+    tests: tests/test_requirements.py::TestRequirementBehaviour
+    before: "f59d6ee9afe2330cc9524f825417ee1c31e5e684"
+    after: "9b972011a53185a3c9be97dc1f86c042307e0e5a"
+    request: |
+      We cache dependency windows by SpecifierSet. Repeating an equivalent
+      constraint with extra trailing zeros changes the cache key and the
+      lockfile. Collapse equivalent clauses in equality, hashing and text.
+      Pick the same spelling whichever order we read or combine them in.
+    example: |
+      from packaging.specifiers import Specifier
+      assert Specifier(">3.0") == Specifier(">3.0.0")
+    check: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      single = SpecifierSet(">=3.0,<8")
+      cache = {single: "stable"}
+      text = set()
+      for a, b in ((">=3.0.0", ">=3.0"), (">=3.0", ">=3.0.0")):
+          for window in (SpecifierSet(f"{a},<8,{b}"), SpecifierSet(a) & SpecifierSet(f"{b},<8"),
+                         SpecifierSet(map(Specifier, (a, b, "<8")))):
+              assert window == single and cache.get(window) == "stable"
+              text.add(str(window))
+              assert len(str(window).split(",")) == 2
+      assert len(text) == 1
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      spec = SpecifierSet("~=4.2,~=4.2.0")
+      assert len(str(spec).split(",")) == 2
+      assert list(spec.filter(["4.2.3", "4.3"])) == ["4.2.3"]
+    next:
+      - request: |
+          The progress bar counts constraints before writing the lockfile.
+          Make len() and iteration agree with the deduplicated view even
+          before we compare, hash or print a window.
+        check: |
+          from packaging.specifiers import Specifier, SpecifierSet
+          for window in (SpecifierSet(">=2,>=2.0,<5"), SpecifierSet(">=2,<5") & ">=2.0"):
+              assert len(window) == 2
+              assert len(list(window)) == 2
+              assert set(window) == {Specifier(">=2"), Specifier("<5")}
+
+  - name: packaging-preview-catalog
+    set: nineteenth
+    tests: tests/test_requirements.py::TestRequirementParsing
+    before: "2df7bdd8dfef7b879390b9fc4016f02af2f118d4"
+    after: "63af696867fd7ffd209c168fd600364aa4f9e4c7"
+    request: |
+      Our index passes a stream of records and a key function to
+      SpecifierSet.filter. When there are no bounds and previews
+      are disabled, apply that policy to the version in each record.
+      Return the original records. Keep unparseable mirror labels.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      items = [{"tag": "2a1"}, {"tag": "2.1"}]
+      assert list(SpecifierSet(">=1").filter(items, key=lambda row: row["tag"])) == items[1:]
+    check: |
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+
+      rows = [{"tag": v} for v in ("1a1", Version("2"), "nightly", Version("3.dev1"), "4")]
+      stable = SpecifierSet("", prereleases=False)
+      try:
+          for window, opts in ((stable, {}), (SpecifierSet("", prereleases=True), {"prereleases": False})):
+              result = list(window.filter(iter(rows), key=lambda r: r["tag"], **opts))
+              assert [id(r) for r in result] == [id(rows[n]) for n in (1, 2, 4)]
+      except TypeError:
+          raise AssertionError("The resolver tried parsing a whole record") from None
+      assert list(stable.filter(rows, key=lambda r: r["tag"], prereleases=True)) == rows
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      choices = ["3rc1", "4a1"]
+      assert list(SpecifierSet().filter(choices)) == choices
+      assert not list(SpecifierSet().filter(choices, prereleases=False))
+
+  - name: packaging-staged-index
+    set: twentieth
+    tests: tests/test_requirements.py::TestRequirementBehaviour
+    before: "120ce2561585cb7e857078c0a15b36780a9760fd"
+    after: "39ad033eac63d81834fef48a7d0c88f59eddf158"
+    request: |
+      SpecifierSet.filter drains the whole index before we can take
+      a single result. Stream results once a matching final release
+      settles the default preview policy. Don't request the next page
+      until needed. Keep the order of opaque labels and the fallback
+      to previews when no final matches.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      assert list(SpecifierSet(">=2").filter(["1", "2.0", "2.1b1"])) == ["2.0"]
+    check: |
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+
+      catalog = ["0", "2a1", Version("2"), "3", "3.2rc1", "4"]
+      seen = []
+      def records():
+          for tag in catalog:
+              seen.append(tag)
+              yield {"tag": tag}
+
+      releases = SpecifierSet(">=1,<5").filter(records(), key=lambda row: row["tag"])
+      assert not seen
+      assert next(releases)["tag"] is catalog[2]
+      assert seen == catalog[:3]
+      assert next(releases)["tag"] == "3" and seen == catalog[:4]
+      assert list(releases) == [{"tag": "4"}]
+      index = iter(["2a1", "local", "3", "mirror", "4a1"])
+      result = SpecifierSet().filter(index)
+      assert next(result) == "local" and next(result) == "3"
+      assert list(index) == ["mirror", "4a1"]
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+      choices = ["3rc1", "mirror", Version("3rc2")]
+      assert list(SpecifierSet().filter(iter(choices))) == choices
+      assert list(SpecifierSet("<4").filter(["3rc1", "5"])) == ["3rc1"]
+    next:
+      - request: |
+          Our key function consumes a line from a package manifest. Call
+          it only once per input record, even with multiple bounds and
+          automatic preview selection. Keep filtering lazy.
+        check: |
+          from packaging.specifiers import SpecifierSet
+          records = [{"line": s} for s in ("2a1", "1.5", "3", "8")]
+          visits = []
+          def read(row):
+              visits.append(row["line"])
+              return row["line"]
+
+          result = SpecifierSet(">=1,<4").filter(iter(records), key=read)
+          assert not visits
+          assert next(result) is records[1]
+          assert visits == ["2a1", "1.5"]
+          assert list(result) == records[2:3]
+          assert visits == ["2a1", "1.5", "3", "8"]
+
+  - name: packaging-vendor-snapshots
+    set: twentieth
+    tests: tests/test_requirements.py::TestRequirementBehaviour
+    before: "65ed5e92673aaabbfbeafa9b70463ba41bbae9db"
+    after: "16f558722612e8ad637c37f11464d5de62c8bb33"
+    request: |
+      We publish local builds of development snapshots and release
+      candidates. For an exclusive lower bound, a build label alone
+      can't make a release newer. A later public snapshot of the same
+      release should qualify even when it carries a local label.
+    example: |
+      from packaging.specifiers import Specifier
+      assert "3+lab" not in Specifier(">3")
+      assert "3.1+lab" in Specifier(">3")
+    check: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      from packaging.version import Version
+
+      for base, later in (("3.dev2", "3"), ("3a1", "3a2"), ("2!3rc1.dev4", "2!3rc1.dev5"),
+                          ("3.post1", "3.post2")):
+          same = base + "+mirror"
+          newer = later + "+mirror"
+          for rule in (Specifier(">" + base), SpecifierSet(">" + base)):
+              assert not rule.contains(same, prereleases=True)
+              assert rule.contains(Version(newer), prereleases=True)
+              builds = [same, newer, Version(same), Version(newer)]
+              assert list(rule.filter(builds, prereleases=True)) == builds[1::2]
+    preserve: |
+      from packaging.specifiers import Specifier
+      assert "2.0.post1" not in Specifier(">2")
+      assert "2.1.post1" in Specifier(">2")
+      assert "2.0+build" in Specifier(">=2")
+
+  - name: packaging-unicode-suffixes
+    set: twentieth
+    tests: tests/test_requirements.py::TestRequirementParsing
+    before: "de6580e6f077a82b2b10161fd2e80e57b8d52854"
+    after: "f14a0933259121eb9b986bc1b7924910755d535d"
+    request: |
+      A compatible release constraint with a lookalike letter gets
+      through dependency parsing, then fails during resolution. Reject
+      non-ASCII spellings of preview and post-release suffixes on ~=
+      at parse time. Mixed ASCII case must still work.
+    example: |
+      from packaging.requirements import Requirement
+      assert "2.4" in Requirement("brush~=2.3").specifier
+    check: |
+      from packaging.requirements import InvalidRequirement, Requirement
+      from packaging.specifiers import InvalidSpecifier, Specifier, SpecifierSet
+
+      for suffix in ("prev\u0131ew1", "PREV\u0130EW2", "po\u017ft3", ".PO\u017fT-5"):
+          spec = "~=2.3" + suffix
+          for parse, value, error in ((Specifier, spec, InvalidSpecifier),
+                                      (SpecifierSet, ">=1," + spec, InvalidSpecifier),
+                                      (Requirement, "brush[svg]" + spec, InvalidRequirement)):
+              try:
+                  parse(value)
+              except error:
+                  continue
+              raise AssertionError(value)
+    preserve: |
+      from packaging.requirements import Requirement
+      for tag in ("Preview1", "poST2", "-REV-1", ".DeV2"):
+          assert "2.4" in Requirement("brush~=2.3" + tag).specifier

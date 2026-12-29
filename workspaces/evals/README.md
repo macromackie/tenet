@@ -1,146 +1,124 @@
 # How well Tenet works
 
-Does an agent finish better work with Tenet? Give three authors the same draft.
-One works alone, one uses the previous release and one uses the candidate.
-Check what each submits, how long it takes and whether a fresh author can build on it.
+Does the same agent finish sooner with Tenet while keeping quality comparable?
+Run two independent sessions on each request.
 
-Run from the repository root after `bun install --frozen-lockfile`. Reviews and
-author sessions need `OPENROUTER_API_KEY` and paid access to OpenRouter.
+| Author | What the author sees |
+| --- | --- |
+| Unaided | Source files, request, public examples and editing and testing tools. No Tenet contracts, skill or review. |
+| With Tenet | The same starting material plus contracts, the [agent skill](../../skills/tenet/SKILL.md) and live CLI review. |
 
-To try one [workflow](#workflows) with a single review, run
+Start with [package sessions](#package-sessions) to measure the whole change,
+including the first edit. Use [repair sessions](#repair-sessions) to study
+an existing diff. Older comparisons that gave everyone contracts measured
+the extra benefit of review. Keep their scores separate.
 
-    bun run evals --workflows offboard --save workspaces/evals/results/offboard.json
+Run from the repository root with `OPENROUTER_API_KEY` and paid access
+to OpenRouter. Build once and try a small JavaScript workflow.
 
-This tests whether a contractor's download links stop working when they leave a studio.
-Omit `offboard` for the 16 original workflows. Use `--at-once 2` to run two cases together.
-Keep saved runs in `workspaces/evals/results/`. Use a new output file for each run.
-If a trial throws an error, the runner stops starting new trials and saves completed
-work, including trials already in flight. Check the list of cases before comparing
-a partial run.
+    bun install --frozen-lockfile
+    bun run build
+    runs=workspaces/evals/results
+    bun workspaces/evals/src/workflows/sessions.ts offboard --tenet bin/tenet \
+      --save "$runs/offboard.json"
 
-- Try [rules written from earlier releases](#rules-from-repository-history) on later changes.
-- See [what stopped the repeated replies](#shorter-reviews-and-repeated-replies).
-- See [what changed when tests ran alongside review](#testing-during-review).
-- Read [the 2.8 release comparison](#review-sessions-in-28) and its limits.
-- See how [the earlier candidate](#can-the-author-finish-the-repair) did on 60 new package tasks.
-- Compare [the first experiment at the first edit](#starting-at-the-first-edit).
-- Compare [60 later handoffs](#starting-from-a-real-diff) from a different author.
-- Compare [the previous candidate](#testing-the-next-review).
-- See [what changed in 2.7](#review-sessions-in-27).
-- Run [repair sessions](#repair-sessions) to measure time to a verified submission through the CLI.
-- Test [independent faults](#independent-faults) together to see what gets through the first review.
-- Try [incidents](#incidents) to compare repairs in public Python packages.
-- Check [stability](#stability) when advice changes between runs or disappears after an edit.
-- [Diagnose a miss](#diagnose-a-miss) to see whether a clearer rule or better evidence helps.
-- [Run the Toolshed checks](#run-them) to grade individual findings, fixes and disputes.
+This checks whether a contractor's download links stop working when they
+leave a studio. The runner records the binary version and the skill text
+from this checkout. To test a skill change, keep the binary and contracts
+fixed. Use a new output file for each run. If a trial throws, the runner
+stops starting trials and saves completed work. Check for missing cases.
+
+- [See the 2.9.1 results](#sol-high-on-package-changes), [Sol High pilot](#sol-high-pilot) and [earlier Haiku results](#does-the-agent-finish-sooner-with-tenet).
+- [Score time and quality](#scoring) and [decide what to keep](../../.context/evaluation.md#decide-what-to-keep).
+- [Try rules written from earlier releases](#rules-from-repository-history).
+- [Diagnose a miss](#diagnose-a-miss), [combine independent faults](#independent-faults) or [check stability](#stability).
+- [Run the Toolshed checks](#run-them) for findings, fixes and disputes.
+- Read earlier results on [repeated replies](#shorter-reviews-and-repeated-replies), [overlapping tests](#testing-during-review) and [the 2.8 release](#review-sessions-in-28).
 
 ## Repair sessions
 
-Set `baseline` to the path of the previous release. Keep it outside `bin/` and
-build the candidate with `bun run build`. Start with one case or run all 53.
+These [JavaScript workflows](src/workflows/sessions.ts) start with the same
+in-progress change in a small service. Run all 53 or name individual cases.
 
-    bun workspaces/evals/src/workflows/sessions.ts --baseline "$baseline" --candidate bin/tenet \
-      --set all --at-once 4 --save workspaces/evals/results/sessions.json
+    bun workspaces/evals/src/workflows/sessions.ts --tenet bin/tenet \
+      --set all --at-once 4 --save "$runs/sessions.json"
 
-The default `original` set contains the 16 [workflows](#workflows). Use `--set fresh` for
-30 more tasks across calendar scheduling, catalog changes, meter imports, publishing,
-transit and venue booking. Each service has four faulty drafts and a clean one.
-Use `--set large` for four migrations across ten files each. Three hide two failures
-apiece. One already works. Use `--set dispatch` for three ticket printing
-changes. A backup printer, a recall during a retry and an interactive reprint
-exercise which paths share the queue's lifetime send limit. Score those cases
-separately from the original 50. These are small purpose-built services. The
-[package incidents](#incidents) are a separate test on real upstream projects.
-Select individual cases by name or repeat the comparison with `--repeat 3`.
+| Set | Starting diffs |
+| --- | --- |
+| `original` (default) | 16 [workflows](#workflows) across four services |
+| `fresh` | Four faulty changes and one working change in each of six services |
+| `large` | Four migrations across ten files each. Three contain two failures apiece. |
+| `dispatch` | Three ticket printing changes involving retries, recalls and reprints |
 
-The [workflow](src/workflows/sessions.ts) and [package](src/incidents/sessions.ts)
-runners rotate the order of the three authors. All use the same [author model](src/model.ts),
-request, rules and public examples. The experiment adds a [contract](src/cases.ts)
-requiring the behavior in `REQUEST.md` for every affected caller. The filename
-has no special meaning to Tenet.
+Both [session runners](src/sessions.ts) alternate who goes first. Both
+authors use [GPT-6.2 Sol at high effort](src/model.ts) with the same
+request, public examples and budget. The [review models](../cli/src/reviewer.ts)
+come from the compiled CLI.
+Only the Tenet author gets the opening steps of the skill and rules for
+files they can edit. Show generic rules by title and project rules in full.
+The CLI gets the full contracts and a caller rule linked to `REQUEST.md`.
+Each Tenet session has its own checkout and review history.
 
-By default, for a nonempty draft, ask each author to assert the result at the public
-entry point before seeing feedback. Include a nearby case that should
-still work. Printing a wrong result can look like success. The first review runs
-while the author tests the unchanged draft. Each assisted author keeps a
-separate Git checkout and review history. All authors see their current
-changes and the latest probe and output for that version, even after a read.
-The editor offers `@rerun` once the author has a script. After an edit
-the author can reuse that script. Its old result expires.
-Change an expectation only when the request or prior behavior disproves
-it. On a failed test, ask which promise it checks. If it assumes an
-internal detail, test the caller's result. All three authors look for the
-existing owner of a shared decision before editing. A pass clears the
-earlier advice from the author's next turn. The trace retains the session.
+Authors send only the actions they need. They submit with `finish: true`
+on its own. They can rerun a saved test
+with `@rerun` after an edit. A failed probe also runs against the original
+code if time remains. An edit invalidates previous results. If the model
+runs out of output tokens, the editor applies nothing and asks for a
+smaller action.
 
-An unaided author gets no review actions. An assisted author can request
-a review after a batch of edits, reply to a question or explain an exception
-on unchanged files, or retry an interruption. The editor shows which files
-changed since the last review. It rejects a plain repeat on unchanged files
-before invoking Tenet. When a turn requests review with an edit, run the
-checks and review concurrently on the same new files. Each step records
-any wait beyond the author's work as `reviewWaitSeconds`. All authors get
-the same reminder to finish when submission is available and their checks
-agree. Every author must submit explicitly with an empty turn.
-An attempt to submit with an open review uses a turn. The author can try
-again within the original budget. Leave one turn after review to submit.
+Either author can include a test with an edit or use `next="test"` to
+write one on the next turn. If the public check passes and there is room
+to submit afterward, the test writer sees the edit before any verdict.
+On the Tenet side, `verify` starts review alongside that work.
+A reply also checks edits. The editor shows
+the current report and the latest reply. When the report asks for an
+owner and offers no further replies, the author can edit, ask the owner
+or check new evidence. A read, search or different test reopens replies.
+This restriction applies only to the eval editor.
 
-The editor shows the current report and the author's latest reply. When
-the report asks for an owner and invites no more replies, the author can
-edit and verify, ask the owner, or check evidence before replying again.
-A read, search or different test reopens replies. Rerunning the same test
-doesn't. This limit applies to the eval author. The CLI still takes new
-evidence and questions, including alongside edits.
+### Inspect a turn
 
-Allow 18 turns and 300 seconds per author. Stop starting work when reported
-costs reach $1. The last turn can exceed that amount. Count tests, model
-requests and waits. Count overlapping work once in elapsed time.
+Read the size summary for each author. Check which rules recur, including on
+failed calls. For the largest requests, inspect `steps[].turn.metrics` in
+the saved JSON. It records character counts, rule paths, model time and
+reported token usage. A request's size is the system prompt, input and tool
+description combined. The skill and contracts are parts of that total.
+Characters measure text sent, even when the provider caches tokens.
 
-When a probe fails on changed files during capture or a session, run
-the same script on the original if time remains. Use the request to
-decide which differences matter. A read keeps both results available.
-An edit retires both results and leaves the script available to rerun.
-
-Put `@rerun` in the probe field to execute the last script on the current
-files. If an answer hits the output limit, nothing runs. The next turn
-allows at most one edit and one lookup per kind, with up to 1,024
-characters per field. A check and review can accompany that edit. A saved script
-can still run at its original length. The budget stays the same.
-
-**One run means one invocation of `tenet` or `tenet reply`.** Count an
-interrupted run and its retry separately. A deadline reached before launch
-still costs the session, but adds no invocation. Count model requests
-within each command separately.
+Compare `exampleSeconds`, `probeSeconds` and `reviewWaitSeconds` on the steps.
+The wait starts when the author's work ends. Adding the full review duration
+to author time would count overlapping work twice. For a live CLI run,
+select an agent in `tenet serve` to see the size of its initial prompt.
 
 ### Scoring
 
-Count a verified submission when the author submits on time and the public
-examples and hidden checks for the request and prior behavior pass. Assisted
-authors also need a complete live pass on that exact tree.
+Each author has 18 turns and 300 seconds per request. The runner stops
+starting work when reported spend reaches $1. The last turn can exceed
+that amount. Both authors must explicitly submit on time and pass the
+public examples and hidden checks for the request and prior behavior.
+The Tenet author also needs a complete live pass on the submitted tree.
 
-- Report verified submissions by runs one, two and three, then overall.
-  Inspect every fourth run. Charge unsuccessful attempts the full time window.
-  Separate broken code, working but unsubmitted changes, invalid answers,
-  unfinished reviews and disputes handed to the owner.
-- Compare review duration with the author's remaining wait on runs one
-  and two. Only include waits when every review has a matching measurement.
-  A reply or retry can be the second run.
-- Sum author time and remaining waits through the first turn with a correct
-  pass. Report later turns separately for verified submissions. These turn
-  times omit setup and final grading. Elapsed time still includes both.
-- Audit earlier trees after the clock stops. Did Tenet pass a faulty draft?
-  Did it clear the first working repair immediately?
-- Give each remaining follow-up to a fresh unaided author on the verified
-  submission. Rerun the original checks. Compare pairs where both authors
-  needed the follow-up. Report already solved requests separately.
-  Within a trial, identical files and the same request share one result.
-  The runner marks copies with `reusedFrom` and charges the cost once.
-  A zero cost on a copy says nothing about the effort of the next change.
-
-Use the [decision criteria](../../.context/evaluation.md#decide-what-to-keep)
-to compare the candidate with each alternative.
+- **Time.** Compare each side's median and 90th percentile through final
+  verification. Charge failures the full 300 seconds. Include all spending.
+  Where both succeeded, also report the difference per task and how often
+  Tenet was slower. Package sessions also record time before grading.
+  Report each trial separately. A repeat reverses which author starts.
+- **Review.** Count each CLI invocation, including replies and retries.
+  Compare review duration with the time the author waited beyond their
+  own work. Count overlap once. Inspect every fourth run, every false pass
+  and any working change the author failed to submit.
+- **Next request.** Start a fresh author on each verified submission.
+  Keep each side's tools and rules, even when the files match. Recheck the
+  original behavior. Each follow-up starts from the first submission.
+  Compare elapsed time through both requests where both authors succeeded.
+  Report time for both requests together. Count the first attempt once
+  in total spending. An already solved follow-up adds no time. If the first
+  request failed, the pair costs both time windows and only the money spent.
 
 ### When a reason stops applying
+
+Standard sessions use one binary. The following diagnostic compares two.
+Set `baseline` to the path of a previous release outside `bin/`.
 
     bun workspaces/evals/src/premises.ts --baseline "$baseline" --candidate bin/tenet \
       --repeat 3 --at-once 3 --save workspaces/evals/results/premises.json
@@ -168,124 +146,122 @@ Repeated readings share the same incident.
 
 ## Incidents
 
-Use the 12 development [cases](incidents) (`tune`, the default) while changing
-Tenet. Each set from `first` through `sixteenth` has three incidents from each of
-ten public Python packages. Older sets include `hold` (36 cases from 2.4) and
-`fresh` (30 from 2.5). Select a set with `--set` or supply case names instead.
-Once a case guides a change, it is no longer unseen.
+These [cases](incidents) come from public Python packages. Use `tune`
+(the default) for 12 development tasks. Each numbered set from `first`
+through `twentieth` contains three tasks from each of ten packages.
+Choose a set with `--set` or supply case names instead.
 
-**Check the tests first.** Start Docker. The [runner](src/incidents/run.ts) downloads
-specific commits from GitHub and runs each check in a fresh container without network
-access. Certification makes no model calls.
+**Check the tests first.** Start Docker. The [runner](src/incidents/run.ts)
+downloads pinned commits from GitHub and runs checks in fresh containers
+without network access. Certification makes no model calls.
 
     incidents=workspaces/evals/src/incidents/run.ts
+    sessions=workspaces/evals/src/incidents/sessions.ts
     runs=workspaces/evals/results
-    bun "$incidents" --certify --set all
+    bun "$incidents" --certify --set tune
 
-On the original code, the public example and checks for existing behavior must pass while
-the requested behavior fails an assertion. The upstream fix must pass all three. Each
-follow-up must still fail on that fix.
+The public example and preservation checks must pass on the original
+code while a hidden assertion reproduces the problem. The upstream fix
+must pass all three. Each follow-up must still fail on that fix.
 
-These checks use a pinned Python image. They skip project installation and the
-rest of the upstream test suite. The experiment supplies its own contracts.
+Authors can search the package, read excerpts and edit existing `.py`
+and `.pyi` source files. They write their own probes in plain Python.
+These checks exercise runtime behavior. They don't run a type checker.
+
+Cases with a `tests` entry include the parent revision's Python tests,
+README, docs and project metadata where available. Both authors can read
+them. The selected pytest module or test runs with the example before
+editing, after edits and during verification. Reviews and public checks
+can run together on the same patch. The reference fix faces those same
+parent tests. Only the preset checks use the [pytest image](pytest.Dockerfile).
+Build it before running these cases, including sets 17 through 20.
+
+    docker build -t tenet-eval-pytest:1 - < workspaces/evals/pytest.Dockerfile
 
 ### Rules from repository history
 
-Could a rule you wrote last year help with today's change? For Click,
-Humanize, more-itertools, Packaging, Rich and TOML Kit, a separate author
-read the docs or tests from a 2022 release and wrote one rule **before**
-looking at later fixes. See the pinned sources in each
-[`*-history.yaml`](incidents) file. We supplied the rules ourselves.
+Could a rule you wrote last year help with today's change? An author
+read docs or tests from a 2022 release of Click, Humanize, more-itertools,
+Packaging, Rich and TOML Kit. They wrote one rule per package before
+seeing the later fixes. See the pinned sources in each
+[`*-history.yaml`](incidents) file.
 
-We chose 15 later changes that touch those rules. Each has a public example,
-a private reproduction and a check for behavior that must stay the same.
-Eight follow-ups test a further change. All three authors get the same
-package rule and the same rule about callers in place of the starter set.
-Only the two assisted authors see review feedback.
+The 15 later requests include eight follow-ups. Only the Tenet author
+gets the package rule and caller rule. These replace the starter set.
 
-    incidents=workspaces/evals/src/incidents/run.ts
-    sessions=workspaces/evals/src/incidents/sessions.ts
-    runs=workspaces/evals/results
     bun "$incidents" --certify --set history
-    bun "$sessions" --capture --set history --save "$runs/history-drafts.json"
-    bun "$sessions" --set history --drafts "$runs/history-drafts.json" --author-led \
-      --baseline "$baseline" --candidate bin/tenet --save "$runs/history.json"
-    bun "$sessions" --set history --partial --baseline "$baseline" --candidate bin/tenet \
-      --save "$runs/history-partial.json"
+    bun "$sessions" --tenet bin/tenet --set history --save "$runs/history.json"
+    bun "$sessions" --tenet bin/tenet --set history --partial --save "$runs/history-partial.json"
 
 The last command starts from [six deliberately incomplete fixes](partials/history.yaml),
-one per package. Each passes the public example and preservation checks but
-fails the private reproduction. In TOML Kit, deleting a slice can leave one
-list on screen and save a different list to disk. Use `--accepted` instead
-of `--partial` to start from all 15 upstream fixes. Keep the three groups
-separate. The [results](#shorter-reports-on-real-diffs) measure behavior
-on selected changes. They cannot tell us how often a package rule will help.
+one per package. Each passes the public example and preservation checks
+but fails the private reproduction. Use `--accepted` in place of `--partial`
+to try all 15 upstream fixes. Keep those three comparisons separate.
+The [earlier results](#shorter-reports-on-real-diffs) used shared rules.
 
 ### Package sessions
 
-**Start at the first edit.** Give a coding agent the source at `before`,
-the request and the public example. Keep the upstream fix, hidden checks
-and next request out of sight. With Docker running and [both binaries](#repair-sessions)
-ready, freeze both batches before scoring either one.
+**Start before the first edit.** The [package runner](src/incidents/sessions.ts)
+gives each author the source at `before`, the request and a public example.
+They draft and finish their own changes. Neither author sees the upstream
+fix, hidden checks or next request. Use the same [scoring](#scoring) as
+for workflows.
 
-    sessions=workspaces/evals/src/incidents/sessions.ts
-    runs=workspaces/evals/results
-    for batch in fifteenth sixteenth; do
-      bun "$sessions" --capture --set "$batch" --save "$runs/$batch-drafts.json"
-    done
-    for batch in fifteenth sixteenth; do
-      bun "$sessions" --baseline "$baseline" --candidate bin/tenet \
-        --drafts "$runs/$batch-drafts.json" --author-led --set "$batch" --save "$runs/$batch.json"
-    done
+An author can open a rule by its contract path. A read expands the rule
+for one turn, leaving the twelve source excerpts in place.
 
-Capture ends after the first turn that changes a file, including that
-turn's tests, or when the author stops. Keep empty starts. All three
-continuations inherit the same plan, files, recent reads, search results
-and test history. The editor makes a fresh model request
-each turn. Capture and each continuation have separate budgets of 18 turns,
-300 seconds and $1. Measure from handoff and report drafting separately.
-Keep the captured files intact. The runner checks the saved inputs against
-the selected tasks, author settings and rules before comparing versions.
+**Time a correction too.** If a submitted patch fails, tell that author
+whether the request, existing behavior or both failed. Give the author one
+new session starting with their patch. Withhold hidden inputs and errors.
+A timeout or escalation gets no extra chance. Report time and cost through
+correction separately. Work still unverified costs 600 seconds. Keep
+follow-ups tied to the first submission.
 
-**Let the author choose when to start.** With `--author-led`, wait if
-more edits remain, no edit applied or a check failed. Otherwise start
-review on the ready batch. An author choosing `test` leaves the script
-empty and writes the planned check while review runs. With `finish`,
-reuse any supplied check and count the full wait as `openingWaitSeconds`.
-Both paths require an explicit submission. An unaided author can submit
-on the first turn if no check remains.
+Pilot a skill change on known tasks. Run once with the existing skill,
+edit [the skill](../../skills/tenet/SKILL.md), then run the same cases
+with the same binary and a new output file.
 
-Compare both time from handoff and total time including shared drafting.
-The report groups first trials by what the author knew at handoff. A
-hidden failure passes the author's own check on a ready draft but fails
-independent verification. A draft still waiting for its test is untested.
-Never pool supplied partial repairs with natural mistakes.
+    bun "$sessions" --tenet bin/tenet --set tune --save "$runs/pilot.json"
 
-On a saved draft without a plan, the author chooses what to do next.
-Omit `--author-led` to require an independent test on every nonempty
-draft alongside the opening review. Report the two experiments separately.
+Choose two unseen batches before making a general claim. Freeze the
+binary, skill, contracts, requests and checks for both batches. The
+commands below repeat sets 19 and 20. These are development cases now.
+The [package rules](incidents) in `*-outcomes.yaml` cite earlier versions
+of the projects. Like the history set they replace the starter rules.
 
-**Bring a patch from another editor.** Supply `--drafts` with a JSON array.
-Each entry needs `name`, `repo`, `before`, the exact `request` and `changes`,
-a map from each changed path to its full new text. Include at least one edit
-per entry. Only edit existing `.py` and `.pyi` files outside tests, relative
-to the package source root. Checks execute Python. They do not test client
-type inference. Omit `--set` to use every entry or select cases by name.
+    bun "$incidents" --certify --set nineteenth
+    bun "$incidents" --certify --set twentieth
 
-**Start from scratch.** Omit `--drafts`. An initial author gets seven turns,
-150 seconds and $0.18 to draft the change. All three authors inherit the
-same result, even if it already works or the first author ran out of time.
-An empty draft needs an edit before review. Keep empty drafts and sessions
-without a review in the totals and report them separately. Charge each
-side for the shared draft once.
+Once both sets pass certification, run them separately.
 
-Use the [same scoring](#scoring) as for workflows. Count paired wins, losses
-and ties for each batch. With `--repeat 3`, all three trials share a draft.
-Use only the first trial per incident for the pooled comparison.
+    bun "$sessions" --tenet bin/tenet --set nineteenth --at-once 7 --save "$runs/nineteenth.json"
+    bun "$sessions" --tenet bin/tenet --set twentieth --at-once 7 --save "$runs/twentieth.json"
 
-For the 12 deliberately incomplete [development patches](partials), use
-`--partial` with no set or draft file. Use `--accepted` for the upstream fixes.
-Choose a new output file for each run. Score these controls separately.
+**Finish the same diff.** To isolate work after the first edit, capture
+a draft without Tenet materials. Both authors inherit the same files,
+plan, reads, searches and test history. Capture ends after the first
+applied edit and that turn's checks, or when the author stops. Keep
+empty starts. Time the continuations from handoff and report drafting
+separately. Capture and each continuation have their own session budget.
+
+    bun "$sessions" --capture --set tune --save "$runs/drafts.json"
+    bun "$sessions" --tenet bin/tenet --drafts "$runs/drafts.json" --save "$runs/repairs.json"
+
+If the draft is ready for testing, both authors write the planned test.
+Tenet reviews the diff in parallel on its side. If the draft is ready
+to submit, count the full review wait. If edits remain or a check failed,
+the author continues working. Both authors still have to submit.
+Use `--repeat 3` to try the same handoff three times.
+
+**Bring an existing patch.** Supply `--drafts` with a JSON array. Each
+entry needs `name`, `repo`, `before`, the exact `request` and `changes`,
+a map from each changed path to its full new text. Include at least one
+edit per entry. Paths start at the package source root. Omit `--set` to
+use every entry or select cases by name.
+
+Use `--partial` without a set for the 12 deliberately incomplete
+[development patches](partials). Use `--accepted` for the upstream fixes.
+Keep both controls separate from natural mistakes.
 
 ### Change one requirement
 
@@ -301,12 +277,14 @@ can correctly allow the spacing and still object to a line break.
 
 ### Single review
 
-The earlier experiment below uses `run.ts`. It gives advice once and has no
-CLI recheck. Use its own saved runs with `--from`, `--report` and `--follow`.
+The earlier [experiment](src/incidents/run.ts) gives both authors contracts.
+Only one sees advice, once, with no CLI recheck. It measures the effect
+of feedback on a shared draft. Use its own saved runs with
+`--from`, `--report` and `--follow`.
 
 **Compare one repair.** In [sqlparse](incidents/sqlparse.yaml), stripping comments can
 also strip optimizer hints. An agent writes a first draft. Two fresh authors each get
-a copy, even if the draft already works. Only one sees Tenet's advice.
+a copy, even if the draft already works.
 If the first author runs out of turns, both continuations inherit the unfinished work.
 An empty draft bypasses review. Count those attempts separately.
 
@@ -400,6 +378,345 @@ The [wording test](src/wording.ts) checks our own contract on two similar edits.
 change “review” to “check”. Only one tells the author to merge unchecked changes.
 
     bun workspaces/evals/src/wording.ts
+
+## Sol High on package changes
+
+We ran sets 19 and 20 once with the 2.9.1 candidate. Both sides used Sol
+High, starting from the parent revision. We alternated the first author
+and ran up to seven pairs at once. Other checks shared the machine. The
+budgets and scoring are [above](#scoring). Each package supplied one rule
+from its history. Generic starters would measure a different workflow.
+
+| First submission | Unaided | Tenet | Tenet slower when both verified |
+| --- | --- | --- | --- |
+| Set 19 | 28/30 · 33.5s median · 123.0s p90 | 28/30 · 52.0s · 147.5s | 21/27 |
+| Set 20 | 29/30 · 25.9s median · 68.6s p90 | 29/30 · 46.9s · 161.1s | 24/29 |
+| Combined | 57/60 · 31.9s median · 108.4s p90 | 57/60 · 49.6s · 161.1s | 45/56 |
+
+The median difference on shared successes was 8.8s longer with Tenet.
+The median wait for review was 6.1s across 59 starts that reached review.
+Tenet finished 38/60 by run one, 53 by two and 55 by three. It cleared
+56 of 57 first working changes immediately. Authors still ran 25 more
+reviews after a working edit, often after a probe failed.
+
+| Package | Unaided verified and median | Tenet verified and median | Tenet slower |
+| --- | --- | --- | --- |
+| attrs | 6/6 in 34s | 6/6 in 49s | 5/6 |
+| boltons | 6/6 in 47s | 6/6 in 92s | 4/6 |
+| click | 6/6 in 43s | 6/6 in 48s | 3/6 |
+| humanize | 6/6 in 38s | 6/6 in 45s | 5/6 |
+| more-itertools | 6/6 in 11s | 6/6 in 18s | 6/6 |
+| markdown | 4/6 in 31s | 5/6 in 62s | 3/4 |
+| packaging | 6/6 in 34s | 6/6 in 44s | 5/6 |
+| rich | 6/6 in 34s | 6/6 in 57s | 6/6 |
+| sqlparse | 5/6 in 19s | 5/6 in 86s | 4/5 |
+| tomlkit | 6/6 in 20s | 5/6 in 44s | 4/5 |
+
+**What escaped.** Neither author solved `sqlparse-zone-boundaries`
+or `markdown-joined-styles`. The SQL parse hid a comma and Markdown
+grouped adjacent emphasis incorrectly. Those two tasks accounted for all
+three false passes in 87 first-session reviews and eight more on correction.
+No correction recovered a submission. On `markdown-lesson-outline`
+the unaided author ran out of turns with working code. The Tenet author
+did the same on `tomlkit-inline-monitor`, losing its follow-up too.
+Unaided finished 20/20 pairs in a median 57.8s, Tenet 19/20 in 99.6s.
+All stages cost $12.01 unaided and $18.46 with Tenet.
+
+**Why four or more runs?** All four reviews passed on
+`sqlparse-missing-alias-source`. The author kept testing and editing.
+In `boltons-job-adapter` the second review caught an invalid call that
+the first had cleared. We added a test for a trailing optional keyword-only
+argument after scoring. Replaying it rejected the first two of five
+patches and passed the last three, the upstream fix and the unaided
+submission. Count one more false pass under the stronger check.
+The six reviews on the Markdown correction all missed the same failing
+case. A fresh pass never replaces a failing test.
+
+**What the author received.** Both batches used a 537-character review
+instruction. Authors could open rules alongside source. That made it
+possible to read an entire rule again on each turn until it left the
+twelve open excerpts.
+
+We tested the final wording separately on four known requests from the
+[pilot](#sol-high-pilot). Use `rich-unbounded-throughput`,
+`boltons-streamed-query-params`, `sqlparse-compact-subqueries` and
+`click-bare-decorators` in that order with `--at-once 4`. The new wording
+says when to consult examples. Opening one expands it for a single turn.
+
+| Four requests and five follow-ups | First trial | Revised |
+| --- | ---: | ---: |
+| Assisted calls | 78 | 71 |
+| Contract reads requested | 79 | 11 |
+| Mean skill and contract characters per call | 5,365 | 1,014 |
+| Largest such payload | 7,935 | 3,765 |
+| Verified first submissions with Tenet | 3/4 | 4/4 |
+| Completed pairs with Tenet | 3/5 | 5/5 |
+
+The unaided author finished all requests both times. Rich went from
+17 contract reads to two on the first request. Its first trial ran out of
+turns with working code. The second took four reviews, including a catch
+on the error raised for a non-iterable. Tenet was slower on all four
+repeated requests. These trials show a reduction in repeated text. They
+cannot tell us how much time the change saves.
+
+**In-progress diffs.** With the revised editor, both authors received the
+same six [partial repairs](#rules-from-repository-history). Tenet verified
+5/6 in one or two reviews. Unaided verified 4/6. Tenet was slower on
+three of the four shared successes. The median difference was 12.6s.
+Tenet completed all three follow-ups, unaided two. The difference came
+from Humanize. The unaided model hit the deadline during a call and the
+runner exited 2. Keep the timeout in the score. On Click both authors
+reached the turn limit with working code. All four Tenet reviews passed,
+but the author kept editing after failed probes.
+
+**Review controls.** A deletion left an invalid import and call at lines 1
+and 10,000 in a 959,890-character file. The reviewer saw both references in
+a 7,644-character question, flagged the import and cleared its repair.
+The photo case caught the leftover and cleared the clean change. In
+`separate-grace-clock`, all three broken variants surfaced the duplicate
+calculation under a different contract. Regrading the same reports gave
+3/3 delivered, 0/3 for the expected rule. The clean variant passed and
+all eight grader controls matched their labels.
+
+## Sol High pilot
+
+Can a strong author save time by handing contract review to Tenet? We
+reused two requests per package from sets 17 and 18. Thirteen had a
+follow-up. These known cases help us improve the experiment. Use fresh
+tasks to estimate how much time Tenet saves.
+
+Build the [pytest image](#incidents) first. To repeat the comparison,
+use the same [package runner](#package-sessions) and a new output file.
+
+    set -- attrs-named-snapshots attrs-optional-thresholds \
+      boltons-streamed-query-params boltons-archive-offsets \
+      click-bare-decorators click-exact-prompt-suffix \
+      humanize-clock-skew humanize-estimated-bytes \
+      itertools-order-by-margin itertools-empty-allowlist \
+      markdown-local-glossary markdown-longer-code-fences \
+      packaging-incomplete-group packaging-identifier-endings \
+      rich-unbounded-throughput rich-log-identifiers \
+      sqlparse-compact-subqueries sqlparse-update-targets \
+      tomlkit-zero-exponents tomlkit-replace-route
+    bun "$incidents" --certify "$@"
+    bun "$sessions" --tenet bin/tenet --repeat 2 --at-once 10 --save "$runs/sol.json" "$@"
+
+Both authors used GPT-6.2 Sol High. Each request allowed 18 turns,
+300 seconds and $1 including review. Only one author had the contracts,
+[skill](../../skills/tenet/SKILL.md) and live Tenet 2.9.0. We reversed
+the order on the second trial. The CLI and its review models stayed fixed.
+Up to ten pairs ran at once on a shared machine. The Click rerun overlapped
+the second comparison. Test and model latency varied between trials.
+
+Each original revision failed the hidden check. Each upstream fix passed
+it and the selected tests from the original revision. We added two checks
+that exposed gaps in earlier submissions. Sorting by calculated values
+must work with an iterator of column numbers. URL parameters must work
+when the module is used by itself. Reading old tuple snapshots is a
+separate follow-up because the upstream attrs fix didn't support it.
+
+**One parent test contradicted the Click follow-up.** It expected
+`other_cmd` to become `other-cmd` after we asked to strip `_cmd`. We
+kept all 20 first requests. Neither author completed the conflicting
+pair in any trial, so the number of successes is the same for all 13
+pairs and the 12 with compatible tests. Each of those 12 has at least one
+working patch. For Click we switched from `test_commands.py` to the six tests in
+`test_custom_classes.py`. They exercise decorator calls and registration.
+They pass on the parent, the reference fix and a saved suffix repair.
+With the corrected selection, both authors completed both requests
+twice. The two runs took 135s and 126s unaided, 206s and 156s with
+Tenet. These reruns cost $0.54 and $0.72 respectively. We kept them
+separate from the original comparison.
+
+**The editor lost the author's place.** In the first trial, all ten
+unfinished first requests reached turn 18 before attempting an edit.
+Seven patches passed the checks but had no turn left to submit. Opening
+four excerpts could evict every line the author had just read. We
+repeated both trials with room for twelve excerpts. We also told both
+authors which tests run and to edit once they know how to check the
+change. This measures the two changes together.
+
+Times include verification. An unfinished request costs 300 seconds.
+“Slower” counts only first requests both authors finished. Spend includes
+all follow-ups. Paired numbers list unaided first, then Tenet.
+
+| Excerpts | Trial | Verified out of 20 | Median | p90 | Slower | Completed pairs | Spend |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 4 | 1 | 17 / 13 | 42.8s / 63.3s | 300s / 300s | 10 of 13 | 9 / 7 | $4.01 / $7.36 |
+| 4 | 2 | 17 / 13 | 98.4s / 90.4s | 300s / 300s | 4 of 12 | 10 / 8 | $4.13 / $6.64 |
+| 12 | 1 | 20 / 20 | 43.0s / 53.4s | 94.6s / 106.5s | 14 of 20 | 12 / 12 | $3.11 / $5.62 |
+| 12 | 2 | 20 / 20 | 26.2s / 39.7s | 75.8s / 131.0s | 19 of 20 | 12 / 12 | $2.89 / $5.72 |
+
+**Authors finished reliably with twelve excerpts. Tenet still took
+longer.** Each package had four comparisons. Tenet was slower on all
+four for Humanize, Packaging and TOML Kit and three of four in each
+other package. Before final grading the median submission times were
+34.5s / 41.3s and 22.1s / 36.1s. Through the 12 compatible follow-ups
+the medians were 67.1s / 88.7s and 47.0s / 68.9s. Tenet took longer
+on 11 of 12 in each trial.
+
+The Tenet author started review with the first edit on all 40 first
+requests. They submitted after one review on 17 and 18 tasks respectively,
+and after two on the rest. In each trial 18 of 20 first working patches
+cleared immediately. No first request received a false pass. Including
+follow-ups, 71 reviews made 815 model calls. The two passes that disagreed
+with the checks both involved the conflicting Click test. Both authors
+flagged the conflict for the owner. Neither submitted a failing patch.
+
+The median wait beyond testing was 7.2s and 6.9s on first requests.
+Subtracting that wait still leaves 14 of 20 slower in each trial. The
+Tenet author used 20 extra turns across the 40 comparisons. Look at what
+made those turns necessary before changing the review models.
+
+## Does the agent finish sooner with Tenet?
+
+Earlier Haiku comparison, December 29. We ran the released 2.9.0 CLI with a shorter skill.
+The CLI, models and reviewer prompts stayed fixed. Only the Tenet
+author received the six starter contracts and a rule we wrote for the
+experiment asking reviewers to check behavior the public example skipped.
+After scoring we clarified one instruction in the skill. A filtered
+pass still needs a full `tenet` run before landing. All measured sessions
+used the full diff.
+
+Each [package session](#package-sessions) started from the parent of
+a real upstream fix. Both authors used Claude Haiku 5.5 with the same
+editor, public example, 18 turns, 300 seconds and $1 per request.
+Each wrote their own patch. We alternated who went first and ran up to
+12 tasks at once per batch. Runs shared the machine and model service.
+We kept all first attempts, including failed calls and escalations.
+
+We checked each symptom against the original and fixed revisions before
+running either batch. The 25 follow-ups come from later upstream changes.
+The second author inherited the submitted files and the same set of tools.
+Independent checks covered both requests. Each pair started from the
+first submission, even when several requests followed the same change.
+
+**Tenet took longer in both batches.** Times are the median and 90th
+percentile through the first verified submission. Failures cost the full
+time window. Spend includes follow-ups. One submission on each side
+already met its next request.
+
+| Set | Unaided | Median / p90 | Both requests | Tenet | Median / p90 | Both requests | Spend, unaided / Tenet |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 17 | 27/30 | 39.1s / 74.7s | 9/12 | 27/30 | 58.3s / 234.5s | 11/12 | $0.23 / $1.95 |
+| 18 | 29/30 | 28.8s / 56.1s | 11/13 | 28/30 | 42.5s / 139.9s | 11/13 | $0.32 / $1.23 |
+| Total | 56/60 | 32.0s / 72.1s | 20/25 | 55/60 | 51.4s / 214.9s | 22/25 | $0.55 / $3.18 |
+
+Both authors finished 52 first requests. Tenet took longer on 41, with
+a median difference of 15.0 seconds (47.6% longer). The table shows the
+six requests per repository and compares time only where both finished.
+
+| Package | Unaided | Tenet | Tenet slower | Median difference |
+| --- | --- | --- | --- | --- |
+| attrs | 6 | 5 | 5/5 | +23.0s |
+| Boltons | 5 | 6 | 5/5 | +99.4s |
+| Click | 6 | 6 | 5/6 | +14.1s |
+| Humanize | 6 | 6 | 4/6 | +11.4s |
+| more-itertools | 6 | 6 | 4/6 | +19.2s |
+| Markdown | 6 | 6 | 3/6 | +4.4s |
+| Packaging | 6 | 4 | 3/4 | +2.1s |
+| Rich | 5 | 6 | 4/5 | +14.9s |
+| sqlparse | 6 | 6 | 5/6 | +11.5s |
+| TOMLKit | 4 | 4 | 3/3 | +23.0s |
+
+**Where the time went.** Across those 52 requests the Tenet author took
+310 turns against 256 unaided. Waiting for review after tests accounted
+for 438 of the 1,169 extra seconds. On 40 shared successes with one
+review the median delay was 8.7 seconds. On the other 12 it was 46.9.
+In the only five-review session, the Boltons author misunderstood a
+byte offset and kept editing after a correct first pass.
+
+On those 52 tasks, cut-off answers and other rejected turns cost 536
+seconds with Tenet and 153 unaided. In 16 Tenet sessions the author
+did more work after a correct pass before submitting. Those extra turns
+took 377 seconds, including waits and rejected actions already counted
+above. Some checked behavior the grader missed.
+
+**Convergence.** Tenet authors verified 41, 48 and 54 of 60 submissions
+by runs one, two and three. Three never reached review. In three sessions
+the author fixed a patch that failed the independent checks. All three
+repairs cleared as soon as they worked.
+Across both requests, 115 reviews made 1,285 model calls. Every review
+finished and none cleared code that failed the saved checks. Three
+sessions ended on an invalid action or a cut-off answer. Both batches
+returned status 2. All 60 results count.
+
+**Where the outcomes differed.**
+
+- Only Tenet finished the TOMLKit route replacement, Boltons table and
+  Rich terminal cases. Tenet showed how saving a replaced table moved a
+  neighboring key under it. The other two patches already passed the
+  checks at first review.
+- Only the unaided author finished the attrs keyword, TOMLKit schedule
+  and two Packaging cases. The first two Tenet authors ran out of turns
+  before review. A working Mac wheel fix stalled over whether to share a
+  version check. The author kept requesting review without changing code
+  or supplying new evidence. The other Packaging author escalated a real
+  conflict in our request.
+- Neither finished the inline TOMLKit change. Including unfinished
+  attempts, each side ended with 57 first patches that passed the checks.
+
+**Fixture correction.** We originally asked Packaging to “Exclude only
+matching members, including arbitrary strings admitted by full() and
+literal pins.” Both authors and upstream drop unrelated unpinned strings
+when subtracting a singleton narrows the bounds. We kept the scores,
+clarified the [request](incidents/packaging-bundle.yaml) and verified
+a new check for that case against both pinned revisions.
+
+**Second requests.** Through both changes, median time was 71.2 seconds
+unaided and 121.3 with Tenet. The 90th percentiles were 338.0 and 327.7
+seconds. The two additional completions came from Boltons, where the
+unaided first patch failed, and attrs, where the unaided author escalated
+before editing. The Tenet reviewer also caught a missing wildcard export
+that the attrs checks missed.
+
+### Development cases
+
+We ran the first task per package from set 15 and all 12 deliberately
+incomplete patches from `tune` with the published skill. We then repeated
+both sets with the shorter skill. It asks agents to let Tenet check rules
+while they test caller behavior and to stop when both agree. Both sides
+started fresh each time. The unaided results moved too, so these samples
+cannot isolate the effect of the wording.
+
+| Starting point | Unaided | Median / p90 | Both requests | Tenet | Median / p90 | Both requests | Spend, unaided / Tenet |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Set 15, published | 3/10 | 300s / 300s | 2/8 | 3/10 | 300s / 300s | 3/8 | $0.22 / $0.69 |
+| Set 15, shorter | 5/10 | 252.7s / 300s | 3/8 | 3/10 | 300s / 300s | 2/8 | $0.26 / $0.75 |
+| Incomplete, published | 6/12 | 168.5s / 300s | 6/16 | 9/12 | 65.9s / 300s | 11/16 | $0.14 / $0.93 |
+| Incomplete, shorter | 7/12 | 93.7s / 300s | 7/16 | 7/12 | 117.3s / 300s | 11/16 | $0.21 / $0.95 |
+| Upstream fixes, shorter | 12/12 | 13.7s / 25.6s | 13/16 | 11/12 | 67.7s / 149.1s | 13/16 | $0.13 / $1.79 |
+| JavaScript, shorter | 15/16 | 13.9s / 23.9s | 15/16 | 15/16 | 22.0s / 83.3s | 15/16 | $0.07 / $0.53 |
+
+All five false approvals across the two pilots missed Boltons cursor
+or decoding errors. Rich fell from seven reviews to two and still lost
+both times. The author thought the one-edit limit after a cutoff ruled
+out a fix in stages. Markdown took four reviews on the first request
+and five on a later request in the repeat.
+
+On incomplete patches Tenet was slower on all five common successes
+in each run. The published skill had three false approvals on initial
+patches, the shorter one four. Both missed SQL block splitting. The
+shorter run also had two interrupted reviews. The dependency resolver
+passed review while accepting a cycle. A separate Markdown author found
+that quoted footnote text disappeared despite a passing review and
+checks. That escalation still counts as unfinished.
+
+We also supplied the 12 accepted upstream fixes for those same
+requests. Tenet took longer on 10 of 11 common successes. The
+[sqlparse loop](../../.context/research/interruptions.md#can-both-findings-be-right)
+timed out on review 11. The author kept undoing two independent changes
+together. Both failures reproduced. Two reviews were incomplete across
+the set. On later requests a Markdown review missed a custom label and
+an extrema change took four reviews to cover both functions and their
+type declarations.
+
+On the 16 original JavaScript workflows, Tenet missed an opt-out
+between retries. Its author handled a duplicate provider event before
+review where the unaided author missed it. Both finished the same 14
+other workflows. Tenet took longer on all 14 through the second request.
+Across all 16 the median for both requests was 54.9 seconds with Tenet
+and 26.0 unaided.
 
 ## Shorter reviews and repeated replies
 
@@ -974,9 +1291,10 @@ we rewrote the rule to emphasize who uses the result. We dropped the rewrite.
 **Keep the first attempts.** The development run used that proposed rule.
 We kept both sets of captures without scoring any of them. We captured
 the same 60 requests again with the published rules for everyone and
-froze both sets before scoring either. To reproduce the
-comparison, use the [package sessions](#package-sessions) commands with
-`--author-led` on each continuation. The comparison starts after the
+froze both sets before scoring either. The
+[2.9 runner](https://github.com/macromackie/tenet/tree/v2.9.0/workspaces/evals)
+can reproduce this three-way trial. Current [package sessions](#package-sessions)
+compare two authors. The historical comparison starts after the
 first edit and its checks, or when the author stops without an edit. A
 recheck can run alongside the last edit's tests. A pass never submits.
 
@@ -2868,6 +3186,11 @@ receives the full list that the CLI saves in `.tenet/issues.txt`. Grade each
 complete diagnosis once, including those available through that file. An index
 entry adds no credit. Earlier runs counted only the diagnoses that fit inline.
 A grader sees one report and the expected fault. Identical text for the same problem is graded once.
+
+The four stages track the expected contract. Separately, `delivered` checks
+whether any rule gave the author a usable diagnosis on an allowed path.
+The family score still requires the expected contract. For example, a rule
+about ownership can also catch a duplicate date calculation.
 
 - **Caught** requires the right cause, a compatible consequence and a fix that preserves the intended behavior. Every alternative offered must work.
 - **Wrong cause**, **wrong effect** and **bad fix** identify the first failed part of that comparison.

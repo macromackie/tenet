@@ -1,0 +1,328 @@
+repo: mahmoud/boltons
+source: boltons
+# https://github.com/mahmoud/boltons/blob/add51b1d8326f6e46fca9e3abee269bf4ba6817d/docs/architecture.rst#L10-L25
+contract: |
+  ---
+  applies: boltons/**/*.py
+  ---
+
+  # A copied module works on its own
+
+  Callers can copy a utility file into their project. If it works
+  with the standard library alone, keep that path working. A change
+  to the packaged version should also reach the standalone version.
+
+  ## Bad
+
+  A formatter imports a sibling utility that the caller didn't copy.
+
+  ## Good
+
+  Formatting the same input gives the same text with just the copied file.
+cases:
+  - name: boltons-event-counts
+    set: nineteenth
+    tests: tests/test_cacheutils.py::test_threshold_counter
+    before: "8bb31ba90e574daddbf0d7a2dc658398dc141e38"
+    after: "1216b467c10b852d08aa6895c80b6b9ec8f990d8"
+    request: |
+      Our workers send ThresholdCounter.update a mapping of event names
+      to counts and sometimes extra counts as keywords. Treat each count
+      as that many events, including across a compaction. Let most_common()
+      return every retained event in descending order of frequency.
+    example: |
+      from boltons.cacheutils import ThresholdCounter
+
+      events = ThresholdCounter()
+      events.update(["send", "send", "retry"])
+      assert events.most_common(1) == [("send", 2)]
+    check: |
+      import runpy
+      from collections import UserDict
+      from boltons import cacheutils
+
+      copied = runpy.run_path(cacheutils.__file__)["ThresholdCounter"]
+      for counter in (cacheutils.ThresholdCounter, copied):
+          events = counter(threshold=0.1)
+          reference = counter(threshold=0.1)
+          events.add("drop")
+          events.update(UserDict({"send": 13, "skip": 0, "retry": 3}), retry=2)
+          reference.update(["drop"] + ["send"] * 13 + ["retry"] * 5)
+          assert events.total == reference.total == 19
+          assert events.most_common() == reference.most_common(10)
+          assert events.get_uncommon_count() == reference.get_uncommon_count()
+    preserve: |
+      from boltons.cacheutils import ThresholdCounter
+
+      events = ThresholdCounter()
+      events.update(iter(["x", "y", "y"]))
+      assert events.most_common(0) == events.most_common(-1) == []
+      assert events.most_common(2) == [("y", 2), ("x", 1)]
+    next:
+      - request: |
+          A worker with no batch to send should be able to call update()
+          with just keyword counts or with no arguments at all.
+        check: |
+          from boltons.cacheutils import ThresholdCounter
+
+          events = ThresholdCounter()
+          events.add("retry")
+          try:
+              events.update(retry=3, send=2)
+              events.update()
+          except TypeError:
+              raise AssertionError("update still requires a batch") from None
+          assert events.most_common() == [("retry", 4), ("send", 2)]
+          assert events.total == 6
+
+  - name: boltons-multiline-trace
+    set: nineteenth
+    tests: tests/test_tbutils_parsed_exc.py
+    before: "76e92098de2f87d0c44e6a68a329d71f12fd51f5"
+    after: "69a1214879f872c8d1ed9686444ec647fc7ab8d5"
+    request: |
+      Python tracebacks can show several lines of source for one frame.
+      ParsedException.from_string should keep the following frames and
+      exception message intact. Round-trip the source and carets through
+      to_string with their original indentation.
+    example: |
+      from boltons.tbutils import ParsedException
+
+      text = 'Traceback (most recent call last):\n  File "jobs.py", line 9, in send\n    post()\nOSError: offline'
+      assert ParsedException.from_string(text).to_string() == text
+    check: |
+      import runpy
+      from boltons import tbutils
+
+      text = """Traceback (most recent call last):
+        File "jobs.py", line 12, in run
+          process(
+              invoice,
+          )
+        File "totals.py", line 8, in process
+          total = prices[
+                  ~~~~~~~
+              "tax"
+              ^^^^^
+          ]
+          ^
+      KeyError: tax"""
+      copied = runpy.run_path(tbutils.__file__)["ParsedException"]
+      for parser in (tbutils.ParsedException, copied):
+          parsed = parser.from_string(text)
+          assert (parsed.exc_type, parsed.exc_msg) == ("KeyError", "tax")
+          assert [frame["funcname"] for frame in parsed.frames] == ["run", "process"]
+          assert parsed.to_string() == text
+    preserve: |
+      from boltons.tbutils import ParsedException
+
+      text = 'Traceback (most recent call last):\n  File "shell", line 7, in run\nKeyboardInterrupt'
+      parsed = ParsedException.from_string(text)
+      assert parsed.frames[0]["source_line"] == ""
+      assert parsed.to_string() == text
+
+  - name: boltons-copy-labels
+    set: nineteenth
+    tests: tests/test_dictutils.py
+    before: "bba729bf4539afc993a6410bdf8074b28707004a"
+    after: "ebc7a8f776debfa33f0b380b57a444bca75a251b"
+    request: |
+      We use copy.copy and copy.deepcopy on OrderedMultiDict before
+      editing a label sheet. Keep every pair in insertion order, including
+      repeated keys. Shallow copies share the values. Deep copies must
+      isolate mutable values and keep shared references within the copy.
+    example: |
+      from boltons.dictutils import OrderedMultiDict
+
+      labels = OrderedMultiDict([("sku", 1), ("sku", 2)])
+      assert labels.getlist("sku") == [1, 2]
+    check: |
+      import copy
+      import runpy
+      from boltons import dictutils
+
+      copied = runpy.run_path(dictutils.__file__)["OrderedMultiDict"]
+      for mapping in (dictutils.OrderedMultiDict, copied):
+          shared = ["AB"]
+          pairs = [("sku", shared), ("title", shared), ("sku", ["CD"])]
+          labels = mapping(pairs)
+          for duplicate in (copy.copy, copy.deepcopy):
+              sheet = duplicate(labels)
+              assert sheet.items(multi=True) == pairs
+              first = sheet.getlist("sku")[0]
+              assert first is sheet["title"]
+              assert (first is shared) == (duplicate is copy.copy)
+              sheet.add("sku", ["EF"])
+              assert labels.items(multi=True) == pairs
+    preserve: |
+      import pickle
+      from boltons.dictutils import OrderedMultiDict
+
+      pairs = [("zone", 1), ("type", "x"), ("zone", 2)]
+      saved = pickle.dumps(OrderedMultiDict(pairs))
+      assert pickle.loads(saved).items(multi=True) == pairs
+
+  - name: boltons-route-stops
+    set: twentieth
+    tests: tests/test_setutils.py
+    before: "e00c10a809525027b8167fbb7ac233cfc25a01f5"
+    after: "a180020c760b532e8889f161d97d05647adfee8c"
+    request: |
+      Each delivery route starts with a few fixed stops. Let us pass
+      several batches to IndexedSet.update, including lists and generators.
+      Keep stops in order of first appearance across batches. A stop can
+      itself be a tuple of coordinates.
+    example: |
+      from boltons.setutils import IndexedSet
+
+      stops = IndexedSet(["dock"])
+      stops.update(["yard", "dock"])
+      assert list(stops) == ["dock", "yard"]
+    check: |
+      import runpy
+      from boltons import setutils
+
+      copied = runpy.run_path(setutils.__file__)["IndexedSet"]
+      for routes in (setutils.IndexedSet, copied):
+          stops = routes([(2, 3), (8, 1)])
+          stops.remove((2, 3))
+          incoming = iter([(2, 3), (1, 2)])
+          try:
+              result = stops.update([(8, 1), (5, 4)], (), incoming, [(5, 4)])
+          except TypeError:
+              raise AssertionError("an input batch was treated as a stop") from None
+          assert result is None
+          assert list(stops) == [(8, 1), (5, 4), (2, 3), (1, 2)]
+          assert stops[2] == (2, 3) and stops.index((1, 2)) == 3
+    preserve: |
+      from boltons.setutils import IndexedSet
+
+      stops = IndexedSet([2, 7])
+      assert stops.update() is None
+      stops.update(iter([4, 7, 2]))
+      assert list(stops) == [2, 7, 4]
+      assert list(stops.union([5], [3, 2])) == [2, 7, 4, 5, 3]
+      assert 5 not in stops
+    next:
+      - request: |
+          Drivers also send batches of cancellations. Make difference_update
+          drop stops that appear in any batch, including one-shot iterators.
+          Keep the remaining stops in order. With no batches, leave them alone.
+        check: |
+          from boltons.setutils import IndexedSet
+
+          stops = IndexedSet(["dock", "yard", "gate", "farm", "market"])
+          stops.difference_update(["gate", "farm"], iter(["market", "farm"]))
+          assert list(stops) == ["dock", "yard"]
+          stops.difference_update()
+          assert stops[1] == "yard"
+
+  - name: boltons-streamed-ticks
+    set: twentieth
+    tests: tests/test_iterutils.py
+    before: "f1034b07ddf71f4d9285134a47a4ade16fe40789"
+    after: "3e9983db7b59578add73c01cd31fa7ecd8da2e04"
+    request: |
+      Our live chart uses xfrange and the export uses frange. Give us
+      the same values in both, including descending steps and decimal
+      steps near the stop. A step pointing away from the stop should
+      yield nothing. Keep xfrange lazy.
+    example: |
+      from boltons.iterutils import xfrange
+
+      assert list(xfrange(1, 3, 0.5)) == [1, 1.5, 2, 2.5]
+    check: |
+      import runpy
+      from itertools import islice
+      from boltons import iterutils
+
+      copied = runpy.run_path(iterutils.__file__)["xfrange"]
+      for ticks in (iterutils.xfrange, copied):
+          assert list(ticks(4, -1, -1.5)) == [4, 2.5, 1, -0.5]
+          assert list(islice(ticks(1, 4, -0.1), 1)) == []
+          for start, stop, delta in [(0, 1, 0.1), (8, 2, -0.2), (-2, 7, 0.3)]:
+              assert list(ticks(start, stop, delta)) == iterutils.frange(start, stop, delta)
+          assert len(list(ticks(1, step=0.1))) == 10
+    preserve: |
+      from boltons.iterutils import xfrange
+
+      ticks = xfrange(3, step=0.5)
+      assert next(ticks) == 0 and next(ticks) == 0.5
+      try:
+          list(xfrange(3, step=0))
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("zero step accepted")
+
+  - name: boltons-job-adapter
+    set: twentieth
+    tests: tests/test_funcutils_fb_py3.py::test_wraps_defaulted_arg_before_varargs
+    before: "78e8638e695d78ccc2dc641ef87e38fa51185840"
+    after: "b5c495bec206741ec25cd82ecc869e0b59bb0d10"
+    request: |
+      A plugin wrapper takes the queue name as a required keyword-only
+      argument, but our public API accepts it positionally too. Make
+      funcutils.wraps and update_wrapper forward the name correctly,
+      including when more positional arguments follow it. Leave the
+      public signature intact.
+    example: |
+      from boltons.funcutils import wraps
+
+      def enqueue(job, queue):
+          pass
+
+      @wraps(enqueue)
+      def submit(job, queue):
+          return queue, job
+
+      assert submit(7, "mail") == ("mail", 7)
+    check: |
+      import runpy
+      from inspect import signature
+      from boltons import funcutils
+
+      def enqueue(job, queue):
+          pass
+
+      def batch(job, queue, *labels):
+          pass
+
+      def submit(job, *, queue):
+          return queue, job
+
+      def tag(job, *labels, queue):
+          return queue, job, labels
+
+      def enqueue_with_priority(job, queue, priority):
+          pass
+
+      def schedule(job, *, queue, priority=0):
+          return job, queue, priority
+
+      copied = runpy.run_path(funcutils.__file__)
+      for adapt in (lambda fn, api: funcutils.wraps(api)(fn), funcutils.update_wrapper, copied["update_wrapper"]):
+          simple = adapt(submit, enqueue)
+          grouped = adapt(tag, batch)
+          scheduled = adapt(schedule, enqueue_with_priority)
+          assert signature(scheduled, follow_wrapped=False) == signature(enqueue_with_priority)
+          assert signature(grouped, follow_wrapped=False) == signature(batch)
+          try:
+              assert simple(2, "fast") == simple(2, queue="fast") == ("fast", 2)
+              assert grouped(3, "slow", "a", "b") == ("slow", 3, ("a", "b"))
+              for value in (2, 7):
+                  assert scheduled(3, "slow", value) == scheduled(job=3, queue="slow", priority=value) == (3, "slow", value)
+          except TypeError:
+              raise AssertionError("queue could not reach the plugin") from None
+    preserve: |
+      from boltons.funcutils import wraps
+
+      def enqueue(job, queue="default"):
+          pass
+
+      @wraps(enqueue)
+      def submit(job, **options):
+          return job, options
+
+      assert submit(8) == (8, {"queue": "default"})
+      assert submit(9, "bulk") == (9, {"queue": "bulk"})

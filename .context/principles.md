@@ -17,6 +17,11 @@ A better review should ask less of the author.
 validates answers and tracks decisions. Reviewers and checkers judge the change
 against the owner's contracts. The author runs tests and chooses the repair.
 
+**Let the author delegate.** While Tenet checks the rules in parallel, the
+author can run remaining tests. Investigate a specific objection or a gap
+in coverage. Repeating every review by hand costs the author time. Measure
+whether the author finishes sooner, including any work a finding creates.
+
 **Fix a miss at its source.** Reproduce the problem. Read the rule and the
 [trace](design.md#watching-a-run). Was the rule unclear? Did a reviewer miss a
 caller, a checker drop a fact or the report lose a condition? Did the author
@@ -33,8 +38,8 @@ receive the evidence in time to act on it?
 
 **Keep experiments in the [evaluation suite](../workspaces/evals/README.md).**
 Try an unfamiliar failure and a correct alternative. Check the next change too.
-If the only gain is speed, say how much time the author saved. If the benefit
-is unclear, keep the simpler design.
+Report time, quality and spend separately. If the benefit is unclear, keep
+the simpler design.
 
 ## What deserves a finding?
 

@@ -1,9 +1,14 @@
-import type { Pair } from "./workflows/run.ts";
+import { authorReport } from "./author-report.ts";
+import { arms, sessionStages, type Arm, type Outcome } from "./sessions.ts";
+import { sessionBudget } from "./turn.ts";
+import { correct, type Pair } from "./workflows/run.ts";
 
-type Arm = Pair["alone"];
-const both = (a: Arm) => a.first.passed && a.next.passed;
+export const diagnosticLabels = { alone: "Rules only", assisted: "Tenet" };
 
-function describe(a: Arm) {
+type Workflow = Pair["alone"];
+const both = (a: Workflow) => a.first.passed && a.next.passed;
+
+function describe(a: Workflow) {
   const status = [a.first, a.next].map((s) => (s.passed ? "pass" : s.stop === "time" ? "timeout" : "fail"));
   const paths = Object.keys(a.next.changes);
   return `${status.join("/")} in ${(a.first.seconds + a.next.seconds).toFixed(1)}s (next edited ${paths.join(", ") || "nothing"})`;
@@ -27,16 +32,16 @@ export function timing(seconds: number[]) {
   return `Median ${middle(sorted).toFixed(1)}s, p90 ${p90.toFixed(1)}s`;
 }
 
-export type ReviewedSession = {
+type ReviewedSession = {
   openingWaitSeconds?: number | undefined;
   passed: boolean;
-  reviews: { seconds: number; clear: boolean; correct: boolean }[];
+  reviews: { seconds: number; clear: boolean; correct: boolean; falseGreen: boolean; unfinished: string[] }[];
   steps?: { seconds: number; reviewWaitSeconds?: number }[];
   clearedRepair: boolean | null;
 };
 
 // Turns include the author's checks. Only the wait beyond those checks adds time.
-export function turnTimes({ steps = [], reviews, passed, openingWaitSeconds }: ReviewedSession) {
+function turnTimes({ steps = [], reviews, passed, openingWaitSeconds }: ReviewedSession) {
   const first = reviews.findIndex((r) => r.clear && r.correct);
   const measured = [];
   let elapsed = openingWaitSeconds ?? 0;
@@ -55,7 +60,7 @@ export function turnTimes({ steps = [], reviews, passed, openingWaitSeconds }: R
   return { runs, until, after, cleared: first >= 0, passed };
 }
 
-export function convergence(stages: ReviewedSession[], faulty: ReviewedSession[]) {
+function convergence(stages: ReviewedSession[]) {
   const counts = stages
     .filter((s) => s.passed)
     .map((s) => s.reviews.length)
@@ -69,13 +74,24 @@ export function convergence(stages: ReviewedSession[], faulty: ReviewedSession[]
     `  Verified by run 1/2/3: ${by.join("/")} of ${stages.length}. ${skipped} without review, ${tail} reached run 4.`,
     `  Runs to verified submission: median ${calls(0.5)}, p90 ${calls(0.9)}.`,
   ];
-  const repairs = faulty.filter((s) => s.clearedRepair !== null);
+  const repairs = stages.filter((s) => s.clearedRepair !== null);
   const cleared = repairs.filter((s) => s.clearedRepair).length;
   if (repairs.length) lines.push(`  ${cleared}/${repairs.length} first working repairs cleared immediately.`);
-  if (faulty.length > repairs.length)
-    lines.push(`  Faulty drafts with no working repair reviewed: ${faulty.length - repairs.length}.`);
+  const reviews = stages.flatMap((s) => s.reviews);
+  const later = stages.reduce((sum, s) => {
+    const working = s.reviews.findIndex((r) => r.correct);
+    return working === -1 ? sum : sum + s.reviews.length - working - 1;
+  }, 0);
+  const { falsePasses, incomplete } = countProblems(reviews);
+  lines.push(
+    `  Reviews ${reviews.length}. False passes ${falsePasses}, incomplete reviews ${incomplete}, reviews after the first working change ${later}.`,
+  );
 
   const times = stages.map(turnTimes);
+  const waits = times.flatMap(({ runs }) =>
+    runs.length ? runs.reduce((sum, run) => sum + run.wait, 0) : [],
+  );
+  lines.push(`  Total wait for review, ${waits.length}/${stages.length} measured. ${timing(waits)}.`);
   for (const index of [0, 1]) {
     const durations = stages.flatMap((s) => s.reviews[index]?.seconds ?? []);
     const waits = times.flatMap((t) => t.runs[index]?.wait ?? []);
@@ -104,6 +120,156 @@ export function convergence(stages: ReviewedSession[], faulty: ReviewedSession[]
 
 type Stage = { cost: number; seconds: number };
 
+type Submission = ReviewedSession &
+  Stage & { chargedSeconds: number; submittedSeconds?: number | undefined; stop: string } & (
+    { checks: { correct: boolean } } | Parameters<typeof correct>[0]
+  );
+type FollowUp = Outcome<Submission>["next"][number];
+export type BundleTrial = { trial: number; name?: string } & Record<Arm, Outcome<Submission>>;
+
+function firstPair(row: BundleTrial) {
+  return { alone: row.alone.first, tenet: row.tenet.first };
+}
+
+export function pairedTime(label: string, rows: BundleTrial[]) {
+  return compareTime(label, rows.map(firstPair));
+}
+
+function compareTime(label: string, pairs: Record<Arm, { passed: boolean; seconds: number }>[]) {
+  const paired = pairs.filter((r) => r.alone.passed && r.tenet.passed);
+  if (!paired.length) return `${label}. No jointly verified submissions.`;
+  const deltas = paired.map((r) => r.tenet.seconds - r.alone.seconds);
+  const slower = deltas.filter((d) => d > 0).length;
+  const change = median(paired.map((r) => 100 * (r.tenet.seconds / r.alone.seconds - 1)));
+  const relative =
+    change === 0 ? "unchanged" : `${Math.abs(change).toFixed(1)}% ${change < 0 ? "shorter" : "longer"}`;
+  return `${label}. Tenet slower on ${slower}/${paired.length}. ${timing(deltas)} (Tenet minus unaided). Median relative time ${relative}.`;
+}
+
+function verifiedOnly(pairs: Record<Arm, { passed: boolean }>[]) {
+  const wins = pairs.filter((r) => r.tenet.passed && !r.alone.passed).length;
+  const losses = pairs.filter((r) => r.alone.passed && !r.tenet.passed).length;
+  return `Verified only with Tenet ${wins}, only unaided ${losses}.`;
+}
+
+function throughRepair({ first, repair }: Outcome<Submission>) {
+  const passed = first.passed || repair?.passed === true;
+  return {
+    passed,
+    seconds: passed ? first.seconds + (repair?.seconds ?? 0) : 2 * sessionBudget.seconds,
+    cost: first.cost + (repair?.cost ?? 0),
+    repair,
+  };
+}
+
+function countProblems(reviews: ReviewedSession["reviews"]) {
+  const falsePasses = reviews.filter((r) => r.falseGreen).length;
+  const incomplete = reviews.filter((r) => r.unfinished.length).length;
+  return { falsePasses, incomplete };
+}
+
+function reviewProblems(stages: Submission[]) {
+  const { falsePasses, incomplete } = countProblems(stages.flatMap((s) => s.reviews));
+  if (!falsePasses && !incomplete) return "";
+  return ` ${falsePasses} false passes and ${incomplete} incomplete reviews.`;
+}
+
+function repairReport(rows: BundleTrial[]) {
+  // Old runs and workflows never offered a correction. A null repair means no attempt was due.
+  if (rows.every((r) => r.alone.repair === undefined && r.tenet.repair === undefined)) return [];
+  if (rows.every((r) => r.alone.first.passed && r.tenet.first.passed)) return ["No corrections needed."];
+  const pairs = rows.map((r) => ({ alone: throughRepair(r.alone), tenet: throughRepair(r.tenet) }));
+  const lines = [
+    "Including one correction for an incorrect submission. Unverified work costs both time windows.",
+  ];
+  for (const arm of arms) {
+    const label = arm === "alone" ? "Unaided" : "Tenet";
+    const outcomes = pairs.map((p) => p[arm]);
+    const attempts = outcomes.flatMap((s) => s.repair ?? []);
+    const failed = outcomes.filter((s) => !s.passed).length;
+    const cost = outcomes.reduce((sum, s) => sum + s.cost, 0);
+    const recovered = attempts.filter((s) => s.passed).length;
+    const times = outcomes.map((s) => s.seconds);
+    lines.push(
+      `${label} verified ${outcomes.length - failed}/${outcomes.length} after corrections. ` +
+        `${recovered} recovered, ${failed} still unverified. ${timing(times)}. $${cost.toFixed(3)} including corrections.${reviewProblems(attempts)}`,
+    );
+  }
+  lines.push(verifiedOnly(pairs), compareTime("Through repair", pairs));
+  return lines;
+}
+
+// Each follow-up starts from the first submission. Count its time per pair and its cost once.
+function throughFollowUp(first: Submission, { alreadySolved, result }: FollowUp) {
+  const added = alreadySolved ? 0 : (result?.chargedSeconds ?? sessionBudget.seconds);
+  const passed = first.passed && (alreadySolved || result?.passed === true);
+  return { passed, seconds: first.chargedSeconds + added, alreadySolved, result };
+}
+
+function pairSummary(label: string, pairs: ReturnType<typeof throughFollowUp>[], cost: number) {
+  const times = pairs.map((p) => p.seconds);
+  const completed = pairs.filter((p) => p.passed).length;
+  const already = pairs.filter((p) => p.alreadySolved).length;
+  const attempts = pairs.flatMap((p) => p.result ?? []);
+  const total = attempts.reduce((sum, result) => sum + result.cost, cost);
+  return `${label} completed ${completed}/${times.length} pairs. ${timing(times)}. ${already} already solved. $${total.toFixed(3)} for first requests and follow-ups.${reviewProblems(attempts)}`;
+}
+
+export function bundleReport<T extends BundleTrial>(trials: T[], details?: (rows: T[]) => string[]) {
+  const reports = [];
+  for (const [trial, rows] of Map.groupBy(trials, (r) => r.trial)) {
+    const lines = [`Trial ${trial}. Failed submissions count at the deadline.`, ...trialSummary(rows)];
+    if (details) lines.push(...details(rows));
+    reports.push(lines.join("\n"));
+  }
+  return reports.join("\n\n");
+}
+
+function trialSummary(rows: BundleTrial[]) {
+  const lines = [];
+  const pairs = rows.flatMap(({ alone, tenet }) =>
+    alone.next.map((next, i) => ({
+      alone: throughFollowUp(alone.first, next),
+      tenet: throughFollowUp(tenet.first, tenet.next[i]!),
+    })),
+  );
+  const followUps: string[] = [];
+  for (const arm of arms) {
+    const label = arm === "alone" ? "Unaided" : "Tenet";
+    const starts = rows.map((r) => r[arm].first);
+    const passed = starts.filter((s) => s.passed).length;
+    const working = starts.filter((s) => ("checks" in s ? s.checks.correct : correct(s))).length;
+    const timeouts = starts.filter((s) => s.stop === "time").length;
+    const escalations = starts.filter((s) => s.stop === "owner").length;
+    const cost = starts.reduce((sum, s) => sum + s.cost, 0);
+    const times = starts.map((s) => s.chargedSeconds);
+    lines.push(
+      `${label} verified ${passed}/${rows.length}. ${timing(times)}. $${cost.toFixed(3)} spent. ${working - passed} passed checks without finishing. ${timeouts} timed out, ${escalations} escalated.`,
+    );
+    const submitted = starts.flatMap((s) => (s.passed ? (s.submittedSeconds ?? []) : []));
+    if (submitted.length) {
+      lines.push(
+        `  Before grading, timed ${submitted.length} of ${passed} verified submissions. ${timing(submitted)}.`,
+      );
+    }
+    const stages = rows.flatMap((r) => sessionStages(r[arm]).map((stage) => ({ ...stage, name: r.name })));
+    const author = authorReport(stages);
+    if (author.length) {
+      const total = stages.reduce((sum, s) => sum + s.cost, 0);
+      lines.push(`  All stages including corrections and follow-ups cost $${total.toFixed(3)}.`, ...author);
+    }
+    if (pairs.length) {
+      const outcomes = pairs.map((p) => p[arm]);
+      followUps.push(pairSummary(label, outcomes, cost));
+    }
+  }
+  const firsts = rows.map(firstPair);
+  lines.push(verifiedOnly(firsts), compareTime("Both verified", firsts));
+  lines.push(...convergence(rows.map((r) => r.tenet.first)), ...repairReport(rows), ...followUps);
+  if (pairs.length) lines.push(compareTime("Through follow-up", pairs));
+  return lines;
+}
+
 // All attempts contribute spend, including those that ran out of time or failed a check.
 export function totals(attempts: { first: Stage; next: Stage; passed: boolean }[], unit: string) {
   const times = attempts.map(({ first, next }) => first.seconds + next.seconds);
@@ -115,11 +281,15 @@ export function totals(attempts: { first: Stage; next: Stage; passed: boolean }[
 }
 
 export function summarizeWorkflows(pairs: Pair[]) {
+  console.log("Single-review diagnostic. Both authors received the contracts.");
   for (const { project, name, alone, assisted } of pairs)
-    console.log(`${project}/${name}: alone ${describe(alone)}, assisted ${describe(assisted)}`);
+    console.log(
+      `${project}/${name}: ${diagnosticLabels.alone} ${describe(alone)}, ${diagnosticLabels.assisted} ${describe(assisted)}`,
+    );
 
   const matched = pairs.filter((p) => p.alone.first.passed && p.assisted.first.passed);
   for (const arm of ["alone", "assisted"] as const) {
+    const label = diagnosticLabels[arm];
     const list = pairs.map((p) => p[arm]);
     const {
       times,
@@ -132,7 +302,7 @@ export function summarizeWorkflows(pairs: Pair[]) {
     const edited = pairs.filter((p) => p.clean && Object.keys(p[arm].first.changes).length).length;
     const lost = list.filter((a) => a.first.lost.length || (a.first.passed && a.next.lost.length)).length;
     console.log(
-      `${arm}: ${list.filter((a) => a.first.passed).length}/${list.length} first, ${wins}/${list.length} both. ${edited} clean drafts edited, ${lost} with regressions.`,
+      `${label}: ${list.filter((a) => a.first.passed).length}/${list.length} first, ${wins}/${list.length} both. ${edited} clean drafts edited, ${lost} with regressions.`,
     );
     console.log(
       `  Median ${median(times).toFixed(1)}s, longest ${Math.max(...times).toFixed(1)}s. ${spending}`,
@@ -147,6 +317,6 @@ export function summarizeWorkflows(pairs: Pair[]) {
   const helped = pairs.filter((p) => both(p.assisted) && !both(p.alone)).length;
   const hurt = pairs.filter((p) => both(p.alone) && !both(p.assisted)).length;
   console.log(
-    `Both tasks only with Tenet: ${helped}. Only without: ${hurt}. Tied: ${pairs.length - helped - hurt}.`,
+    `Both tasks only with review: ${helped}. Only without: ${hurt}. Tied: ${pairs.length - helped - hurt}.`,
   );
 }

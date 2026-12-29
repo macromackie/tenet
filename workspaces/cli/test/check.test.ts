@@ -53,6 +53,54 @@ test("a reviewer is shown the code around a leftover, and asked again when that 
   expect((await repository.check({ review })).asked).toEqual(["review"]);
 });
 
+test("distant leftovers show both neighborhoods once and leave the gap available to read", async () => {
+  const path = "src/write.ts";
+  using repository = new Repository({
+    "src/read.ts": "read(legacy_plan);\n",
+    [path]:
+      "save(legacy_plan);\nnearBoth();\ncopy(legacy_plan);\n" +
+      "unrelated();\n".repeat(4996) +
+      "insideGap();\n" +
+      "unrelated();\n".repeat(4998) +
+      "nearLast();\nfinish(legacy_plan);\n",
+    ".contracts/leftovers.md": contract("Nothing is left behind"),
+  });
+  repository.write({ "src/read.ts": "read(plan);\n" });
+  const turns: string[] = [];
+  await repository.check({
+    review(text, time) {
+      turns.push(text);
+      if (time === 1) return ["read", { path, from: 5000 }];
+      return { problems: [] };
+    },
+  });
+  expect(turns[0]?.match(/nearBoth/g)).toHaveLength(1);
+  expect(turns[0]).toContain("9999 nearLast");
+  expect(turns[0]).not.toContain("insideGap");
+  expect(turns[1]).toContain("5000 insideGap");
+});
+
+test("long lines across leftover files share one preview budget", async () => {
+  const header = ("// " + "x".repeat(600) + "\n").repeat(16);
+  using repository = new Repository({
+    "src/read.ts": "read(legacy_plan);\n",
+    "src/a.ts": header + "save(legacy_plan);\n",
+    "src/b.ts": header + "copy(legacy_plan);\n",
+    "src/c.ts": header + "finish(legacy_plan);\n",
+    ".contracts/leftovers.md": contract("Nothing is left behind"),
+  });
+  repository.write({ "src/read.ts": "read(plan);\n" });
+  let prompt = "";
+  await repository.check({
+    review(text) {
+      prompt = text;
+      return { problems: [] };
+    },
+  });
+  expect(prompt).toContain("src/c.ts:17");
+  expect(prompt.match(/x{100}/g)?.length).toBeLessThanOrEqual(120);
+});
+
 test("a run that is cut short says so, and the next one keeps the answers it already had", async () => {
   using repository = new Repository({ ...FILES, ".contracts/sizes.md": contract("Files are small") });
   repository.write({ "src/a.ts": "export const x = 1;\n" });

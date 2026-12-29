@@ -1,0 +1,340 @@
+repo: Textualize/rich
+source: rich
+cases:
+  - name: rich-log-identifiers
+    tests: tests/test_highlighter.py
+    set: seventeenth
+    before: "0c24e4f735ed4a91b996de6b047f3ddc76ac9f9a"
+    after: "1f758c4acb98ace1cd1710e2c70f4ba2fbbffbb3"
+    request: |
+      Our job log gives parts of the same UUID different colors.
+      ReprHighlighter should treat each unquoted UUID in the usual
+      8-4-4-4-12 hexadecimal form as one repr.uuid token, even when
+      the first block is all digits. Keep numbers next to it and
+      quoted strings in their own styles.
+    example: |
+      from rich.highlighter import ReprHighlighter
+      token = "aa34bdca-b5ac-47bb-b8f3-4c6422d202b6"
+      assert ReprHighlighter()(token).plain == token
+    check: |
+      from rich.highlighter import ReprHighlighter
+      a = "17293041-EE01-485a-a345-b5CaCD02E810"
+      b = "00ca9a78-c668-43db-818c-56231030f432"
+      for raw in [a, f"{a} {b} 70", f"{b}, {a}"]:
+          marked = ReprHighlighter()(raw)
+          assert marked.plain == raw
+          for token in (a, b):
+              if token in raw:
+                  start = raw.index(token)
+                  end = start + len(token)
+                  styles = [s for s in marked.spans if s.start < end and s.end > start]
+                  assert [(s.start, s.end, s.style) for s in styles] == [(start, end, "repr.uuid")]
+          if raw.endswith(" 70"):
+              assert any(raw[s.start:s.end] == "70" and s.style == "repr.number" for s in marked.spans)
+    preserve: |
+      from rich.highlighter import ReprHighlighter
+      raw = '"17293041-EE01-485a-a345-b5CaCD02E810"'
+      assert [s.style for s in ReprHighlighter()(raw).spans] == ["repr.str"]
+      assert all(s.style != "repr.uuid" for s in ReprHighlighter()(raw[1:-2]).spans)
+    next:
+      - request: |
+          Simulation logs now contain complex numbers. Give each value,
+          including the sign between parts and the trailing j, a single
+          repr.number_complex style. Use the regular number color by
+          default and let themes override it separately. Cover pure
+          imaginary values, decimals and signed exponents. Leave
+          parentheses and real numbers alone.
+        check: |
+          from rich.console import Console
+          from rich.highlighter import ReprHighlighter
+          from rich.theme import Theme
+          c = Console(theme=Theme({"repr.number_complex": "green"}))
+          for value in ["3j", "-3.1j", "2+1j", "-1.2e-5-7.1e+4j"]:
+              text = ReprHighlighter()(f"({value}) 55")
+              green = c.get_style("green").color
+              assert all(text.get_style_at_offset(c, k).color == green
+                         for k in range(1, len(value) + 1))
+              assert text.get_style_at_offset(c, len(text)-1).color.name == "cyan"
+              assert text.get_style_at_offset(c, 0).color != text.get_style_at_offset(c, 1).color
+              assert text.get_style_at_offset(Console(), 1).color.name == "cyan"
+
+  - name: rich-svg-font-metrics
+    set: seventeenth
+    before: "bfea226da7baddd3c5e31c9f0c0d2f2ca45e4c7c"
+    after: "4200f51d92b146556bf5e4b42468377f8d87365e"
+    request: |
+      Our transcript exporter uses a narrower font. Let Console.export_svg
+      and Console.save_svg accept a font_aspect_ratio keyword for cell
+      width divided by height. Default to 0.61. Use it consistently in
+      the template variables and the positions and widths of text and
+      background rectangles. Keep line heights, colors and the existing
+      clear option working.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      c = Console(file=StringIO(), record=True, width=20)
+      c.print("build")
+      assert "build" in c.export_svg()
+    check: |
+      from io import StringIO
+      from pathlib import Path
+      from xml.etree.ElementTree import fromstring
+      from rich.console import Console
+      from rich.text import Text
+      c = Console(file=StringIO(), record=True, width=12)
+      c.print(Text.assemble("AB", ("CD", "on red")))
+      template = '<root w="{char_width}" h="{char_height}" tw="{terminal_width}">{matrix}{backgrounds}</root>'
+      try:
+          for ratio in [0.5, 0.8]:
+              opts = dict(clear=False, font_aspect_ratio=ratio, code_format=template)
+              svg = c.export_svg(**opts)
+              path = Path("/tmp/transcript.svg")
+              c.save_svg(str(path), **opts)
+              for rendered in [svg, path.read_text()]:
+                  root = fromstring(rendered)
+                  width = 20 * ratio
+                  assert float(root.attrib["h"]) == 20 and float(root.attrib["w"]) == width
+                  assert float(root.attrib["tw"]) == 12 * width - 1
+                  label = next(t for t in root.findall("text") if t.text == "CD")
+                  background = root.find("rect")
+                  assert float(label.attrib["x"]) == float(background.attrib["x"]) == 2 * width
+                  assert float(label.attrib["textLength"]) == float(background.attrib["width"]) == 2 * width
+                  assert background.attrib["fill"].startswith("#")
+      except TypeError as err:
+          raise AssertionError(str(err))
+      assert c.export_text() == "ABCD\n"
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      c = Console(file=StringIO(), record=True, width=20)
+      c.print("stage")
+      assert float(c.export_svg(code_format="{char_width}")) == 20 * 0.61
+      assert c.export_text() == ""
+
+  - name: rich-private-terminal-codes
+    set: seventeenth
+    before: "4c5d305bb902ce97011666ada19e48d0b27b49e1"
+    after: "59f110d1ff13dffa4a6b1760691615a27f41f395"
+    request: |
+      We import logs containing private two-character terminal controls.
+      Strip ESC followed by one character in the ASCII range 0 through ?
+      inclusive when decoding ANSI. Keep the next character, even a
+      digit. The controls should leave surrounding colors intact in both
+      Text.from_ansi and AnsiDecoder.
+    example: |
+      from rich.text import Text
+      assert Text.from_ansi("\x1b[31mstop\x1b[0m").plain == "stop"
+    check: |
+      from rich.ansi import AnsiDecoder
+      from rich.console import Console
+      from rich.text import Text
+      c = Console()
+      for code in "0123456789:;<=>?":
+          raw = f"\x1b[31mA\x1b{code}5\x1b=\x1b>Z\x1b[0m."
+          decoded = list(AnsiDecoder().decode(raw))
+          assert len(decoded) == 1
+          for text in [Text.from_ansi(raw), decoded[0]]:
+              assert text.plain == "A5Z."
+              red = Text.from_ansi("\x1b[31mx").get_style_at_offset(c, 0).color
+              assert all(text.get_style_at_offset(c, i).color == red for i in range(3))
+              assert text.get_style_at_offset(c, 3).color is None
+    preserve: |
+      from rich.text import Text
+      from rich.console import Console
+      line = Text.from_ansi("A?=2\x1b[1mgo\x1b[0m.")
+      assert line.plain == "A?=2go."
+      assert line.get_style_at_offset(Console(), 4).bold
+      assert not line.get_style_at_offset(Console(), 6).bold
+
+  - name: rich-unbounded-throughput
+    tests: tests/test_progress.py::test_no_output_if_progress_is_disabled
+    set: eighteenth
+    before: "c979a1b16f27285b03fdb14f5e364ea36d7eba01"
+    after: "0ed9309a0e298ed91b21498caa021a37cac15591"
+    request: |
+      We stream records without knowing the count. Let Progress.track
+      and track consume unsized iterables lazily without a total.
+      For unknown totals, add show_speed to TaskProgressColumn (off
+      by default) and track (on by default). When enabled, show
+      iterations per second with one decimal, scaling by powers of
+      1000 up to trillions, e.g. 1.5×10³ it/s. Leave it blank until
+      speed is known. Keep the usual percentage for known totals.
+    example: |
+      from rich.progress import Progress
+      p = Progress(auto_refresh=False, disable=True)
+      assert list(p.track([2, 3])) == [2, 3]
+      assert p.tasks[0].total == 2
+    check: |
+      from rich.progress import Progress, TaskProgressColumn, track
+      from rich.console import Console
+      from io import StringIO
+      now = 0
+      seen = []
+      def stream():
+          global now
+          for item in [4, 7, 9]:
+              seen.append(item)
+              now += 1
+              yield item
+      p = Progress(auto_refresh=False, disable=True, get_time=lambda: now)
+      try:
+          records = iter(p.track(stream()))
+          assert next(records) == 4 and seen == [4]
+          column = TaskProgressColumn(show_speed=True)
+          assert column.render(p.tasks[0]).plain == ""
+          assert list(records) == [7, 9]
+          task = p.tasks[0]
+          assert task.total is None and task.completed == 3
+          assert column.render(task).plain == "1.0 it/s"
+          assert TaskProgressColumn().render(task).plain == ""
+          for flag in [{}, {"show_speed": False}]:
+              c = Console(file=StringIO(), width=90, force_terminal=False)
+              assert list(track(stream(), console=c, get_time=lambda: now,
+                                auto_refresh=False, **flag)) == [4, 7, 9]
+              assert ("1.0 it/s" in c.file.getvalue()) == (not flag)
+      except (TypeError, ValueError) as err:
+          raise AssertionError(str(err))
+      for count, rate in [(1500, "1.5×10³"), (2000000, "2.0×10⁶"), (3000000000000, "3.0×10¹²")]:
+          i = p.add_task("ingest", total=None)
+          p.advance(i)
+          now += 1
+          p.advance(i, count)
+          assert column.render(p.tasks[-1]).plain == rate + " it/s"
+      j = p.add_task("bounded", total=8, completed=4)
+      assert column.render(p.tasks[-1]).plain.strip() == "50%"
+    preserve: |
+      from rich.progress import Progress
+      p = Progress(auto_refresh=False, disable=True)
+      assert list(p.track(iter([4, 5]), total=3)) == [4, 5]
+      assert p.tasks[0].total == 3 and p.tasks[0].completed == 2
+      assert list(p.track([7, 9])) == [7, 9]
+      assert p.tasks[1].finished
+    next:
+      - request: |
+          The final line for track on a known-size job says zero time
+          remaining. Show elapsed time there instead, using the supplied
+          clock. Keep the default TimeRemainingColumn behavior when
+          users construct their own progress display.
+        check: |
+          from io import StringIO
+          from rich.progress import Progress, track, TimeRemainingColumn
+          from rich.console import Console
+          now = 10
+          c = Console(file=StringIO(), width=90, force_terminal=False)
+          for item in track([1, 2], auto_refresh=False, console=c, get_time=lambda: now):
+              now += 4
+          assert "0:00:08" in c.file.getvalue()
+          p = Progress(auto_refresh=False, disable=True, get_time=lambda: now)
+          i = p.add_task("manual", total=1)
+          now += 4
+          p.advance(i)
+          assert TimeRemainingColumn().render(p.tasks[0]).plain == "0:00:00"
+      - request: |
+          Our importer catches ValueError when it passes a count by
+          mistake. Keep raising ValueError for track(5) and
+          Progress.track(5) when there is no total.
+        check: |
+          from rich.progress import Progress, track
+
+          progress = Progress(auto_refresh=False, disable=True)
+          for run in (track, progress.track):
+              try:
+                  list(run(5))
+              except Exception as error:
+                  assert isinstance(error, ValueError), error
+              else:
+                  raise AssertionError("Expected ValueError for a count")
+
+  - name: rich-per-message-highlighting
+    set: eighteenth
+    before: "e1e6d745f670ff3df6b8f47377c0a4006cb74066"
+    after: "7eaaa66c2be5e984cb5e074b13931533f1c6af3d"
+    request: |
+      We leave automatic highlighting off for most of our console
+      output. Passing highlight=True to print or log should turn the
+      configured highlighter back on for strings in that call only,
+      including strings with markup. Respect highlight=False on a
+      console where highlighting is normally on.
+    example: |
+      from rich.console import Console
+      c = Console(force_terminal=True, highlight=False)
+      with c.capture() as out:
+          c.print("123")
+      assert out.get() == "123\n"
+    check: |
+      from rich.console import Console
+      from rich.highlighter import Highlighter
+      from rich.text import Text
+      class Marker(Highlighter):
+          def highlight(self, text):
+              text.highlight_words(["build"], "reverse")
+      for default in [False, True]:
+          c = Console(force_terminal=True, highlight=default, highlighter=Marker(),
+                      width=64, log_time=False, log_path=False)
+          for emit in [c.print, c.log]:
+              for value in [True, None, False, None]:
+                  with c.capture() as out:
+                      emit("build", "id", highlight=value)
+                  expected = default if value is None else value
+                  text = Text.from_ansi(out.get())
+                  assert text.plain.strip() == "build id"
+                  assert bool(text.get_style_at_offset(c, text.plain.index("build")).reverse) == expected
+              with c.capture() as out:
+                  emit("[bold]build[/bold]", highlight=True)
+              text = Text.from_ansi(out.get())
+              style = text.get_style_at_offset(c, text.plain.index("build"))
+              assert style.bold and style.reverse
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      c = Console(force_terminal=True, highlight=False)
+      with c.capture() as out:
+          c.print("[bold]123[/bold]", "45")
+      text = Text.from_ansi(out.get())
+      assert text.plain.strip() == "123 45"
+      assert text.get_style_at_offset(c, 0).bold
+      assert not text.get_style_at_offset(c, 4).bold
+
+  - name: rich-fitted-card-size
+    set: eighteenth
+    before: "21c0f25869bcdd0ef4e8ebc8d48c4b362147f740"
+    after: "b97abfcaccb7ff137360e922d557acf34c26a708"
+    request: |
+      We use Panel.fit for a row of cards with different widths.
+      Give it the same height and highlight keywords and defaults
+      as Panel. Render each card exactly as Panel would with
+      expand=False. Keep existing options and subclass construction.
+    example: |
+      from rich.panel import Panel
+      panel = Panel.fit("queue", padding=0)
+      assert not panel.expand
+    check: |
+      from rich.panel import Panel
+      from rich.console import Console
+      class Card(Panel):
+          pass
+      c = Console(width=60, force_terminal=True)
+      def show(panel):
+          with c.capture() as out:
+              c.print(panel)
+          return out.get()
+      for height in [4, 7]:
+          for highlight in [True, False]:
+              opts = dict(title="jobs 22", padding=1, border_style="red",
+                          height=height, highlight=highlight)
+              try:
+                  card = Card.fit("total 36", **opts)
+              except TypeError as err:
+                  raise AssertionError(str(err))
+              assert isinstance(card, Card)
+              assert card.highlight == highlight
+              assert show(card) == show(Card("total 36", expand=False, **opts))
+              assert len(show(card).splitlines()) == height
+    preserve: |
+      from rich.panel import Panel
+      from rich.console import Console
+      c = Console(width=60)
+      a = Panel.fit("queue", title="jobs", padding=0)
+      b = Panel("queue", title="jobs", expand=False, padding=0)
+      assert (a.height, a.highlight, a.expand) == (b.height, b.highlight, b.expand)
+      assert c.render_lines(a) == c.render_lines(b)

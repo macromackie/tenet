@@ -1,0 +1,303 @@
+repo: python-humanize/humanize
+source: src/humanize
+cases:
+  - name: humanize-estimated-bytes
+    tests: tests/test_filesize.py
+    set: seventeenth
+    before: "a0602c70bb6e11322107b51114333bab7adab021"
+    after: "11e62eeedb8990298c3612af82376dc2344d24f8"
+    request: |
+      Our transfer estimates include fractional bytes. In naturalsize,
+      truncate toward zero when showing a raw byte count with the Bytes
+      or B suffix. Keep choosing the unit from the original magnitude.
+      Leave singular Byte labels alone. Scaled values still need the
+      caller's precision, including in binary and GNU output.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturalsize
+      assert naturalsize(72) == "72 Bytes"
+      assert naturalsize(2048, binary=True) == "2.0 KiB"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturalsize
+      for value, expected in [(17.99, "17"), ("-6.8", "-6"), (0.9, "0"), (1.2, "1")]:
+          assert naturalsize(value) == expected + " Bytes"
+          assert naturalsize(value, gnu=True) == expected + "B"
+      assert naturalsize(-1023.75, binary=True) == "-1023 Bytes"
+      assert naturalsize("1010.25", gnu=True) == "1010B"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturalsize
+      assert naturalsize(1) == "1 Byte"
+      assert naturalsize(-1, binary=True) == "-1 Byte"
+      assert naturalsize(1010.25, format="%.5f") == "1.01025 kB"
+      assert naturalsize(-1536.5, binary=True, format="%.4f") == "-1.5005 KiB"
+      assert naturalsize("1536.5", gnu=True, format="%.4f") == "1.5005K"
+    next:
+      - request: |
+          Normalize singular Byte labels too. Whether an exact one-byte
+          adjustment arrives as an integer, float or numeric string, show
+          1 Byte or -1 Byte. Keep GNU's compact B suffix.
+        check: |
+          import sys, types
+          sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+          from humanize import naturalsize
+          for sign in ("", "-"):
+              for value in (float(sign + "1"), sign + "1.00", sign + "1"):
+                  for binary in (True, False):
+                      assert naturalsize(value, binary=binary) == sign + "1 Byte"
+                      assert naturalsize(value, binary=binary, gnu=True) == sign + "1B"
+
+  - name: humanize-clock-skew
+    tests: tests/test_time.py::test_naturaldelta
+    set: seventeenth
+    before: "1399e049734bd7c779b38fa64dd02742b6aadb06"
+    after: "218a86ecf1e87802ec6ce31299c5933f0870c7d6"
+    request: |
+      We display the distance between two clocks. Swapping them turns
+      seconds into days. Make naturaldelta give the same label for both
+      signs of a timedelta or a number of seconds. Respect minimum_unit
+      and months. Keep the direction when naturaltime describes a date.
+    example: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaldelta
+      assert naturaldelta(43) == "43 seconds"
+    check: |
+      from datetime import timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaldelta
+      assert naturaldelta(-43) == "43 seconds"
+      assert naturaldelta(-0.025, minimum_unit="milliseconds") == "25 milliseconds"
+      assert naturaldelta(-timedelta(microseconds=18), minimum_unit="microseconds") == "18 microseconds"
+      for span in (timedelta(seconds=76), timedelta(hours=11, minutes=20),
+                   timedelta(days=42, seconds=1), timedelta(days=365, hours=7)):
+          for months in (False, True):
+              assert naturaldelta(-span, months=months) == naturaldelta(span, months=months)
+    preserve: |
+      from datetime import datetime, timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaldelta, naturaltime
+      assert naturaldelta(0) == "a moment"
+      assert naturaldelta(76) == "a minute"
+      assert naturaldelta(timedelta(days=42), months=False) == "42 days"
+      now = datetime(2028, 9, 1)
+      span = timedelta(seconds=43)
+      assert naturaltime(now + span, when=now) == "43 seconds from now"
+      assert naturaltime(now - span, when=now) == "43 seconds ago"
+
+  - name: humanize-unset-language
+    set: seventeenth
+    before: "772dc48c2ca3785674681db2e476d3b0939fd720"
+    after: "6fdd7ac85b7e594541faaaa88a2c809c16537bea"
+    request: |
+      A worker reuses a thread for reports in different languages.
+      Accept None and plain "en" in activate, as well as English locale
+      codes like "en_GB". Each should restore the default translation
+      and separators on this thread without a catalog. Return the same
+      translation as activate("en_US"). Other threads keep their locale.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize as h
+      h.activate("en_GB")
+      assert h.intcomma(1234.5) == "1,234.5"
+    check: |
+      import gettext, sys, types
+      from concurrent.futures import ThreadPoolExecutor
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize as h
+      default = h.activate("en_US")
+      with patch("gettext.translation", return_value=gettext.NullTranslations()):
+          h.activate("it_IT")
+      def render(locale):
+          with patch("gettext.translation", return_value=gettext.NullTranslations()):
+              h.activate("it_IT")
+          assert h.intcomma(1234.5) == "1.234,5"
+          try:
+              selected = h.activate(locale, path="/no-catalog")
+          except (AttributeError, FileNotFoundError):
+              raise AssertionError("English and unset preferences need no translation file")
+          assert selected is default
+          assert h.intcomma(1234.5) == "1,234.5"
+      with ThreadPoolExecutor(max_workers=1) as worker:
+          for locale in (None, "en", "en_GB", None):
+              worker.submit(render, locale).result()
+              assert h.intcomma(1234.5) == "1.234,5"
+    preserve: |
+      import gettext, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize as h
+      with patch("gettext.translation", return_value=gettext.NullTranslations()):
+          h.activate("de_DE")
+          assert h.decimal_separator() == ","
+          assert h.thousands_separator() == "."
+          h.deactivate()
+          assert h.intcomma(1234.5) == "1,234.5"
+
+  - name: humanize-localized-audience
+    set: eighteenth
+    before: "3dca143f7884b928632f68449423d914531ca267"
+    after: "717518400d6709cf7e9bebe4a9424eb3b1ebd60d"
+    request: |
+      Our Italian dashboard uses a comma for decimals in intcomma but a
+      dot in intword. Use the active locale's decimal separator for the
+      number in intword too. Keep unit translations, signs, rounding and
+      custom precision. Switching back to English should restore the dot.
+    example: |
+      import gettext, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize as h
+      assert h.intword(1250000, "%.2f") == "1.25 million"
+      with patch("gettext.translation", return_value=gettext.NullTranslations()):
+          h.activate("it_IT")
+          assert h.intcomma(1234.5) == "1.234,5"
+    check: |
+      import gettext, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize as h
+      class Italian(gettext.NullTranslations):
+          def ngettext(self, singular, plural, n):
+              if singular == "million":
+                  return "milione" if n == 1 else "milioni"
+              return super().ngettext(singular, plural, n)
+      with patch("gettext.translation", return_value=Italian()):
+          h.activate("it_IT")
+          assert h.intword(1_000_000) == "1,0 milione"
+          assert h.intword("-1_250_000", "%.2f") == "-1,25 milioni"
+          assert h.intword(999_999) == "1,0 milione"
+          h.activate("en_US")
+          assert h.intword(1_250_000, "%.2f") == "1.25 million"
+      with patch("gettext.translation", return_value=gettext.NullTranslations()):
+          h.activate("de_DE")
+          assert h.intword(3_500_000_000) == "3,5 billion"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intword
+      assert intword(999) == "999"
+      assert intword(-2_000_000, "%.0f") == "-2 million"
+      assert intword(999_999_999) == "1.0 billion"
+      assert intword("unknown") == "unknown"
+    next:
+      - request: |
+          French reports need a decimal comma as well. For fr_FR, keep
+          the space between groups of digits. intcomma must also accept
+          the strings it produces. Apply the same decimal separator to
+          intword and expose it through decimal_separator.
+        check: |
+          import gettext, sys, types
+          from unittest.mock import patch
+          sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+          import humanize as h
+          with patch("gettext.translation", return_value=gettext.NullTranslations()):
+              h.activate("fr_FR")
+              assert h.decimal_separator() == ","
+              assert h.thousands_separator() == " "
+              text = h.intcomma(1234567.25)
+              assert text == "1 234 567,25"
+              assert h.intcomma(text) == text
+              assert h.intword(-1250000, "%.2f") == "-1,25 million"
+              h.deactivate()
+              assert h.intcomma(1234567.25) == "1,234,567.25"
+
+  - name: humanize-permutation-count
+    set: eighteenth
+    before: "14965a74953eb5119859975e7c452a04b481cdae"
+    after: "984526c02448110a8392dde3f5e26096dfd7c729"
+    request: |
+      Our solver counts arrangements with Python integers. intcomma
+      crashes once the count exceeds floating-point range. Without
+      ndigits, group these integers exactly, including negative changes
+      and locales that use periods. Keep existing behavior for floats,
+      non-finite values and formatted strings.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intcomma
+      assert intcomma(9876543210) == "9,876,543,210"
+    check: |
+      import gettext, math, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize as h
+      with patch("gettext.translation", return_value=gettext.NullTranslations()):
+          for locale, separator in (("en_US", ","), ("de_DE", "."), ("en_GB", ",")):
+              h.activate(locale)
+              for count in (math.factorial(240), -10**431 + 97, 2**1200 + 1):
+                  try:
+                      text = h.intcomma(count)
+                  except OverflowError:
+                      raise AssertionError("The count lost its integer range")
+                  assert text == format(count, ",d").replace(",", separator)
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intcomma
+      assert intcomma("2,345.125", 3) == "2,345.125"
+      assert intcomma(-1234.567, 2) == "-1,234.57"
+      assert intcomma(float("-inf")) == "-Inf"
+      assert intcomma(float("nan")) == "NaN"
+
+  - name: humanize-invitees
+    set: eighteenth
+    before: "19b43d3b8d80959d75097d8e145690be811465bd"
+    after: "d7f5dc5d60a4eb8f43b1ff6ddb842030062e9910"
+    request: |
+      Our invitation templates import the public names from humanize.
+      Export natural_list for nonempty lists. Show one item on its own,
+      join two with " and ", and separate earlier items with ", " for
+      longer lists. We want "Ada, Kai and Sam". Use each item's string
+      representation, including empty labels, and leave the list intact.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import apnumber
+      assert apnumber(3) == "three"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import *
+      assert "natural_list" in globals()
+      class Guest:
+          def __str__(self):
+              return "Kai"
+      people = ["Ada", Guest(), 0, False, "Sam"]
+      saved = people.copy()
+      assert natural_list(people) == "Ada, Kai, 0, False and Sam"
+      assert people == saved
+      assert natural_list(people[:2]) == "Ada and Kai"
+      assert natural_list([0]) == "0"
+      assert natural_list(["", "Lee"]) == " and Lee"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import *
+      assert ordinal(23) == "23rd"
+      assert apnumber(8) == "eight"
+      assert intcomma(2000) == "2,000"
+    next:
+      - request: |
+          The invitation editor now renders before the first guest is
+          selected. Return an empty string for an empty list. The same
+          list may get names later.
+        check: |
+          import sys, types
+          sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+          from humanize import natural_list
+          people = []
+          try:
+              assert natural_list(people) == ""
+          except IndexError:
+              raise AssertionError("No guests have been selected")
+          people.extend(["Kai", "Lo"])
+          assert natural_list(people) == "Kai and Lo"

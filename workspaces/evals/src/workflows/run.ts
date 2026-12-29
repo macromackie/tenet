@@ -1,6 +1,8 @@
 import type { StaticObject } from "@earendil-works/pi-schema";
 import type { Snapshot } from "@tenet/cli/git";
-import { callerContract, changedFiles, starterFiles, type Files, withDraft } from "../cases.ts";
+import { isContractPath } from "@tenet/cli/contracts";
+import { authorRules, callerContract, changedFiles, starterFiles, type Files, withDraft } from "../cases.ts";
+import type { Arm } from "../sessions.ts";
 import {
   askEditor,
   askProbe,
@@ -21,28 +23,27 @@ import { exercise, failures, patch, type Check, type Task } from "./project.ts";
 const probeInstructions = `For a new probe, write a JavaScript function body. Adapt the public examples' calls to the imported app namespace.
 Throw an Error with actual and expected results on failure. Return JSON data on success. No host APIs.`;
 
-const instructions = `Finish the request in this small JavaScript repository. Read all relevant files and contracts.
+const instructions = `Finish the request in this small JavaScript repository. Read the relevant files.
 "files" shows the current tree. "before" shows original contents only for existing files that still differ from the base.
 Restoring a file removes it from "before". The draft may already be correct.
-Check any review independently. Edit README.md or src/<name>.js. Use an empty match only to create a file.
+Edit README.md or src/<name>.js. Use an empty match only to create a file.
 "failed" lists public examples that still fail.
 ${probeInstructions}`;
 const budget = { turns: 4, seconds: 90, cost: 0.2 };
+const starters = starterFiles();
 type Answer = StaticObject<typeof editActions> & SessionActions;
 export type Editor = (input: Input, timeout: number) => Promise<Turn<Answer>>;
-export const edit: Editor = async (input, timeout) => {
-  if (input.independent) {
-    const turn = await askProbe(probeInstructions, input, timeout);
-    if (!turn.answer) return turn;
-    return { ...turn, answer: { ...turn.answer, edits: [] } };
-  }
-  return askEditor(instructions, editActions, input, timeout);
-};
+export const edit: Editor = (input, timeout) =>
+  input.independent
+    ? askProbe(probeInstructions, input, timeout)
+    : askEditor(instructions, editActions, input, timeout);
 type Advice = { feedback: string; cost: number; seconds: number; unfinished: string[] };
 type Review = (snapshot: Snapshot, stopAt: number) => Promise<Advice>;
 type Step = Receipt & { turn: Turn<Answer>; seconds: number; failed: string[] };
 type Input = {
+  independent?: boolean;
   request: string;
+  previousRequest?: string;
   files: Files;
   before: Files;
   examples: Check[];
@@ -50,13 +51,13 @@ type Input = {
   review: string | undefined;
   last: ReturnType<typeof receipt>;
   turnsLeft: number;
-  independent?: boolean;
 } & Partial<ReturnType<ReviewSession["context"]>>;
 
 type Assignment = {
   base: Files;
   draft: Files;
   request: string;
+  previousRequest?: string;
   examples: Check[];
   verify: Check[];
   preserve: Check[];
@@ -66,6 +67,13 @@ export async function attempt(job: Assignment, editor: Editor, help?: Review | S
   const { base, draft, request, examples } = job;
   const session = typeof help === "object" ? help : undefined;
   const limits = session ? sessionBudget : budget;
+  const paths = Object.keys(draft).filter((path) => path.startsWith("src/") || path === "README.md");
+  const rules = Object.fromEntries(
+    authorRules(draft, paths).map(({ path, title }) => [
+      path,
+      session && (starters[path] === draft[path] || path === ".contracts/callers.md") ? title : draft[path]!,
+    ]),
+  );
   const started = performance.now();
   const stopAt = started + limits.seconds * 1000;
   const advice =
@@ -81,19 +89,26 @@ export async function attempt(job: Assignment, editor: Editor, help?: Review | S
     limits,
     spent,
     stopAt,
-    async ask({ files, turnsLeft, remaining, independent, context, last }) {
+    async ask({ files, turnsLeft, remaining, context, last, independent }) {
+      // REQUEST.md duplicates the public inputs so reviewers can read them from the checkout.
+      const source = Object.fromEntries(
+        Object.entries(files).filter(
+          ([path]) => !isContractPath(path) && (!session || path !== "REQUEST.md"),
+        ),
+      );
       const input: Input = {
         request,
-        files,
+        ...(session && job.previousRequest && { previousRequest: job.previousRequest }),
+        files: independent ? source : { ...source, ...rules },
         before: changedFiles({ from: files, to: base }),
         examples,
         failed,
         review: advice?.feedback,
+        ...(independent && { independent }),
         last,
         turnsLeft,
       };
-      if (independent) input.independent = true;
-      else if (context) Object.assign(input, context);
+      if (context) Object.assign(input, context);
       const turn = await editor(input, remaining);
       return { turn, seconds: 0, failed, applied: [] };
     },
@@ -101,7 +116,7 @@ export async function attempt(job: Assignment, editor: Editor, help?: Review | S
     edit: (files, answer) =>
       patch(
         files,
-        answer.edits.map((e) => [e.path, e.replace, e.with]),
+        (answer.edits ?? []).map((e) => [e.path, e.replace, e.with]),
       ),
     async examples(files, step) {
       failed = await failures(files, examples);
@@ -130,25 +145,28 @@ export async function tryAdvice(job: Assignment, feedback?: string, editor: Edit
   return result;
 }
 
-export function assignment({ project, task }: Workflow) {
-  const base = { ...starterFiles(), ...project.files, "REQUEST.md": task.request };
+function withExamples(request: string, examples: Check[]) {
+  return `${request}\n\n## Public examples\n\n${JSON.stringify(examples, null, 2)}\n`;
+}
+
+export function assignment({ project, task }: Workflow, arm?: Arm) {
+  const examples = [...project.examples, task.example];
+  const files =
+    arm === "alone"
+      ? Object.fromEntries(
+          Object.entries(project.files).filter(([path]) => !path.split("/").includes(".contracts")),
+        )
+      : { ...starters, ...project.files };
+  const base: Files = { ...files, "REQUEST.md": arm ? withExamples(task.request, examples) : task.request };
+  if (arm === "tenet") base[".contracts/callers.md"] = callerContract("src/*.js");
   return {
     base,
     draft: patch(base, task.draft),
     request: task.request,
-    examples: [...project.examples, task.example],
+    examples,
     verify: task.verify,
     preserve: project.preserve,
   };
-}
-
-export function sessionAssignment(work: Workflow): Assignment {
-  const job = assignment(work);
-  const shared = {
-    ".contracts/callers.md": callerContract("src/*.js"),
-    "REQUEST.md": `${job.request}\n\n## Public examples\n\n${JSON.stringify(job.examples, null, 2)}\n`,
-  };
-  return { ...job, base: { ...job.base, ...shared }, draft: { ...job.draft, ...shared } };
 }
 
 export function publicInput(job: Assignment, task: Task) {
@@ -175,15 +193,15 @@ export function correct(checks: Awaited<ReturnType<typeof assess>>) {
 
 export function handoff(job: Assignment, task: Task, files: Files): Assignment {
   // Contracts can refer to the earlier request for behavior the new task must preserve.
-  const base = {
-    ...files,
-    "REQUEST.md": `# Current request\n\n${task.next.request}\n\n# Previous request\n\n${job.request}\n`,
-  };
+  const examples = [...job.examples, task.next.example];
+  const request = `# Current request\n\n${task.next.request}\n\n# Previous request\n\n${job.request}`;
+  const base = { ...files, "REQUEST.md": withExamples(request, examples) };
   return {
     base,
     draft: base,
     request: task.next.request,
-    examples: [...job.examples, task.next.example],
+    previousRequest: job.request,
+    examples,
     verify: task.next.verify,
     preserve: [...job.preserve, ...job.verify],
   };

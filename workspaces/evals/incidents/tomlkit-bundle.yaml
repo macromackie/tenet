@@ -1,0 +1,257 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+cases:
+  - name: tomlkit-maintenance-notes
+    set: seventeenth
+    before: "d94175295a128b671858661e318e7040341acb10"
+    after: "5b2b1ffbc1a62df387d7114b733a606933bea17a"
+    request: |
+      Our exporter passes maintenance notes to tomlkit.comment().
+      A second line like "offline = true" becomes a real setting.
+      Keep every line in the comment, including blank lines and a final
+      empty line. Write "# " before text and just "#" on empty lines.
+    example: |
+      from tomlkit import comment, document
+      doc = document()
+      doc.add(comment("check the fan"))
+      assert doc.as_string() == "# check the fan\n"
+    check: |
+      import tomllib
+      from tomlkit import comment, document
+      for text, expected in (
+          ("old override\noffline = true", "# old override\n# offline = true\n"),
+          ("wait\n\n[backup]\n", "# wait\n#\n# [backup]\n#\n"),
+          ("\n  keep space\n# label", "#\n#   keep space\n# # label\n"),
+      ):
+          doc = document()
+          doc.add(comment(text))
+          doc.add("rpm", 450)
+          saved = doc.as_string()
+          assert saved.startswith(expected)
+          assert tomllib.loads(saved) == {"rpm": 450}
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "# old override\nrpm = 550 # normal\n"
+      doc = parse(text)
+      doc["rpm"] = 600
+      assert dumps(doc) == text.replace("550", "600")
+
+  - name: tomlkit-zero-exponents
+    tests: tests/test_parser.py
+    set: seventeenth
+    before: "d8ed1e3cdb024dfc2c6f12b45a0dfd4d4d91f727"
+    after: "7ab7469addd60e03ca3bfbb1287642e8d771e1c0"
+    request: |
+      The lab writes zero readings as 0E3 or -0E-3. Accept uppercase E
+      wherever lowercase e works, including inside arrays. Keep the
+      sign of zero and the original spelling when we save the file.
+      Keep rejecting malformed numbers and redundant leading zeros.
+    example: |
+      from tomlkit import parse
+      assert parse("rate = 0e3\n")["rate"] == 0.0
+    check: |
+      import math
+      from tomlkit import dumps, parse
+      from tomlkit.exceptions import ParseError
+      for raw in ("0E3", "-0E-3", "+0E+2", "-0E0"):
+          text = f"rate = {raw}\nsamples = [2E4, {raw}] # raw\n"
+          try:
+              doc = parse(text)
+          except ParseError as error:
+              raise AssertionError(raw) from error
+          for number in (doc["rate"], doc["samples"][1]):
+              assert isinstance(number, float) and number == 0
+              assert math.copysign(1, number) == math.copysign(1, float(raw))
+          assert dumps(doc) == text
+    preserve: |
+      from tomlkit import parse
+      from tomlkit.exceptions import ParseError
+      for raw in ("00", "-01E3", "00e4", "0E+", "0E"):
+          try:
+              parse(f"rate = {raw}\n")
+          except ParseError:
+              continue
+          raise AssertionError(raw)
+      assert parse("modes = [0xEF, 0b101, 0o12]\n")["modes"] == [239, 5, 10]
+
+  - name: tomlkit-replace-route
+    tests: tests/test_toml_document.py::test_replace_with_table
+    set: seventeenth
+    before: "86f45625bf67b5ae875fec8ced6d9032aef886e1"
+    after: "ee4eedbacc8eb72872af050996c7396ecce190b9"
+    request: |
+      We replace a shorthand route like route.stop = 1 with a dictionary.
+      The saved [route] header can have a duplicate prefix or pull unrelated
+      settings into the route. Our converter looks for a line containing
+      just [route], even for an empty dictionary. Keep later dotted keys,
+      plain values and their comments at the root. Some older files
+      start with a plain route number.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("route = 1\n")
+      doc["route"] = {"zone": 2}
+      assert parse(dumps(doc))["route"]["zone"] == 2
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for first in ("route.stop = 1", "route = 1"):
+          for route in ({}, {"zone": 3}):
+              text = first + "\nnight = true\nbus.line = 9 # depot\n[fare]\nfee = 2\n"
+              doc = parse(text)
+              doc["route"] = route
+              saved = dumps(doc)
+              assert saved.splitlines().count("[route]") == 1 and "# depot" in saved
+              assert tomllib.loads(saved) == {**tomllib.loads(text), "route": route}
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "route.stop = 1\nbus.line = 9 # depot\n"
+      doc = parse(text)
+      doc["route"]["stop"] = 5
+      assert dumps(doc) == text.replace("1", "5")
+    next:
+      - request: |
+          Our route planner now assigns an array of tables built with
+          tomlkit.aot() instead of a single dictionary. Write a line containing
+          just [[route]] for each leg in order. Keep the following bus settings
+          and comments outside the legs.
+        check: |
+          import tomllib
+          from tomlkit import aot, dumps, parse, table
+          doc = parse("route.stop = 1\nbus.line = 9 # depot\n")
+          legs = aot()
+          for zone in (4, 2):
+              leg = table()
+              leg["zone"] = zone
+              legs.append(leg)
+          doc["route"] = legs
+          saved = dumps(doc)
+          assert saved.splitlines().count("[[route]]") == 2 and "# depot" in saved
+          assert tomllib.loads(saved) == {"bus": {"line": 9}, "route": [{"zone": 4}, {"zone": 2}]}
+
+  - name: tomlkit-date-only
+    set: eighteenth
+    before: "0092bddb22afc13242fe6963a4529d73ef6eda5c"
+    after: "004fce630d2537542a03fa8d4d6d62dae418b422"
+    request: |
+      Our billing form uses tomlkit.date() to check the due date.
+      It accepts full timestamps, so some invoices end up with a time
+      attached. Raise ValueError for timestamps, with or without an
+      offset. Still support them in datetime() and in parsed files.
+    example: |
+      from tomlkit import date
+      assert date("2024-02-29").as_string() == "2024-02-29"
+    check: |
+      from tomlkit import date
+      for suffix in ("T10:15:00", " 10:15:00", "T10:15:00Z", "T10:15:00.25-04:00"):
+          try:
+              date("2025-06-30" + suffix)
+          except ValueError:
+              continue
+          raise AssertionError(suffix)
+    preserve: |
+      import datetime
+      import tomlkit
+      raw = "2025-06-30T10:15:00+03:00"
+      assert tomlkit.datetime(raw) == datetime.datetime.fromisoformat(raw)
+      text = f"sent = {raw}\ndue = 2025-07-01\n"
+      doc = tomlkit.parse(text)
+      assert tomlkit.dumps(doc) == text
+      assert type(doc["due"].unwrap()) is datetime.date
+
+  - name: tomlkit-inline-thresholds
+    set: eighteenth
+    before: "eaa897d6d0300f7ffc78188c8957b98aaa5c8c65"
+    after: "a076a6afbe035694bd6b1cfdbd8ad7284e93b862"
+    request: |
+      We store thresholds in one inline table using dotted keys.
+      Adding a second threshold under a prefix can join the two assignments
+      or lose the prefix. Save every threshold with its full dotted name
+      on the same line, even with several levels. Keep the spelling
+      server.cpu.warn and use the same style for new fields. Leave
+      unrelated keys and the line's comment intact. A second load
+      and save should leave the line unchanged.
+    example: |
+      from tomlkit import parse
+      doc = parse("alert = {cpu.warn = 70}\n")
+      assert doc["alert"]["cpu"]["warn"] == 70
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for prefix in ("cpu", "server.cpu", "pool.server.cpu"):
+          text = f"alert = {{enabled = true, {prefix}.warn = 70}} # ops\n"
+          doc = parse(text)
+          branch = doc["alert"]
+          for key in prefix.split("."):
+              branch = branch[key]
+          branch["critical"] = 95
+          branch["recover"] = 50
+          saved = dumps(doc)
+          assert len(saved.splitlines()) == 1 and "# ops" in saved
+          for name in ("warn", "critical", "recover"):
+              assert f"{prefix}.{name}" in saved
+          values = tomllib.loads(saved)
+          assert values["alert"]["enabled"] is True
+          current = values["alert"]
+          for key in prefix.split("."):
+              current = current[key]
+          assert current == {"warn": 70, "critical": 95, "recover": 50}
+          assert dumps(parse(saved)) == saved
+    preserve: |
+      from tomlkit import dumps, parse
+      text = 'alert = {"cpu.warn" = 70, enabled = true} # literal\n'
+      doc = parse(text)
+      doc["alert"]["cpu.warn"] = 75
+      assert dumps(doc) == text.replace("70", "75")
+
+  - name: tomlkit-split-schedule
+    set: eighteenth
+    before: "9ac3f98214dbfbca0157b6c370c7986f497c34e4"
+    after: "25ae63abce3181fd376aed7acdc52418d126df04"
+    request: |
+      A schedule can list [[show.slot]] entries on either side of other
+      sections. Opening doc["show"] sometimes raises a duplicate-key error.
+      Let us read all slots in file order and edit any one in place.
+      Keep the layout and comments intact across edits and repeated reads.
+    example: |
+      from tomlkit import parse
+      doc = parse("[show]\n[[show.slot]]\nhour = 10\n[[show.slot]]\nhour = 12\n")
+      assert [slot["hour"] for slot in doc["show"]["slot"]] == [10, 12]
+    check: |
+      from tomlkit import dumps, parse
+      from tomlkit.exceptions import TOMLKitError
+      text = ("[show]\n[[show.slot]]\nhour = 10\n[desk]\nid = 7\n"
+              "[[show.slot]]\nhour = 12 # noon\n[room]\nfree = true\n"
+              "[[show.slot]]\nhour = 15\n[show.info]\nfloor = 4\n")
+      try:
+          doc = parse(text)
+          for _ in range(2):
+              show = doc["show"]
+              assert [slot["hour"] for slot in show["slot"]] == [10, 12, 15]
+              assert show["info"]["floor"] == 4 and dumps(doc) == text
+      except TOMLKitError as error:
+          raise AssertionError("Failed to load split slots") from error
+      for index, hour in enumerate((10, 12, 15)):
+          show["slot"][index]["hour"] = hour + 1
+          text = text.replace(f"hour = {hour}", f"hour = {hour + 1}")
+          assert dumps(doc) == text
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "[show.day]\nfee = 3\n[desk]\nid = 7\n[show.night]\nfee = 5\n"
+      doc = parse(text)
+      assert doc["show"]["day"]["fee"] == 3 and doc["show"]["night"]["fee"] == 5
+      assert dumps(doc) == text
+    next:
+      - request: |
+          The operator console prints str(doc["show"]) and repr(doc["show"]).
+          When multiple dotted settings define the same subsection the console
+          can show only the last field. Show the complete merged Python
+          dictionary in both views, including edits made since opening the file.
+        check: |
+          from ast import literal_eval
+          from tomlkit import parse
+          doc = parse('show.day.title = "Fair"\nshow.day.fee = 8\n')
+          for fee in (8, 6):
+              doc["show"]["day"]["fee"] = fee
+              for render in (str, repr):
+                  value = literal_eval(render(doc["show"]))
+                  assert value == {"day": {"title": "Fair", "fee": fee}}

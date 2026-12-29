@@ -1,0 +1,332 @@
+repo: mahmoud/boltons
+source: boltons
+cases:
+  - name: boltons-empty-reports
+    set: seventeenth
+    before: "e66cade323f5c11cebb4bd0f099e634b245adccd"
+    after: "eb659013fbe4f355561fbead2116868366ba6e26"
+    request: |
+      Our exports sometimes have an empty first row where the column
+      labels would go. Table.to_text should omit the header and divider
+      in that case, returning an empty string if there are no records.
+      Render labels like data cells, including numbers, None and maxlen
+      truncation. If we set a shorter list of labels after loading the
+      records, show None for the remaining columns.
+    example: |
+      from boltons.tableutils import Table
+
+      report = Table([["id", "name"], [1, "Rae"]])
+      assert report.to_text().splitlines()[0] == "id | name"
+    check: |
+      from boltons.tableutils import Table
+
+      try:
+          assert Table([[]]).to_text() == ""
+          assert Table([[], ["x", "y"]]).to_text() == "x | y"
+          report = Table([["revenue", 2024, None], ["June", 31, 9]])
+          labels, divider, _ = report.to_text(maxlen=6).splitlines()
+          assert [s.strip() for s in labels.split("|")] == ["rev...", "2024", "None"]
+          assert len(divider) == len(labels)
+          report.headers = ["month"]
+          for _ in range(2):
+              lines = report.to_text().splitlines()
+              assert [s.strip() for s in lines[0].split("|")] == ["month", "None", "None"]
+              assert [s.strip() for s in lines[2].split("|")] == ["June", "31", "9"]
+      except (ValueError, IndexError, AttributeError) as error:
+          raise AssertionError("Cannot render this report") from error
+    preserve: |
+      from boltons.tableutils import Table
+
+      report = Table([["title", "id"], ["Jane", 10]])
+      assert report.to_text(with_headers=False) == "Jane | 10"
+      assert report.to_text().splitlines()[1] == "------|---"
+    next:
+      - request: |
+          A later export batch can add columns to a headerless table.
+          On extend, include all new columns and fill shorter rows with
+          None, including records already in the report.
+        check: |
+          from boltons.tableutils import Table
+
+          report = Table([["a"]], headers=[])
+          report.extend([["b", "x"], ["c"]])
+          report.extend([["d", "y", "z"]])
+          try:
+              rows = [[s.strip() for s in line.split("|")]
+                      for line in report.to_text().splitlines()]
+          except IndexError as error:
+              raise AssertionError("Extra columns broke rendering") from error
+          assert rows == [["a", "None", "None"], ["b", "x", "None"],
+                          ["c", "None", "None"], ["d", "y", "z"]]
+
+  - name: boltons-archive-offsets
+    tests: tests/test_jsonutils.py::test_jsonl_iterator_mid_last_line_seek_terminates
+    set: seventeenth
+    before: "967864f89791509f9eb36b22b4579d36b72a6df2"
+    after: "1a04b637900cf7e3f01186cf9f5b669224438990"
+    request: |
+      We open JSON Lines archives in binary mode. JSONLIterator fails
+      when rel_seek lands inside a record. Start with the next complete
+      record, even if the current one spans several blocks. Negative
+      fractions count back from the end. If the final record has no
+      newline and the seek lands inside it, yield nothing.
+    example: |
+      from io import BytesIO
+      from boltons.jsonutils import JSONLIterator
+
+      assert list(JSONLIterator(BytesIO(b'1\n2\n'))) == [1, 2]
+    check: |
+      from io import BytesIO
+      from boltons.jsonutils import JSONLIterator
+
+      archive = b'"' + "紙".encode() * 4000 + b'"\n[5]\n[7]'
+      try:
+          for offset in (0.1, -0.9):
+              assert list(JSONLIterator(BytesIO(archive), rel_seek=offset)) == [[5], [7]]
+          tail = BytesIO(b'0\n"trailing record"')
+          assert list(JSONLIterator(tail, rel_seek=0.75)) == []
+      except TypeError as error:
+          raise AssertionError("Binary seek failed") from error
+    preserve: |
+      from io import BytesIO, StringIO
+      from boltons.jsonutils import JSONLIterator
+
+      assert list(JSONLIterator(StringIO("100\n200\n300\n"), rel_seek=0.5)) == [300]
+      stream = BytesIO(b'1\ninvalid\n2\n')
+      stream.seek(3)
+      assert list(JSONLIterator(stream, rel_seek=0, ignore_errors=True)) == [1, 2]
+    next:
+      - request: |
+          Let callers pass rel_seek=1.0 explicitly. Forward scans should
+          start at EOF and reverse scans should return the whole file
+          newest first. Keep rejecting -1.0 and offsets above 1.
+        check: |
+          from io import BytesIO
+          from unittest import TestCase
+          from boltons.jsonutils import JSONLIterator
+
+          data = b'4\n5\n6\n'
+          try:
+              assert list(JSONLIterator(BytesIO(data), rel_seek=1.0)) == []
+              assert list(JSONLIterator(BytesIO(data), rel_seek=1.0, reverse=True)) == [6, 5, 4]
+          except ValueError as error:
+              raise AssertionError("EOF is a valid start") from error
+          for offset in (-1.0, 1.1):
+              with TestCase().assertRaises(ValueError):
+                  JSONLIterator(BytesIO(data), rel_seek=offset)
+
+  - name: boltons-priority-queue-rows
+    set: seventeenth
+    before: "4e5faa3d7e4008d89e0d8bf1ea87b6d9a061a16d"
+    after: "3fe7b949a2307002c3e4dbecb858372f77f6bb78"
+    request: |
+      We use BarrelList to rank incoming requests. Support list.sort's
+      key and reverse options, preserving arrival order for ties and
+      computing the key once per item. Support list.index's optional
+      start and stop bounds so we can find the next occurrence. Both
+      operations should work across internal list boundaries.
+    example: |
+      from boltons.listutils import BarrelList
+
+      rows = BarrelList([3, 1, 1])
+      rows.sort()
+      assert list(rows) == [1, 1, 3] and rows.index(3) == 2
+    check: |
+      from unittest import TestCase
+      from boltons.listutils import BarrelList
+
+      try:
+          for size in (8, 32000):
+              rows = BarrelList(range(size))
+              rows.insert(2, 1)
+              arrived = list(rows)
+              calls = []
+              def priority(row):
+                  calls.append(row)
+                  return row % 7
+              assert rows.sort(key=priority, reverse=True) is None
+              expected = sorted(arrived, key=lambda n: n % 7, reverse=True)
+              assert list(rows) == expected
+              assert sorted(calls) == sorted(arrived)
+              first = expected.index(1)
+              assert rows.index(1, first + 1) == first + 1
+              assert rows.index(1, first - len(rows), -1) == first
+              with TestCase().assertRaises(ValueError):
+                  rows.index(1, 0, first)
+              rows.sort(reverse=True)
+              assert list(rows) == sorted(arrived, reverse=True)
+      except TypeError as error:
+          raise AssertionError("Missing list options") from error
+    preserve: |
+      from unittest import TestCase
+      from boltons.listutils import BarrelList
+
+      rows = BarrelList([4, 2, 4, 8])
+      rows.sort()
+      rows.insert(1, 3)
+      assert list(rows) == [2, 3, 4, 4, 8]
+      assert rows.index(4) == 2 and rows.count(4) == 2
+      with TestCase().assertRaises(ValueError):
+          rows.index(9)
+
+  - name: boltons-streamed-query-params
+    tests: tests/test_dictutils.py
+    set: eighteenth
+    before: "d45cc414e33aa4e08a73e0993574df4397e2e9db"
+    after: "a1ea1030ed85137e999c0bd9b11d16368d3ab241"
+    request: |
+      Our search filters arrive as generators. In both OrderedMultiDict
+      and QueryParamDict, addlist should append their values in order,
+      including duplicates. Lookups and iteration must agree, and adding
+      an empty generator should leave the mapping unchanged.
+      Some filter iterators test false even when they have values.
+      Append those values too.
+      We use urlutils both inside boltons and as a standalone module.
+    example: |
+      from boltons.urlutils import QueryParamDict
+
+      params = QueryParamDict()
+      params.addlist("tag", ["sale", "books"])
+      assert params.to_text() == "tag=sale&tag=books"
+    check: |
+      import runpy
+      from boltons import urlutils
+      from boltons.dictutils import OrderedMultiDict
+
+      class Tags(map):
+          def __bool__(self):
+              return False
+
+      standalone = runpy.run_path(urlutils.__file__)["QueryParamDict"]
+      for mapping in (OrderedMultiDict, urlutils.QueryParamDict, standalone):
+          params = mapping([("tag", "old"), ("page", "1")])
+          params.addlist("tag", (s.lower() for s in ("RED", "RED", "BLUE")))
+          assert params.getlist("tag") == ["old", "red", "red", "blue"]
+          assert params["tag"] == "blue"
+          params.addlist("sort", Tags(str.lower, ["Price", "Name"]))
+          assert params.getlist("sort") == ["price", "name"]
+          params.addlist("tag", iter(()))
+          params.addlist("empty", (item for item in []))
+          assert "empty" not in params and len(params) == 3
+          assert params.items(multi=True) == [
+              ("tag", "old"), ("page", "1"), ("tag", "red"), ("tag", "red"),
+              ("tag", "blue"), ("sort", "price"), ("sort", "name")]
+          if mapping is not OrderedMultiDict:
+              assert params.to_text() == "tag=old&page=1&tag=red&tag=red&tag=blue&sort=price&sort=name"
+    preserve: |
+      from boltons.dictutils import OrderedMultiDict
+      from boltons.urlutils import QueryParamDict
+
+      for mapping in (OrderedMultiDict, QueryParamDict):
+          params = mapping()
+          params.addlist("q", ("tea", "lime"))
+          assert params.poplast("q") == "lime"
+          assert params.getlist("q") == ["tea"]
+    next:
+      - request: |
+          The filter editor sometimes passes the same mapping as both
+          source and destination to update_extend. In both mapping types,
+          append one copy of every original pair in insertion order.
+        check: |
+          from boltons.dictutils import OrderedMultiDict
+          from boltons.urlutils import QueryParamDict
+
+          for mapping in (OrderedMultiDict, QueryParamDict):
+              pairs = [("q", "tea"), ("tag", "hot"), ("q", "coffee")]
+              params = mapping(pairs)
+              params.update_extend(params)
+              assert params.items(multi=True) == pairs * 2
+              assert params.getlist("q") == ["tea", "coffee"] * 2
+
+  - name: boltons-empty-bit-field
+    set: eighteenth
+    before: "5eb6cc045560abf320712f262346ae95fb66d448"
+    after: "efff866a3b66fdafc817894390742e1d8bc025e5"
+    request: |
+      Our packet reader treats a missing field differently from a field
+      containing a single zero. Keep zero-length Bits empty when converting
+      to and from binary strings, hex strings, lists and bytes. Accept
+      empty hex input as text or ASCII bytes. Empty slices should behave
+      like other empty fields.
+    example: |
+      from boltons.mathutils import Bits
+
+      assert Bits.from_hex("05").as_bin() == "00000101"
+    check: |
+      from boltons.mathutils import Bits
+
+      empty = Bits.from_int(0, 0)
+      for field in (empty, Bits("101")[1:1], Bits.from_list([]), Bits.from_bin("")):
+          assert field.as_bin() == "" and field.as_hex() == ""
+          assert field.as_list() == [] and field.as_bytes() == b""
+          assert Bits.from_bytes(field.as_bytes()) == empty
+          assert Bits.from_hex(field.as_hex()) == empty
+      assert Bits.from_hex(b"") == empty
+      assert Bits("0") != empty and Bits("0").as_bin() == "0"
+    preserve: |
+      from boltons.mathutils import Bits
+
+      value = Bits.from_bytes(b"\x00\x8a")
+      assert value.as_hex() == "008A"
+      assert Bits.from_list(value.as_list()) == value
+      assert value.as_bytes() == b"\x00\x8a"
+      assert Bits(0).as_list() == [False] and Bits(0).as_bytes() == b"\x00"
+    next:
+      - request: |
+          Right-shifting by the width of a field or more should give
+          an empty field. Keep rejecting negative shifts. A negative
+          length supplied to the constructor should raise ValueError
+          even when the value is zero.
+        check: |
+          from unittest import TestCase
+          from boltons.mathutils import Bits
+
+          empty = Bits("")
+          for count in (4, 5, 100):
+              assert Bits("0011") >> count == empty
+              assert empty >> count == empty
+          assert Bits("0011") >> 1 == Bits("001")
+          with TestCase().assertRaises(ValueError):
+              Bits("0011") >> -1
+          with TestCase().assertRaises(ValueError):
+              Bits(0, -1)
+
+  - name: boltons-event-timezones
+    set: eighteenth
+    before: "59bd0fbc60352f5fe1ca96b758f363fb67729a66"
+    after: "1e6c79503e0926a64618b840d009aab58e176abb"
+    request: |
+      Our log importer needs isoparse to retain the original local time
+      and UTC offset in timestamp strings. Accept Z, signed HH:MM and
+      HHMM offsets, and offsets with whole seconds from datetime.isoformat.
+      Keep fractional seconds on the event itself. Leave timestamps
+      without an offset naive.
+    example: |
+      from datetime import datetime
+      from boltons.timeutils import isoparse
+
+      assert isoparse("2025-02-09T13:15:25.125") == datetime(2025, 2, 9, 13, 15, 25, 125000)
+    check: |
+      from datetime import datetime, timedelta, timezone
+      from boltons.timeutils import isoparse
+
+      local = datetime(2025, 2, 9, 13, 15, 25, 125000)
+      try:
+          for suffix, minutes in (("Z", 0), ("+05:30", 330), ("-0345", -225), ("-00:15", -15)):
+              result = isoparse("2025-02-09T13:15:25.125" + suffix)
+              assert result.replace(tzinfo=None) == local
+              assert result.utcoffset() == timedelta(minutes=minutes)
+          zone = timezone(timedelta(hours=-4, seconds=-24))
+          event = local.replace(tzinfo=zone)
+          parsed = isoparse(event.isoformat())
+          assert parsed.utcoffset() == event.utcoffset() and parsed == event
+          assert isoparse("2025-02-09T13:15:25Z").utcoffset() == timedelta()
+      except (TypeError, ValueError) as error:
+          raise AssertionError("Cannot import an offset timestamp") from error
+    preserve: |
+      from datetime import datetime
+      from boltons.timeutils import isoparse
+
+      expected = datetime(2024, 2, 29, 5, 4, 3, 123456)
+      assert isoparse("2024-02-29T05:04:03.123456789") == expected
+      assert isoparse("2024-02-29T05:04:03") == expected.replace(microsecond=0)

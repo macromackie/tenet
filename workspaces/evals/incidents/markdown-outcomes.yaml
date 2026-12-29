@@ -1,0 +1,305 @@
+repo: Python-Markdown/markdown
+source: markdown
+# https://github.com/Python-Markdown/markdown/blob/fac5b9531416890a0d1d951d18fd30333bb2f7c1/docs/reference.md#L250-L264
+# https://github.com/Python-Markdown/markdown/blob/fac5b9531416890a0d1d951d18fd30333bb2f7c1/docs/extensions/api.md#L614-L641
+contract: |
+  ---
+  applies: markdown/**/*.py
+  ---
+  # Reset the document and keep the parser settings
+
+  A site builder can reuse one parser across pages. After `md.reset()`,
+  the next page keeps its configured extensions and starts without the
+  previous page's definitions.
+
+  ## Bad
+
+  A reference on page two links to a URL defined only on page one.
+
+  ## Good
+
+  The reference stays literal until page two defines it.
+
+cases:
+  - name: markdown-article-fragments
+    set: nineteenth
+    before: "f6cfc5cca3dd2c313d2fa547b7c88dac656ae506"
+    after: "1caf02892487cead069cb0c4bcdd1e876ca6b590"
+    tests: tests/test_syntax/blocks/test_html_blocks.py::TestHTMLBlocks::test_raw_nested_inline
+    request: |
+      Our page builder stashes HTML fragments for an entire article, then
+      renders a preview of one paragraph. RawHtmlPostprocessor should only
+      convert the fragments the preview uses, including nested placeholders.
+      An unused fragment may still be waiting for data. Keep paragraph
+      wrappers around inline fragments and remove them around block HTML.
+    example: |
+      from markdown import Markdown
+      from markdown.postprocessors import RawHtmlPostprocessor
+      md = Markdown()
+      note = md.htmlStash.store("<em>note</em>")
+      assert RawHtmlPostprocessor(md).run(note) == "<em>note</em>"
+    check: |
+      from markdown import Markdown
+      from markdown.postprocessors import RawHtmlPostprocessor
+
+      class Pending:
+          def __str__(self):
+              raise AssertionError("tried to render a fragment outside the preview")
+
+      md = Markdown()
+      render = RawHtmlPostprocessor(md).run
+      md.htmlStash.store(Pending())
+      assert render("Draft") == "Draft"
+      mark = md.htmlStash.store("<b>new</b>")
+      box = md.htmlStash.store(f"<div>Read {mark}</div>")
+      md.htmlStash.store(Pending())
+      assert render(f"<p>{box}</p><p>{mark}</p>") == "<div>Read <b>new</b></div><p><b>new</b></p>"
+    preserve: |
+      from markdown import Markdown
+      from markdown.postprocessors import RawHtmlPostprocessor
+      md = Markdown()
+      render = RawHtmlPostprocessor(md).run
+      first = md.htmlStash.store("<i>old</i>")
+      assert render(first) == "<i>old</i>"
+      md.reset()
+      second = md.htmlStash.store("<section>new</section>")
+      assert render(f"<p>{second}</p>") == "<section>new</section>"
+    next:
+      - request: |
+          We cite the same fragment several times per preview. Convert a
+          stashed fragment to text at most once per run, even when reached
+          through another fragment. A new run must pick up updated content.
+        check: |
+          from markdown import Markdown
+          from markdown.postprocessors import RawHtmlPostprocessor
+
+          class Badge:
+              count = 0
+              label = "draft"
+
+              def __str__(self):
+                  self.count += 1
+                  return f"<i>{self.label}</i>"
+
+          md = Markdown()
+          badge = Badge()
+          mark = md.htmlStash.store(badge)
+          card = md.htmlStash.store(f"<div>{mark}</div>")
+          render = RawHtmlPostprocessor(md).run
+          for n, label in enumerate(("draft", "ready"), 1):
+              badge.label = label
+              item = f"<i>{label}</i>"
+              assert render(f"{card}<p>{mark}</p>") == f"<div>{item}</div><p>{item}</p>"
+              assert badge.count == n
+
+  - name: markdown-lesson-outline
+    set: nineteenth
+    before: "26e43de464fb2d682df917d4fcaf4d376f767564"
+    after: "7d0d95ab1aab67c2a944b63debabff10e2dcdade"
+    tests: tests/test_syntax/blocks/test_ul.py::TestUnorderedLists::test_header_and_paragraph_no_blank_line_loose_list
+    request: |
+      Our outline importer sometimes sends hundreds of nested list
+      markers. Render as many levels as the interpreter can safely handle.
+      Leave the rest as literal text with the final item. Handle numbered
+      and bulleted lists, including indented outlines. Keep normal nesting
+      and leave Python's recursion limit alone.
+    example: |
+      from markdown import markdown
+      assert markdown("- A\n- B").count("<li>") == 2
+    check: |
+      import sys
+      from markdown import Markdown
+      md = Markdown()
+      limit = sys.getrecursionlimit()
+      try:
+          for marker, tag in [("- ", "ul"), ("1. ", "ol")]:
+              html = md.reset().convert(marker * 600 + "Final")
+              depth = html.count(f"<{tag}>")
+              assert 0 < depth < 600
+              assert marker * (600 - depth) + "Final" in html
+          page = "\n".join("    " * i + "- entry" for i in range(520))
+          assert md.reset().convert(page).count("entry") == 520
+      except RecursionError:
+          raise AssertionError("the outline exceeded the recursion limit") from None
+      assert sys.getrecursionlimit() == limit
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      root = fromstring(markdown("- Press\n    1. Confirm\n    2. Exit"))
+      assert [item.text for item in root.findall("li/ol/li")] == ["Confirm", "Exit"]
+      assert markdown("- " * 12 + "end").count("<ul>") == 12
+
+  - name: markdown-fence-metadata
+    set: nineteenth
+    before: "ed417a1a555bf2206ceea84ba29ce37322ca8261"
+    after: "ce73b2754fb754c29d719c9980ae2f4aa4912f4d"
+    tests: tests/test_syntax/extensions/test_fenced_code.py::TestFencedCode::testFencedLanguageNoPrefix
+    request: |
+      Our HTML export reads code samples back as XML. In plain fenced
+      code, escape the language, extra classes, ID and custom attribute
+      values so an ampersand or quote survives the round trip. Keep
+      custom attributes opt-in through the attribute list extension.
+    example: |
+      import importlib.util
+      from markdown import Markdown
+      from markdown.extensions.fenced_code import FencedCodeExtension
+      md = Markdown(extensions=[FencedCodeExtension()])
+      assert 'class="language-js"' in md.convert("~~~ js\nlet x\n~~~")
+    check: |
+      import importlib.util
+      from markdown import Markdown
+      from markdown.extensions.fenced_code import FencedCodeExtension
+      from markdown.extensions.attr_list import AttrListExtension
+      from xml.etree.ElementTree import fromstring, ParseError
+      md = Markdown(extensions=[FencedCodeExtension(lang_prefix="src-"), AttrListExtension()])
+      for value in ("R&D", '6"wide'):
+          page = "~~~ { ." + value + " .note ." + value + " #" + value + " data-topic=" + value + " }\nx < y\n~~~"
+          try:
+              pre = fromstring(md.reset().convert(page))
+          except ParseError:
+              raise AssertionError("invalid markup in the exported sample") from None
+          assert pre.get("id") == value and pre.get("class").split() == ["note", value]
+          code = pre.find("code")
+          assert code.get("class") == "src-" + value
+          assert code.get("data-topic") == value and code.text.strip() == "x < y"
+    preserve: |
+      import importlib.util
+      from markdown import Markdown
+      from markdown.extensions.fenced_code import FencedCodeExtension
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=[FencedCodeExtension()])
+      pre = fromstring(md.convert("~~~ { .css #panel data-x=test }\nbody {}\n~~~"))
+      assert pre.get("id") == "panel"
+      assert pre.find("code").attrib == {"class": "language-css"}
+
+  - name: markdown-joined-styles
+    set: twentieth
+    before: "0bfd8c3efb728fd47e910a7564d80503f6dac9b8"
+    after: "a198bb39b2cfd0c6a976bc5498a31224fe3f05a0"
+    tests: tests/test_syntax/inline/test_emphasis.py::TestNotEmphasis
+    request: |
+      Our editor joins runs of bold and italic text without spaces.
+      When a closing delimiter can also open emphasis, apply CommonMark's
+      rule of three using the original run lengths, including runs that
+      have already been partly consumed. Keep unmatched stars visible.
+      For example, *a**b***c**d***e**f* ends with two separate italic
+      words, e and f.
+    example: |
+      from markdown import markdown
+      assert markdown("*red **ink***") == "<p><em>red <strong>ink</strong></em></p>"
+    check: |
+      from markdown import Markdown
+      md = Markdown()
+      line = "*red**ink***gold**sun***sky**sea*"
+      html = "<em>red<strong>ink</strong></em>gold<strong>sun</strong><em>sky</em><em>sea</em>"
+      for tail in ("", "*"):
+          assert md.reset().convert(line + tail) == f"<p>{html}{tail}</p>"
+      assert md.reset().convert("***a**b*cd*e**f*g*h***") == (
+          "<p><em><strong>a</strong>b</em>cd<em>e<strong>f</strong></em>h***</p>"
+      )
+    preserve: |
+      from markdown import markdown
+      assert markdown("***hot*** and **cold**") == "<p><strong><em>hot</em></strong> and <strong>cold</strong></p>"
+      assert markdown("part_number_here") == "<p>part_number_here</p>"
+
+  - name: markdown-isolated-builder
+    set: twentieth
+    before: "a884a99173e44b76d28ffb34f27995aa70e5b938"
+    after: "3c5812649fb53ad1e97fb3ef71a79e130b2e0f88"
+    tests: tests/test_syntax/blocks/test_html_blocks.py::TestHTMLBlocks::test_raw_paragraph
+    request: |
+      We build the docs from source with python -S and the source root
+      on PYTHONPATH. Importing Markdown first fails in that environment.
+      Support a clean interpreter with site initialization disabled.
+      Keep Markdown's HTML handling separate from the standard library
+      parser that another tool uses in the same process.
+    example: |
+      import pytest
+      from markdown import markdown
+      assert markdown("*Updated*") == "<p><em>Updated</em></p>"
+    check: |
+      import subprocess
+      import sys
+
+      for entry in ("from markdown import markdown", "from markdown.core import markdown"):
+          program = entry + """
+      from html.parser import HTMLParser
+      class Report(HTMLParser):
+          records = []
+          def handle_pi(self, data):
+              self.records.append(data)
+      reader = Report()
+      reader.feed("<?index>")
+      assert reader.records == ["index"]
+      print(markdown('**Index**'))
+      """
+          result = subprocess.run([sys.executable, "-S", "-c", program], capture_output=True, text=True)
+          assert result.returncode == 0, result.stderr
+          assert result.stdout.strip() == "<p><strong>Index</strong></p>"
+    preserve: |
+      import importlib.util
+      from html import parser
+      pattern = parser.piclose
+      from markdown import Markdown
+      md = Markdown()
+      assert md.convert("<div>*raw*</div>") == "<div>*raw*</div>"
+      assert md.reset().convert("*text*") == "<p><em>text</em></p>"
+      assert parser.piclose is pattern
+
+  - name: markdown-imported-labels
+    set: twentieth
+    before: "90cdcf5f5388ceb1d58c5e22dd81cab93983d938"
+    after: "a27428b6f6cc74662fdd471293438eedcdf0079f"
+    tests: tests/test_syntax/extensions/test_fenced_code.py::TestFencedCode::testFencedLanguageNoPrefix
+    request: |
+      Our exporter puts labels like build//tag and note+fr on both
+      fenced code blocks and paragraphs using legacy attributes. Use
+      the same attribute names as ordinary attribute lists. Each run
+      of unsupported characters becomes one underscore. Preserve
+      valid names and leave the label values intact.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.fenced_code import FencedCodeExtension
+      from markdown.extensions.legacy_attrs import LegacyAttrExtension
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=[FencedCodeExtension(), LegacyAttrExtension()])
+      assert fromstring(md.convert("Read {@data-owner=desk}")).get("data-owner") == "desk"
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      from markdown.extensions.fenced_code import FencedCodeExtension
+      from markdown.extensions.legacy_attrs import LegacyAttrExtension
+      md = Markdown(extensions=[AttrListExtension(), FencedCodeExtension(), LegacyAttrExtension()])
+      for raw, label in [("work//id", "work_id"), ("état+fr", "état_fr")]:
+          attrs = raw + "=a/b+c"
+          fence = md.reset().convert("~~~ { .text " + attrs + " }\ncode\n~~~")
+          para = md.reset().convert("Draft {@" + attrs + "}")
+          for html in (fence, para):
+              assert f'{label}="a/b+c"' in html and raw not in html
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      from markdown.extensions.fenced_code import FencedCodeExtension
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=[AttrListExtension(), FencedCodeExtension()])
+      html = md.convert("~~~ { .text data-owner=qa note.fr=bleu }\nrun\n~~~")
+      code = fromstring(html).find("code")
+      assert code.get("data-owner") == "qa" and code.get("note.fr") == "bleu"
+    next:
+      - request: |
+          Two different fenced labels can now produce the same name.
+          Emit one attribute with the last value in source order so our
+          XML importer can read the result. Keep unrelated labels.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.attr_list import AttrListExtension
+          from markdown.extensions.fenced_code import FencedCodeExtension
+          from xml.etree.ElementTree import fromstring, ParseError
+          md = Markdown(extensions=[AttrListExtension(), FencedCodeExtension()])
+          for labels, expected in [("note/fr=a note+fr=b", "b"), ("note+fr=b note/fr=a", "a")]:
+              text = "~~~ { .text " + labels + " data-lang=fr }\nexemple\n~~~"
+              try:
+                  code = fromstring(md.reset().convert(text)).find("code")
+              except ParseError:
+                  raise AssertionError("conflicting labels broke the export") from None
+              assert code.get("note_fr") == expected and code.get("data-lang") == "fr"

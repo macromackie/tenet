@@ -298,25 +298,43 @@ export type Lookup = { tool: "read" | "search"; args: Record<string, string | nu
 const READ_LINES = 400;
 /** Lines to show above and below a place that a reviewer would look at anyway. */
 const AROUND = 30;
+const PREVIEW_CHARS = 12_000;
 
-/**
- * Looks up what a reviewer would look up first, because every round of lookups makes the run longer. For leftovers that is the
- * code around every line that still has one of the names.
- */
+// Distant mentions can bracket a whole file. Merge only neighboring excerpts.
+function neighborhoods(found: Line[]) {
+  const ranges: { from: number; to: number }[] = [];
+  for (const { line } of found.toSorted((a, b) => a.line - b.line)) {
+    const from = Math.max(1, line - AROUND);
+    const to = line + AROUND;
+    const last = ranges.at(-1);
+    if (last && from <= last.to + 1) last.to = to;
+    else ranges.push({ from, to });
+  }
+  return ranges;
+}
+
 function lookAhead(leftovers: Hint[], snapshot: Snapshot): string {
   const places = leftovers.flatMap(({ lines }) => lines);
   const byPath = Map.groupBy(places, ({ path }) => path);
   for (const { path } of snapshot.changes) byPath.delete(path);
-  const sections = Array.from(byPath, ([path, found]) => {
-    const lines = found.map(({ line }) => line);
-    const from = Math.max(1, Math.min(...lines) - AROUND);
-    const count = Math.max(...lines) + AROUND - from;
-    return `## ${path}\n\n${numberedRead(snapshot, { path, from, lines: count })}`;
-  });
+  let preview = "";
+  for (const [path, found] of byPath) {
+    const lines = snapshot.read(path)?.split("\n");
+    if (!lines) continue;
+    preview = page(preview, `## ${path}`);
+    for (const { from, to } of neighborhoods(found)) {
+      preview = page(preview, numbered(lines, from, to - from + 1));
+      if (preview.length > PREVIEW_CHARS)
+        return page(
+          '# Around those names\n\nTruncated excerpts. Use "read" for missing code.',
+          excerpt(preview, PREVIEW_CHARS),
+        );
+    }
+  }
   return page(
-    sections.length > 0 &&
+    preview &&
       "# Around those names\n\nThe code around each of the lines above that is in a file the change did not touch. There is no need to read it again.",
-    ...sections,
+    preview,
   );
 }
 
@@ -326,18 +344,17 @@ export async function look(
   { tool, args }: Lookup,
 ): Promise<string> {
   if (tool === "search") return snapshot.search(String(args.pattern ?? ""), String(args.within ?? ""));
-  return numberedRead(snapshot, args);
-}
-
-function numberedRead(snapshot: Pick<Snapshot, "read">, args: Lookup["args"]) {
   const text = snapshot.read(String(args.path ?? ""));
   if (text === undefined) return `There is no text file at ${args.path}.`;
-  const lines = text.split("\n");
   const from = Math.max(1, Number(args.from ?? 1));
-  const shown = lines.slice(from - 1, from - 1 + Number(args.lines ?? READ_LINES));
+  return numbered(text.split("\n"), from, READ_LINES);
+}
+
+function numbered(lines: string[], from: number, count: number) {
+  const shown = lines.slice(from - 1, from - 1 + count);
   const rest = lines.length - (from - 1 + shown.length);
-  const numbered = shown.map((line, at) => `${from + at} ${line.slice(0, 1000)}`).join("\n");
-  return numbered + (rest > 0 ? `\n(${rest} more lines; read again with from=${from + shown.length})` : "");
+  const text = shown.map((line, at) => `${from + at} ${line.slice(0, 1000)}`).join("\n");
+  return text + (rest > 0 ? `\n(${rest} more lines; read again with from=${from + shown.length})` : "");
 }
 
 export const digest = (...values: unknown[]): string =>

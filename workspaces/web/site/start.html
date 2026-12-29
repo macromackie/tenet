@@ -13,23 +13,13 @@
 </p>
 <pre><code><span class="command">tenet</span> init</code></pre>
 <p>Add this to <code>AGENTS.md</code> or the instructions your agent reads.</p>
-<pre><code>Run `tenet rules &lt;path&gt;` before editing.
-Start `tenet` when the diff is ready. Run remaining tests
-alongside it. Write temporary tests outside the checkout.
-Read the full report before editing again.
-
-Fix related issues together, then run `tenet` once.
-For questions or exceptions, use
-`tenet reply "&lt;issue number and reason&gt;"` instead.
-It checks edits too. Rerun failing tests in parallel.
-
-Before undoing a fix or changing a test, check the request
-and original behavior. If advice conflicts, reply once with
-evidence. Leave unresolved choices open for the owner.
-
+<pre><code>Use the supplied rules. If you have none, run `tenet rules &lt;path&gt;`.
+Start `tenet` when the diff is ready. Run remaining tests alongside it.
+Read the report. Fix related issues together and rerun once.
+For questions or exceptions, use `tenet reply "&lt;issue and reason&gt;"`.
 Finish when the whole diff passes and your tests agree.</code></pre>
 <p>
-  Install agent skills for
+  Install or update the skills separately for
   <a href="https://github.com/macromackie/tenet/blob/main/skills/tenet/SKILL.md">reviewing a diff</a>,
   <a href="https://github.com/macromackie/tenet/blob/main/skills/write-contracts/SKILL.md"
     >writing contracts</a
@@ -76,6 +66,6 @@ retry rule. <b class="code">`send()`</b> makes one POST per call and rejects on 
 <p>Install the latest release in <code>~/.local/bin</code> with curl.</p>
 <pre><code><span class="command">curl</span> <span class="option">-fsSL</span> https://tenet-contracts.com/install.sh | sh</code></pre>
 <p>
-  To pin a release, use <code>mise use -g github:macromackie/tenet@2.9.0</code>. Omit <code>-g</code>
+  To pin a release, use <code>mise use -g github:macromackie/tenet@2.9.1</code>. Omit <code>-g</code>
   to pin it for this repository. By default, mise skips releases less than a day old.
 </p>

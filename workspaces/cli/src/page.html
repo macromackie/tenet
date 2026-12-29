@@ -515,8 +515,11 @@
     }
 
     function about(agent) {
-      const { answer = {}, calls } = agent;
+      const { answer = {}, calls, promptChars } = agent;
       const quote = ({ path, quote }) => `<code><b>${esc(path)}</b>\n${esc(quote.trim())}</code>`;
+      const prompt = promptChars
+        ? `<p>Initial prompt · ${Number(promptChars.shared + promptChars.question).toLocaleString("en")} characters<br>${Number(promptChars.shared).toLocaleString("en")} shared · ${Number(promptChars.question).toLocaleString("en")} in the question</p>`
+        : "";
       const said = [
         ...(agent.validationErrors ?? []).map(
           (error) => `<div class="item">Why Tenet rejected an answer<code>${esc(error)}</code></div>`,
@@ -556,7 +559,7 @@
       const asked = (agent.problems ?? []).map(
         (problem, k) => `<div class="item"><b>${k + 1}</b> ${esc(problem)}</div>`,
       );
-      return `${asked.length > 0 ? `<h3>What it checked</h3>${asked.join("")}` : ""}<h3>What it said</h3>${said.join("") || `<div class="item">Nothing yet.</div>`}<h3>What it did</h3>${list.join("")}${agent.files ? `<h3>${many(agent.files.length, "file")} to answer for</h3><div class="item"><code>${agent.files.map(esc).join("\n")}</code></div>` : ""}`;
+      return `${prompt}${asked.length > 0 ? `<h3>What it checked</h3>${asked.join("")}` : ""}<h3>What it said</h3>${said.join("") || `<div class="item">Nothing yet.</div>`}<h3>What it did</h3>${list.join("")}${agent.files ? `<h3>${many(agent.files.length, "file")} to answer for</h3><div class="item"><code>${agent.files.map(esc).join("\n")}</code></div>` : ""}`;
     }
 
     function measurements(values) {

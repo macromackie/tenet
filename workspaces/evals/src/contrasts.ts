@@ -32,8 +32,7 @@ function pair(rule: keyof ReturnType<typeof rules>, from: Files, to: Files) {
 
 async function upstream(name: string) {
   const task = selectIncidents(undefined, [name], false)[0]!;
-  const load = (sha: string) => loadSource(task.repo, task.source, sha);
-  return { task, before: await load(task.before), after: await load(task.after) };
+  return { task, before: await loadSource(task), after: await loadSource(task, task.after) };
 }
 
 async function helpers() {

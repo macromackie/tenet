@@ -1,6 +1,6 @@
-import { arr, str, type StaticObject } from "@earendil-works/pi-schema";
+import { arr, opt, str, type StaticObject } from "@earendil-works/pi-schema";
 import { createPatch } from "diff";
-import { apply, changed, type Files } from "../cases.ts";
+import { apply, authorRules, changed, type Files } from "../cases.ts";
 import type { Turn } from "../model.ts";
 import {
   askEditor,
@@ -17,12 +17,14 @@ import {
 } from "../turn.ts";
 import { execute } from "./environment.ts";
 
-const probeInstructions = `For a new probe, write a Python script. The public example already passes on the original package.
+const probeInstructions = `Write probes in plain Python with the standard library and this package. The public example already passes on the original package.
 Adapt its imports and calls to reproduce the reported problem. Use assert and include the actual result on failure.`;
 
-const editing = `Implement the request in this Python package. Check any review independently.
+const editing = `Implement the request in this Python package.
 "changes" shows the diff from the original code. Lines starting with + are already applied.
-Search for up to four literal strings, one line at a time. Read up to four excerpts by path, e.g. "package/file.py:12" starts at line 12.
+Search up to four literal strings. Read up to four excerpts per turn, e.g. "package/file.py:12" starts at line 12.
+The last twelve excerpts stay open. Consult docs and tests as needed. Listed tests run with the example.
+Once you can name the change and how to check it, apply it.
 Replace nonempty text in existing .py and .pyi files outside tests. Read the current text before editing.`;
 const language = (firstEdit = false) => (firstEdit ? editing : editing + "\n" + probeInstructions);
 export const instructions = (firstEdit: boolean) => editingInstructions(language(firstEdit), firstEdit);
@@ -30,8 +32,9 @@ export const authorBudget = { turns: 7, cost: 0.18 };
 type Task = {
   files: Files;
   request: string;
-  contracts: Files;
+  contracts?: Files;
   example: string;
+  tests?: string | undefined;
   base: Files;
   review?: string | undefined;
   session?: Session | undefined;
@@ -39,8 +42,8 @@ type Task = {
   resume?: { pages: string[]; matches: string[]; steps: Step[] } | undefined;
 };
 const fields = {
-  search: arr(str()),
-  read: arr(str()),
+  search: opt(arr(str())),
+  read: opt(arr(str())),
   ...editActions,
 };
 type Action = StaticObject<typeof fields> & SessionActions;
@@ -58,7 +61,7 @@ function page(range: string) {
   if (path && Number.isSafeInteger(from) && from > 0) return { path, from };
 }
 
-type Context = Pick<Task, "request" | "contracts" | "example" | "review"> &
+type Context = Pick<Task, "request" | "contracts" | "example" | "tests" | "review"> &
   Partial<ReturnType<ReviewSession["context"]>> & {
     independent?: boolean;
     firstEdit?: boolean;
@@ -72,11 +75,7 @@ type Context = Pick<Task, "request" | "contracts" | "example" | "review"> &
     progress: string;
   };
 async function submit(input: Context, timeout: number): Promise<Turn<Action>> {
-  if (input.independent) {
-    const turn = await askProbe(probeInstructions, input, timeout);
-    if (!turn.answer) return turn;
-    return { ...turn, answer: { ...turn.answer, search: [], read: [], edits: [] } };
-  }
+  if (input.independent) return askProbe(probeInstructions, input, timeout);
   return askEditor(language(input.firstEdit), fields, input, timeout);
 }
 
@@ -99,11 +98,11 @@ export function editable(files: Files, path: string) {
   return (
     Object.hasOwn(files, path) &&
     pythonFile(path) &&
-    !/\/(?:tests?\/|test_|conftest\.py)|_test\.pyi?$/.test(path)
+    !/(?:^|\/)(?:tests?\/|test_|conftest\.py)|_test\.pyi?$/.test(path)
   );
 }
 
-function edit(files: Files, edits: Action["edits"]) {
+function edit(files: Files, edits: NonNullable<Action["edits"]>) {
   const next = { ...files };
   for (const change of edits) {
     const path = change.path;
@@ -115,16 +114,25 @@ function edit(files: Files, edits: Action["edits"]) {
 
 export async function author(task: Task, stopAt: number, spent: number, tools = { submit, execute }) {
   const started = performance.now();
-  const { request, example, contracts, base, review, session, resume } = task;
+  const { request, example, base, review, session, resume } = task;
   const limits = session || task.firstEdit ? sessionBudget : authorBudget;
   const inherited = changed(base, task.files).length > 0;
-  const paths = Object.keys(task.files).filter(pythonFile).sort();
+  const sources = Object.keys(task.files)
+    .filter((path) => pythonFile(path) || /\.(md|rst|toml)$/.test(path))
+    .sort();
+  const rules = authorRules(
+    task.contracts ?? {},
+    sources.filter((path) => editable(task.files, path)),
+  );
+  const rulePaths = new Set(rules.map((rule) => rule.path));
+  // An explicit read expands that rule for one turn without evicting source code.
+  let opened = new Set<string>();
   let pages = resume?.pages ?? [];
   let matches = resume?.matches ?? [];
   const previous = resume?.steps.at(-1)?.example;
   let exampleResult: Execution = previous ?? { ok: false, output: "Example did not run." };
   if (!previous && performance.now() < stopAt && spent < limits.cost)
-    exampleResult = await tools.execute(task.files, example);
+    exampleResult = await tools.execute(task.files, example, task.tests);
 
   const result = await runTurns<Step>({
     base,
@@ -136,6 +144,12 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
     spent,
     stopAt,
     async ask({ files, turnsLeft, remaining, independent, context, last }) {
+      const contracts = Object.fromEntries(
+        rules.map(({ path, title, text }) => [
+          path,
+          opened.has(path) || path === ".contracts/package.md" ? text : title,
+        ]),
+      );
       const excerpts = pages
         .map((range) => page(range)!)
         .map(({ path, from }) => ({
@@ -159,10 +173,11 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
       const input: Context = {
         request,
         example,
-        contracts,
+        tests: task.tests,
+        ...(rules.length && !independent && { contracts }),
         changes,
         review,
-        paths,
+        paths: sources,
         excerpts,
         matches,
         last,
@@ -179,21 +194,27 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
       return { turn, seconds: 0, applied: [], example: exampleResult };
     },
     submitError(files) {
-      if (!exampleResult.ok) return "The example must pass before finishing.";
+      if (!exampleResult.ok) return "Fix the failing public check before finishing.";
       if (!changed(base, files).length) return "No code changed. Implement the request first.";
     },
-    edit: (files, answer) => edit(files, answer.edits),
+    edit: (files, answer) => edit(files, answer.edits ?? []),
     async examples(files, step) {
-      exampleResult = await tools.execute(files, example);
+      exampleResult = await tools.execute(files, example, task.tests);
       step.example = exampleResult;
     },
     probe: tools.execute,
     inspect(files, answer, step) {
-      matches = answer.search.slice(0, 4).flatMap((term) => search(files, paths, term));
-      const reads = answer.read.filter((range) => paths.includes(page(range)?.path ?? ""));
-      if (reads.length !== answer.read.length && !step.error)
-        step.error = "Some reads were skipped. Use a listed path and optional :line number.";
-      pages = [...new Set([...reads, ...pages])].slice(0, 4);
+      matches = (answer.search ?? []).slice(0, 4).flatMap((term) => search(files, sources, term));
+      const requested = answer.read ?? [];
+      const reads = [];
+      opened = new Set();
+      for (const range of requested.slice(0, 4)) {
+        const path = page(range)?.path;
+        if (path && rulePaths.has(path)) opened.add(path);
+        else if (path && sources.includes(path)) reads.push(range);
+        else step.error ??= "Some reads were skipped. Use a listed path and optional :line number.";
+      }
+      pages = [...new Set([...reads, ...pages])].slice(0, 12);
     },
   });
   return { ...result, pages, matches, seconds: (performance.now() - started) / 1000 };

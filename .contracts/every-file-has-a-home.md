@@ -30,35 +30,28 @@ Re-exporting a function leaves the work in the original module.
 | `workspaces/cli/src/contracts.ts` | Reads contracts and decides which files each one governs |
 | `workspaces/cli/src/git.ts` | The change, and the code around it, as they were when the run began |
 | `workspaces/cli/build.ts` | Compile the executable in `bin/tenet` |
-| `workspaces/evals` | Changes with known answers, and what Tenet makes of them |
-| `workspaces/evals/src/cases.ts` | Supply caller contracts and build, freeze and clean up temporary checkouts |
-| `workspaces/evals/src/model.ts` | Pin the author model and ask for structured answers |
-| `workspaces/evals/src/turn.ts` | Offer valid actions and run both editors through tests, reviews and submission within budget |
-| `workspaces/evals/src/parallel.ts` | Validate repetition counts, run trials in parallel and save completed results |
-| `workspaces/evals/src/review.ts` | Review drafts in process and find the trace written by either review method |
-| `workspaces/evals/src/sessions.ts` | Rotate authors, run the CLI versions, verify each tree, score repairs and decide when to try follow-ups |
-| `workspaces/evals/src/wording.ts` | Check when the repository’s plain language contract should block an edit |
-| `workspaces/evals/src/stability.ts` | Repeat one review and follow its issues through later edits |
-| `workspaces/evals/src/attention.ts` | Measure whether one fault hides another in the first review |
-| `workspaces/evals/src/contrasts.ts` | Compare review decisions when one requirement or exception changes |
-| `workspaces/evals/src/incidents/cases.ts` | Load and select public repair tasks and verify their independent checks |
-| `workspaces/evals/src/incidents/environment.ts` | Fetch a pinned package and run one Python check in isolation |
-| `workspaces/evals/src/incidents/author.ts` | Give a Python author search, reads, edits and probes |
-| `workspaces/evals/src/incidents/experiment.ts` | Fork a common draft and run independent follow-ups |
-| `workspaces/evals/src/incidents/sessions.ts` | Compare two live CLI versions and an unaided author through verified package submission |
+| `workspaces/evals` | Each experiment owns its setup. Helpers belong with the decision they serve. Flag an omission only if it sends a specific change to the wrong module. |
+| `workspaces/evals/src/cases.ts` | Prepare drafts and checkouts and select rules for editable files |
+| `workspaces/evals/src/model.ts` | Request structured answers and measure what each model call sends and costs |
+| `workspaces/evals/src/turn.ts` | Schedule author actions, tests and review within the budget |
+| `workspaces/evals/src/parallel.ts` | Run trials concurrently and save results |
+| `workspaces/evals/src/review.ts` | Review a draft in process and collect review traces |
+| `workspaces/evals/src/sessions.ts` | Alternate authors, run the CLI, score repairs on verified trees and decide when to start follow-ups |
+| `workspaces/evals/src/report.ts` | Compare verified results, convergence, time and cost through corrections and follow-ups |
+| `workspaces/evals/src/author-report.ts` | Show which rules reached the author, request sizes and time spent on calls and checks |
+| `workspaces/evals/src/sandbox.ts` | Isolate JavaScript execution |
+| `workspaces/evals/src/incidents/cases.ts` | Select package tasks and verify expected behavior |
+| `workspaces/evals/src/incidents/environment.ts` | Load pinned packages and isolate Python checks |
+| `workspaces/evals/src/incidents/author.ts` | Provide Python editing and testing tools |
+| `workspaces/evals/src/incidents/experiment.ts` | Prepare and grade package attempts, including single-review comparisons and follow-ups |
+| `workspaces/evals/src/incidents/sessions.ts` | Run package sessions and offer both authors the same chance to correct failed submissions |
 | `workspaces/evals/src/incidents/run.ts` | Run or replay a single-review comparison |
-| `workspaces/evals/src/incidents/report.ts` | Compare outcomes, cost and time on the same drafts |
-| `workspaces/evals/src/sandbox.ts` | Run proposed code in isolation and enforce memory and time limits |
-| `workspaces/evals/src/premises.ts` | Check whether an exception holds after an edit and compare the answer with a fresh review |
-| `workspaces/evals/src/workflows` | Service examples, draft changes and checks of behavior across two tasks |
+| `workspaces/evals/src/incidents/report.ts` | Compare authors and saved runs on the same package drafts |
+| `workspaces/evals/src/workflows` | Define service examples and their behavior checks |
 | `workspaces/evals/src/workflows/sets.ts` | Register workflows and select cases by set or name |
-| `workspaces/evals/src/workflows/project.ts` | Apply edits to source files in memory and check their behavior |
-| `workspaces/evals/src/workflows/run.ts` | Manage JavaScript author turns, charge the budget and grade handoffs |
-| `workspaces/evals/src/workflows/sessions.ts` | Compare JavaScript submissions and report the results |
-| `workspaces/evals/src/workflows/diagnose.ts` | Vary one reviewer input or author message on a known miss |
-| `workspaces/evals/src/workflows/prompts.ts` | Compare first reports under different contracts on the same change and its controls |
-| `workspaces/evals/src/workflows/replay.ts` | Rerun the checks on saved edits |
-| `workspaces/evals/src/report.ts` | Compare the two results and report elapsed time |
+| `workspaces/evals/src/workflows/project.ts` | Apply and test JavaScript edits |
+| `workspaces/evals/src/workflows/run.ts` | Prepare JavaScript assignments and grade handoffs |
+| `workspaces/evals/src/workflows/sessions.ts` | Run service sessions with and without Tenet |
 | `workspaces/design/ui` | The shared theme, web fonts, code blocks and interactive controls |
 | `workspaces/web` | The website’s pages, layout, examples and static build |
 | `workspaces/cli/test` | What must stay true whatever the model says |

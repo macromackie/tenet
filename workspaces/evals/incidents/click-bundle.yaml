@@ -1,0 +1,412 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-bare-decorators
+    tests: tests/test_custom_classes.py
+    set: seventeenth
+    before: "77961478cdaf9cf55c8b15fd1db0681ff75ffcfb"
+    after: "74e7f7079cb31578fa2578f219d93a33cfeb46f8"
+    request: >
+      We'd like to omit empty parentheses on @click.command and @click.group.
+      Support the same shorthand for a group's command and group decorators,
+      including nested groups. Keep normal name inference, parameters,
+      help text and registration. Calls with names or options should still work.
+    example: |
+      import click
+
+      @click.command()
+      @click.option("--copies", default=1)
+      def print_label(copies):
+          return copies
+
+      assert print_label.main(["--copies", "3"], standalone_mode=False) == 3
+    check: |
+      import click
+
+      @click.command
+      @click.option("--copies", default=1)
+      def print_label(copies):
+          """Print return labels."""
+          return copies
+
+      assert isinstance(print_label, click.Command)
+      assert print_label.name == "print-label" and print_label.help == "Print return labels."
+      assert print_label.main(["--copies", "3"], standalone_mode=False) == 3
+
+      @click.group
+      def shop():
+          pass
+
+      assert isinstance(shop, click.Group)
+
+      @shop.group
+      def mail_room():
+          pass
+
+      assert shop.commands["mail-room"] is mail_room
+
+      @mail_room.command
+      @click.argument("box")
+      def send_box(box):
+          return box
+
+      assert mail_room.commands["send-box"] is send_box
+      assert shop.main(["mail-room", "send-box", "B4"], standalone_mode=False) == "B4"
+    preserve: |
+      import click
+
+      @click.group("shop")
+      def app():
+          pass
+
+      @app.command("pack", help="Pack an order.")
+      def wrap():
+          return "ready"
+
+      assert app.commands["pack"] is wrap and wrap.help == "Pack an order."
+      assert app.main(["pack"], standalone_mode=False) == "ready"
+    next:
+      - request: >
+          We use _command, _cmd, _group and _grp suffixes to distinguish
+          callbacks from our business logic. Strip one trailing suffix
+          when inferring names for commands and groups. Leave explicit
+          names, interior words and single-word names alone.
+        check: |
+          import click
+
+          @click.group
+          def stock_room_group():
+              pass
+
+          assert stock_room_group.name == "stock-room"
+
+          @stock_room_group.command()
+          def count_group_items_cmd():
+              return 12
+
+          @stock_room_group.group
+          def orders_grp():
+              pass
+
+          @orders_grp.command
+          def late_command():
+              return 3
+
+          @orders_grp.command("list-command")
+          def show_command():
+              pass
+
+          @click.command
+          def command():
+              pass
+
+          assert stock_room_group.main(["count-group-items"], standalone_mode=False) == 12
+          assert stock_room_group.main(["orders", "late"], standalone_mode=False) == 3
+          assert "list-command" in orders_grp.commands and command.name == "command"
+
+  - name: click-unexposed-completion
+    set: seventeenth
+    before: "549947111c4af2191dd4b245e1de2c25d20c36d6"
+    after: "4cf7c6cdb10e441da775b4a3a7ee55caec83249e"
+    request: >
+      Our shell crashes on tab completion when a positional argument
+      has expose_value=False. Offer choices for it until the user supplies
+      it, then complete the next argument. A variadic argument should keep
+      offering choices. Keep omitted values out of the command callback.
+    example: |
+      import click
+      from click.shell_completion import BashComplete
+
+      cmd = click.Command("route", params=[click.Argument(["port"], type=click.Choice(["west", "east"]))])
+      shell = BashComplete(cmd, {}, "route", "_ROUTE_COMPLETE")
+      assert [item.value for item in shell.get_completions([], "w")] == ["west"]
+    check: |
+      import click
+      from click.shell_completion import BashComplete
+
+      def complete(cmd, args, prefix):
+          shell = BashComplete(cmd, {}, "route", "_ROUTE_COMPLETE")
+          try:
+              return [item.value for item in shell.get_completions(args, prefix)]
+          except KeyError as error:
+              raise AssertionError("Completion needs to handle unexposed arguments") from error
+
+      @click.command()
+      @click.argument("port", expose_value=False, type=click.Choice(["east", "west"]))
+      @click.argument("item", type=click.Choice(["egg", "wool"]))
+      def route(item):
+          return item
+
+      assert complete(route, [], "e") == ["east"]
+      assert complete(route, ["west"], "e") == ["egg"]
+      assert route.main(["east", "wool"], standalone_mode=False) == "wool"
+
+      @click.command()
+      @click.argument("ports", nargs=-1, expose_value=False, type=click.Choice(["east", "west"]))
+      def survey():
+          return "ok"
+
+      assert complete(survey, ["east"], "w") == ["west"]
+      assert survey.main(["east", "west"], standalone_mode=False) == "ok"
+    preserve: |
+      import click
+      from click.shell_completion import BashComplete
+
+      @click.command()
+      @click.option("--units", type=click.Choice(["lb", "kg"]))
+      @click.argument("item", type=click.Choice(["lemon", "kiwi"]))
+      def weigh(units, item):
+          return units, item
+
+      shell = BashComplete(weigh, {}, "weigh", "_WEIGH_COMPLETE")
+      assert [x.value for x in shell.get_completions(["--units"], "k")] == ["kg"]
+      assert [x.value for x in shell.get_completions(["--units", "kg"], "k")] == ["kiwi"]
+
+  - name: click-retained-workdir
+    set: seventeenth
+    before: "90a6c78ae574de35d3783e0d575b688a12f09a3d"
+    after: "a9711c50be5ee37104068b309431c5ab02968b8f"
+    request: >
+      Our CI archives the files left by failed command tests. Let
+      CliRunner.isolated_filesystem take a temp_dir path. In that mode
+      create a fresh directory under the supplied path for each run and
+      keep it on exit, even on failure. Always restore the previous working
+      directory. Keep cleaning up by default.
+    example: |
+      from pathlib import Path
+      from click.testing import CliRunner
+
+      with CliRunner().isolated_filesystem() as folder:
+          assert Path.cwd() == Path(folder)
+    check: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from click.testing import CliRunner
+
+      start = Path.cwd()
+      runner = CliRunner()
+      with TemporaryDirectory() as folder:
+          try:
+              first = runner.isolated_filesystem(temp_dir=folder)
+          except TypeError as error:
+              raise AssertionError("A test needs to choose its parent directory") from error
+          with first as path:
+              saved = Path(path)
+              assert saved.parent == Path(folder) and Path.cwd() == saved
+              Path("report").write_text("ok")
+          assert Path.cwd() == start
+          try:
+              with runner.isolated_filesystem(temp_dir=folder) as path:
+                  failed = Path(path)
+                  assert failed.parent == saved.parent and failed != saved
+                  Path("report").write_text("bad")
+                  raise ValueError("broken command")
+          except ValueError as error:
+              assert str(error) == "broken command"
+          assert Path.cwd() == start
+          assert (saved / "report").read_text() == "ok"
+          assert (failed / "report").read_text() == "bad"
+    preserve: |
+      from pathlib import Path
+      from click.testing import CliRunner
+
+      runner = CliRunner()
+      before = Path.cwd()
+      with runner.isolated_filesystem() as folder:
+          Path("report").write_text("temporary")
+      assert not Path(folder).exists() and Path.cwd() == before
+
+  - name: click-group-return
+    set: eighteenth
+    before: "bf9da4838986af3bc09a1b16974d154c61dcbe3f"
+    after: "7d3a871eb71694e99438254686c139122bc4be64"
+    request: >
+      Our report group runs a default report when invoked without
+      a subcommand. We lose its return value, so our result callback
+      can't format it. Return the group's result in this case and pass
+      it to the result callback if present. Chained groups still have
+      an empty list of command results when no commands run. Leave
+      subcommand results intact.
+    example: |
+      import click
+
+      @click.group(invoke_without_command=True)
+      def report():
+          return "default"
+
+      @report.command()
+      def summary():
+          return "brief"
+
+      assert report.main(["summary"], standalone_mode=False) == "brief"
+    check: |
+      import click
+
+      seen = []
+
+      @click.group(invoke_without_command=True)
+      @click.option("--count", default=0)
+      def report(count):
+          seen.append(count)
+          return {"rows": count}
+
+      assert report.main([], standalone_mode=False) == {"rows": 0}
+
+      @report.result_callback()
+      def finish(value, count):
+          return value, count
+
+      assert report.main(["--count", "3"], standalone_mode=False) == ({"rows": 3}, 3)
+      assert seen == [0, 3]
+    preserve: |
+      import click
+
+      for chain in (True, False):
+          @click.group(invoke_without_command=True, chain=chain)
+          def report():
+              return "default"
+
+          @report.command()
+          def summary():
+              return "brief"
+
+          @report.result_callback()
+          def finish(result):
+              return "done", result
+
+          if chain:
+              assert report.main([], standalone_mode=False) == ("done", [])
+          expected = ["brief"] if chain else "brief"
+          assert report.main(["summary"], standalone_mode=False) == ("done", expected)
+    next:
+      - request: >
+          Show that a subcommand is optional in the usage line for
+          groups with invoke_without_command enabled. Put brackets
+          around the first command token only, keeping argument and
+          repetition markers intact. Include chained groups. Keep
+          mandatory subcommands and custom labels as they were.
+        check: |
+          import click
+
+          def usage(**kwargs):
+              cmd = click.Group("jobs", **kwargs)
+              cmd.add_command(click.Command("list"))
+              with click.Context(cmd, info_name="jobs") as ctx:
+                  return cmd.get_usage(ctx).strip()
+
+          assert usage(invoke_without_command=True).endswith(" [COMMAND] [ARGS]...")
+          assert usage(invoke_without_command=True, chain=True).endswith(
+              " [COMMAND1] [ARGS]... [COMMAND2 [ARGS]...]...")
+          assert usage().endswith(" COMMAND [ARGS]...")
+          assert usage(invoke_without_command=True, subcommand_metavar="TASK").endswith(" TASK")
+
+  - name: click-plugin-metadata
+    set: eighteenth
+    before: "1cb86096124299579156f2c983efe05585f1a01b"
+    after: "21a68bd1776248ff071bbfc321d81e9f341b5250"
+    request: >
+      Our plugins share Context.meta and each plugin needs one entry.
+      Add click.decorators.pass_meta_key(key) to pass that entry as the
+      first argument when the callback runs. Forward other arguments and
+      the return value, preserve the wrapped function's metadata and
+      raise KeyError for an absent key. Mention the key in the generated
+      decorator's docstring or use the caller's doc_description instead.
+    example: |
+      import click
+
+      with click.Context(click.Command("app")) as ctx:
+          ctx.meta["site"] = "west"
+          assert click.get_current_context().meta["site"] == "west"
+    check: |
+      import click
+      from click import decorators
+      from unittest import TestCase
+
+      assert hasattr(decorators, "pass_meta_key")
+      inject = decorators.pass_meta_key("site")
+      assert "site" in inject.__doc__
+      assert "selected warehouse" in decorators.pass_meta_key(
+          "site", doc_description="selected warehouse").__doc__
+
+      @inject
+      def describe(site, unit, count=1):
+          """Describe a shipment."""
+          return site, unit, count
+
+      assert describe.__name__ == "describe" and describe.__doc__ == "Describe a shipment."
+      with click.Context(click.Command("app")) as ctx:
+          with TestCase().assertRaises(KeyError):
+              describe("crate")
+          ctx.meta["site"] = None
+          assert describe("crate") == (None, "crate", 1)
+          ctx.meta["site"] = "east"
+          assert describe("box", count=4) == ("east", "box", 4)
+
+      @click.group()
+      @click.pass_context
+      def route(ctx):
+          ctx.meta["site"] = "west"
+
+      @route.command()
+      @click.argument("label")
+      @inject
+      def ship(site, label):
+          return site, label
+
+      assert route.main(["ship", "A4"], standalone_mode=False) == ("west", "A4")
+    preserve: |
+      import click
+
+      @click.command()
+      @click.pass_obj
+      def who(obj):
+          return obj["name"]
+
+      assert who.main([], obj={"name": "Mira"}, standalone_mode=False) == "Mira"
+
+  - name: click-exact-prompt-suffix
+    tests: tests/test_termui.py::test_confirmation_prompt
+    set: eighteenth
+    before: "a8b41c077b225c30921a78190507a463a20ebb1b"
+    after: "812b8000f79c1fbb747a2de5114fc74515558857"
+    request: >
+      Our terminal form adds its own separators. Both prompt and confirm
+      insert an extra space with an empty suffix and collapse a run of
+      trailing spaces. Render the prompt_suffix exactly as supplied on
+      every attempt, including hidden input. Keep default prompts and
+      confirmation behavior unchanged.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      def ask():
+          click.prompt("City")
+
+      assert CliRunner().invoke(ask, input="York\n").output == "City: York\n"
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      for suffix in ("", "→", "   "):
+          @click.command()
+          def ask():
+              assert click.prompt("City", prompt_suffix=suffix) == "Lima"
+              assert click.prompt("Code", hide_input=True, prompt_suffix=suffix) == "ABC"
+              assert click.confirm("Ship?", prompt_suffix=suffix, show_default=False)
+
+          result = CliRunner().invoke(ask, input="Lima\nABC\nmaybe\ny\n")
+          assert result.exit_code == 0
+          assert result.output.startswith(f"City{suffix}Lima\nCode{suffix}\nShip?{suffix}maybe\n")
+          assert result.output.endswith(f"Ship?{suffix}y\n")
+          assert "ABC" not in result.output
+    preserve: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      def ask():
+          click.echo(click.confirm("Ship?", default=True))
+
+      result = CliRunner().invoke(ask, input="\n")
+      assert result.exit_code == 0 and result.output == "Ship? [Y/n]: \nTrue\n"

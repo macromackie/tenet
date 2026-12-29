@@ -353,7 +353,13 @@ export async function openReviewers(
     sessions.set(session, { role, size: shared.length });
     const id = digest(session, question);
     const { provider: name, modelId, thinkingLevel } = choice[jobOf(role, shared.length)];
-    const agent = trace?.agent({ role, model: modelId, effort: thinkingLevel, ...about });
+    const agent = trace?.agent({
+      role,
+      model: modelId,
+      effort: thinkingLevel,
+      ...about,
+      promptChars: { shared: shared.length, question: question.length },
+    });
     if (agent) agents.set(session + question, agent);
     const known = (await harness.snapshot(KnownDoc, context))?.[id];
     if (known) return { id, agent, conversation: (await harness.conversation(known, context))! };

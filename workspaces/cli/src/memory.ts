@@ -1,7 +1,7 @@
 // What is remembered from one run to the next, in the .tenet folder.
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { CannotRun, EVERYTHING, type Snapshot } from "./git.ts";
 import { digest } from "./question.ts";
 
@@ -47,11 +47,31 @@ function versions(changes: Snapshot["changes"]): [string, string][] {
 
 export type Scope = { paths: string[]; base?: string; comparison?: string };
 
+const historyFile = (folder: string, name: string) =>
+  join(folder, `${name.replaceAll(/[^\p{L}\p{N}_.@-]+/gu, "_")}.json`);
+
 /** Replies read current files with the comparison selected on this branch. */
 export function branchReview(folder: string, branch: string) {
-  const last = join(folder, "scope-" + digest(branch) + ".json");
+  // Older filenames conflated e.g. fix/ui and fix_ui. Never guess who owned their replies.
+  const directory = join(folder, "history");
+  const scopeFile = "scope-" + digest(branch) + ".json";
+  const last = join(directory, scopeFile);
+  function previous(base?: string) {
+    if (base && base !== EVERYTHING) return { file: historyFile(folder, digest(branch, base, false)) };
+    // An underscore could stand for a slash, @all for a mode and a digest for a comparison.
+    const file = historyFile(folder, base === EVERYTHING ? branch + "@all" : branch);
+    const ambiguous = /_|@all$|^(scope-)?[a-f0-9]{24}$/i.test(basename(file, ".json"));
+    if (!ambiguous) return { file };
+    const { findings } = readJson(file);
+    const open = Array.isArray(findings) && findings.some((f: Finding) => f?.state === "open");
+    const warning = open
+      ? `Check .tenet/${basename(file)} for open issues. Tenet can't tell which branch or comparison they belong to. Archive the file once you've accounted for them.`
+      : undefined;
+    return { warning };
+  }
   function resume(): Scope {
-    const { paths, base, comparison, handoff } = readJson(last);
+    const legacy = !existsSync(last);
+    const { paths, base, comparison, handoff } = readJson(legacy ? join(folder, scopeFile) : last);
     if (
       !Array.isArray(paths) ||
       !paths.every((path) => typeof path === "string") ||
@@ -60,18 +80,24 @@ export function branchReview(folder: string, branch: string) {
       handoff === true
     )
       throw new CannotRun("No valid review to reply to on this branch. Run tenet first.");
+    if (legacy) {
+      const prior = previous(base);
+      if (!prior.file)
+        throw new CannotRun([prior.warning, "Run tenet before replying."].filter(Boolean).join("\n"));
+    }
     return { paths, comparison, ...(base !== undefined ? { base } : {}) };
   }
   function remember(scope: Scope, comparison: string) {
     writeJson(last, { ...scope, comparison });
   }
   function history({ base }: Scope) {
-    // Keep the same history names as previous online reviews.
-    const name =
-      base && base !== EVERYTHING
-        ? digest(branch, base, false)
-        : branch + (base === EVERYTHING ? "@all" : "");
-    return new Memory(folder, name);
+    const key = digest(branch, base);
+    const { file, warning } = previous(base);
+    const prior = existsSync(historyFile(directory, key)) ? undefined : file;
+    return {
+      memory: new Memory(directory, key, prior),
+      warning,
+    };
   }
   return { resume, remember, history };
 }
@@ -87,10 +113,10 @@ export class Memory {
   readonly talk: { author: string; coordinator: string }[] = [];
   readonly #file: string;
 
-  constructor(folder: string, name: string) {
-    this.#file = join(folder, `${name.replaceAll(/[^\p{L}\p{N}_.@-]+/gu, "_")}.json`);
+  constructor(folder: string, name: string, previous?: string) {
+    this.#file = historyFile(folder, name);
     // A file that another version of Tenet wrote can lack some of these.
-    Object.assign(this, readJson(this.#file));
+    Object.assign(this, readJson(previous ?? this.#file));
     for (const finding of this.findings) {
       if ("proposal" in finding) delete finding.proposal;
       if ("confirmed" in finding) delete finding.confirmed;

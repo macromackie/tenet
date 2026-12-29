@@ -41,7 +41,7 @@ export type Pair = {
 
 // Pin a captured author's view to its edit. A stale window of reads changes the next turn.
 export function inputs(task: Case, handoff?: { changes: Files; capture: Capture }) {
-  const rules = contractsFor(task, handoff ? "session" : "single");
+  const rules = handoff ? undefined : contractsFor(task, "single");
   return Bun.hash(
     JSON.stringify({
       task,
@@ -60,7 +60,7 @@ export function inputs(task: Case, handoff?: { changes: Files; capture: Capture 
 export async function captureDraft(task: Case, base: Files) {
   const { name, repo, before, request, example } = task;
   const { files, ...capture } = await author(
-    { base, files: base, request, example, contracts: contractsFor(task, "session"), firstEdit: true },
+    { base, files: base, request, example, tests: task.tests, firstEdit: true },
     startAttempt(sessionBudget.seconds * 1000).stopAt,
     0,
   );
@@ -81,6 +81,20 @@ export function validate(task: Case, pair: Pair) {
   return pair;
 }
 
+export function requestFor(task: Case, next?: NonNullable<Case["next"]>[number]) {
+  return next ? `Keep this earlier behavior: ${task.request}\nNew request: ${next.request}` : task.request;
+}
+
+export function assignment(
+  task: Case,
+  session: Session | undefined,
+  next?: NonNullable<Case["next"]>[number],
+) {
+  const input = { request: requestFor(task, next), session, example: task.example, tests: task.tests };
+  if (session && !session.review) return input;
+  return { ...input, contracts: contractsFor(task, session ? "session" : "single") };
+}
+
 export async function attempt(
   task: Case,
   draft: Files,
@@ -88,21 +102,15 @@ export async function attempt(
     base?: Files;
     clock?: ReturnType<typeof startAttempt>;
     advice?: Awaited<ReturnType<typeof review>> | undefined;
-    next?: NonNullable<Case["next"]>[number];
+    next?: NonNullable<Case["next"]>[number] | undefined;
     session?: Session;
     resume?: Capture | undefined;
   } = {},
 ) {
   const { advice, next, session, base = draft } = options;
   const clock = options.clock ?? startAttempt(session ? sessionBudget.seconds * 1000 : limit);
-  const request = next
-    ? `Keep this earlier behavior: ${task.request}\nNew request: ${next.request}`
-    : task.request;
   const input = {
-    request,
-    session,
-    example: task.example,
-    contracts: contractsFor(task, session ? "session" : "single"),
+    ...assignment(task, session, next),
     files: draft,
     base,
     review: advice?.feedback,
@@ -113,11 +121,13 @@ export async function attempt(
     clock.stopAt,
     advice?.cost ?? 0,
   );
+  const submittedSeconds = (performance.now() - clock.started) / 1000;
   const checks = await verify(files, task, next);
   const result = {
     steps,
     ...(openingWaitSeconds !== undefined && { openingWaitSeconds }),
     done,
+    ...(done && { submittedSeconds }),
     ...finishAttempt(stop, clock, checks.correct),
     checks,
     changes: changedFiles({ from: draft, to: files }),
@@ -131,8 +141,7 @@ type Supplied = "partial" | "accepted" | Files;
 
 async function suppliedDraft(task: Case, base: Files, source: Supplied, capture?: Capture) {
   if (source === "partial") return partial(task, base);
-  const files =
-    source === "accepted" ? await loadSource(task.repo, task.source, task.after) : restore(base, source);
+  const files = source === "accepted" ? await loadSource(task, task.after) : restore(base, source);
   const changes = changedFiles({ from: base, to: files });
   if (!capture && !Object.keys(changes).length) throw new Error(`No changes for ${task.name}.`);
   const checks = await verify(files, task);
@@ -164,7 +173,7 @@ export async function compare(
   supplied = false,
 ): Promise<Pair> {
   const { name, repo, before, request } = task;
-  const base = await loadSource(repo, task.source, before);
+  const base = await loadSource(task);
   const draft = saved
     ? { files: restore(base, validate(task, saved).draft.changes), result: saved.draft }
     : await makeDraft(task, base, supplied ? "partial" : "natural");
@@ -205,13 +214,13 @@ export async function compare(
 // Each follow-up starts from the same frozen handoff, including the reference implementation.
 export async function follow(task: Case, pair: Pair) {
   if (!task.next?.length || !pair.alone) throw new Error(`Missing follow-ups or pair for ${task.name}`);
-  const { repo, source, name } = task;
-  const base = await loadSource(repo, source, task.before);
+  const { name, repo } = task;
+  const base = await loadSource(task);
   const draft = restore(base, validate(task, pair).draft.changes);
   const versions = {
     alone: restore(draft, pair.alone.changes),
     assisted: restore(draft, pair.assisted.changes),
-    upstream: await loadSource(repo, source, task.after),
+    upstream: await loadSource(task, task.after),
   };
   const trials = [];
   for (const origin of ["alone", "assisted", "upstream"] as const) {

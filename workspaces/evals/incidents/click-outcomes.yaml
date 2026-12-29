@@ -1,0 +1,358 @@
+repo: pallets/click
+source: src/click
+# https://github.com/pallets/click/blob/9da166957f5848b641231d485467f6140bca2bc0/docs/advanced.rst#L200-L207
+# https://github.com/pallets/click/blob/9da166957f5848b641231d485467f6140bca2bc0/src/click/core.py#L2306-L2316
+contract: |
+  ---
+  applies: click/{core,types}.py
+  ---
+
+  # Convert a value before the parameter callback sees it
+
+  During normal parsing, give the callback the converted value. If conversion
+  fails, report the error before calling the callback. Commands can rely on
+  the callback's return value.
+
+  ## Bad
+
+  A callback for an integer option gets the string `"2"` from an environment variable.
+
+  ## Good
+
+  The callback gets `2` and returns `3`. The command receives `3`.
+
+cases:
+  - name: click-required-decision
+    set: nineteenth
+    before: "422cb2064eed146dbe03ba3aed5be35daeb70414"
+    after: "40830087dd9e9023dbcf75befe0ca9056127a064"
+    tests: tests/test_options.py::test_multiple_required
+    request: >
+      Our release job requires a decision about signing. With required=True
+      and no configured default, omitting both --sign and --no-sign should
+      give a missing option error. Accept an explicit refusal. Single
+      required flags should also fail when omitted. Honor configured values.
+    example: |
+      import click
+      opt = click.Option(["--sign/--no-sign"], required=True)
+      cmd = click.Command("publish", params=[opt])
+      with cmd.make_context("publish", ["--sign"]) as ctx:
+          assert ctx.params["sign"] is True
+    check: |
+      import click
+      from click.testing import CliRunner
+      seen = []
+
+      def record(ctx, param, value):
+          seen.append(value)
+          return "yes" if value else "no"
+
+      for spelling in ("--sign/--no-sign", "--sign"):
+          opt = click.Option([spelling], is_flag=True, required=True, callback=record)
+          cmd = click.Command("publish", params=[opt])
+          seen.clear()
+          result = CliRunner().invoke(cmd, [])
+          assert result.exit_code == 2 and "Missing option" in result.output
+          assert "--sign" in result.output and seen == []
+          with cmd.make_context("publish", ["--sign"]) as ctx:
+              assert seen == [True] and ctx.params["sign"] == "yes"
+          if "/" in spelling:
+              with cmd.make_context("publish", ["--no-sign"]) as ctx:
+                  assert seen == [True, False] and ctx.params["sign"] == "no"
+    preserve: |
+      import click
+      cmd = click.Command("publish", params=[
+          click.Option(["--sign/--no-sign"], required=True, default=False),
+          click.Option(["--notify"], is_flag=True),
+      ])
+      with cmd.make_context("publish", []) as ctx:
+          assert ctx.params == {"sign": False, "notify": False}
+      with cmd.make_context("publish", [], default_map={"sign": True}) as ctx:
+          assert ctx.params["sign"] is True
+    next:
+      - request: >
+          Our error handler offers a retry using the names from the missing
+          option hint. Include both the positive and negative spellings and
+          any short aliases in that hint.
+        check: |
+          import click
+          from click.testing import CliRunner
+          opt = click.Option(["--sign/--no-sign", "-y/-x"], required=True)
+          cmd = click.Command("publish", params=[opt])
+          failure = CliRunner().invoke(cmd, [])
+          assert failure.exit_code == 2
+          hint = failure.output.split("Missing option")[-1]
+          for name in ("--sign", "--no-sign", "-y", "-x"):
+              assert name in hint
+
+  - name: click-plugin-conversions
+    set: nineteenth
+    before: "27aaed3fe5bcd6adedd6e91de234914af9859cf1"
+    after: "18d29196c508b249ef1111f1f29c9133e0a8b097"
+    tests: tests/test_options.py::test_good_defaults_for_multiple
+    request: >
+      Our Option and Argument subclasses log values in type_cast_value.
+      When an argument or option is omitted, Click's private UNSET marker
+      now leaks into that hook. Keep it out of custom converters. Preserve
+      the usual values callbacks receive, including empty tuples for
+      repeated values, and keep required parameters mandatory.
+    example: |
+      import click
+      cmd = click.Command("scan", params=[click.Option(["--depth"], type=int)])
+      with cmd.make_context("scan", ["--depth", "3"]) as ctx:
+          assert ctx.params["depth"] == 3
+    check: |
+      import click
+      from click.core import UNSET
+      casts, callbacks = [], []
+
+      class Audit:
+          def type_cast_value(self, ctx, value):
+              casts.append(value)
+              return super().type_cast_value(ctx, value)
+
+      class Option(Audit, click.Option):
+          pass
+
+      class Argument(Audit, click.Argument):
+          pass
+
+      def remember(ctx, param, value):
+          callbacks.append(value)
+          return value
+
+      for param, expected in [
+          (Option(["--input"]), None),
+          (Option(["--input"], multiple=True), ()),
+          (Option(["--input"], is_flag=True), False),
+          (Argument(["input"], required=False), None),
+          (Argument(["input"], nargs=-1), ()),
+      ]:
+          param.callback = remember
+          callbacks.clear()
+          with click.Command("scan", params=[param]).make_context("scan", []) as ctx:
+              assert callbacks == [expected] and ctx.params["input"] == expected
+              assert all(value is not UNSET for value in casts)
+      casts.clear()
+      cmd = click.Command("scan", params=[Option(["--depth"], type=int, callback=remember)])
+      with cmd.make_context("scan", ["--depth", "5"]) as ctx:
+          assert casts == ["5"] and callbacks[-1] == 5
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      for param in (click.Argument(["input"]), click.Option(["--input"], required=True)):
+          cmd = click.Command("scan", params=[param])
+          result = CliRunner().invoke(cmd, [])
+          assert result.exit_code == 2 and "Missing" in result.output
+
+  - name: click-choice-diagnostics
+    set: nineteenth
+    before: "1787497713fa389435ed732c9b26274c3cdc458d"
+    after: "4271fe283dc9365563aebb369ada8d20eee015a8"
+    tests: tests/test_basic.py::test_choice_argument
+    request: >
+      Our import wizard wants to reuse Click's invalid choice message and
+      customize it for one field. Expose Choice.get_invalid_choice_message(value)
+      and use that message when conversion fails. A subclass needs the
+      original spelling the user typed. Keep normal validation and the
+      option name in CLI errors.
+    example: |
+      import click
+      kind = click.Choice(["CSV", "JSON"], case_sensitive=False)
+      assert kind.convert("csv", None, None) == "CSV"
+    check: |
+      import click
+      from click.testing import CliRunner
+      assert hasattr(click.Choice, "get_invalid_choice_message")
+      for choices in (["csv"], ["csv", "json"]):
+          kind = click.Choice(choices)
+          try:
+              kind.convert("x", None, None)
+          except click.BadParameter as error:
+              assert kind.get_invalid_choice_message("x") == error.message
+          else:
+              raise AssertionError("unknown format accepted")
+
+      class Format(click.Choice):
+          def get_invalid_choice_message(self, value):
+              return f"Cannot import {value}. Try CSV."
+
+      seen = []
+      opt = click.Option(["--format"], type=Format(["CSV"], case_sensitive=False),
+                         callback=lambda ctx, p, value: seen.append(value))
+      cmd = click.Command("import", params=[opt])
+      failure = CliRunner().invoke(cmd, ["--format", "XmL"])
+      assert failure.exit_code == 2 and "--format" in failure.output
+      assert "Cannot import XmL. Try CSV." in failure.output and not seen
+      with cmd.make_context("import", ["--format", "csv"]):
+          assert seen == ["CSV"]
+    preserve: |
+      import click
+      for choices, message in [
+          (["a"], "'x' is not 'a'."),
+          (["a", "b"], "'x' is not one of 'a', 'b'."),
+      ]:
+          arg = click.Argument(["kind"], type=click.Choice(choices))
+          cmd = click.Command("read", params=[arg])
+          try:
+              cmd.make_context("read", ["x"])
+          except click.BadParameter as error:
+              assert error.param is arg and error.ctx.command is cmd
+              assert error.message == message
+          else:
+              raise AssertionError("invalid choice accepted")
+
+  - name: click-lazy-defaults
+    set: twentieth
+    before: "f74dbbbca52d02ba2f6fec098cd5778a542e1e18"
+    after: "f82ee1ff81bd466493d8746a0146065c306da747"
+    tests: tests/test_options.py::test_show_default_default_map
+    request: >
+      Our help screen opens the default file just to display its name.
+      Keep defaults raw when looking them up or showing help, even when
+      conversion would succeed. Honor call=False for factories. Convert
+      once when parsing so a custom converter can safely consume the value.
+    example: |
+      import click
+      cmd = click.Command("read", params=[click.Option(["--rows"], type=int, default="03")])
+      with cmd.make_context("read", []) as ctx:
+          assert ctx.params["rows"] == 3
+    check: |
+      import click
+      calls = []
+
+      class Count(click.ParamType):
+          name = "count"
+          def convert(self, value, param, ctx):
+              calls.append(value)
+              return int(value) + 1
+
+      def default():
+          calls.append("factory")
+          return "07"
+
+      opt = click.Option(["--rows"], default="04", type=Count(), show_default=True,
+                         callback=lambda ctx, param, value: value * 2)
+      cmd = click.Command("read", params=[opt])
+      ctx = click.Context(cmd)
+      assert opt.get_default(ctx) == "04" and not calls
+      assert "04" in cmd.get_help(ctx) and not calls
+      ctx.default_map = {"rows": default}
+      assert opt.get_default(ctx, call=False) is default and not calls
+      assert opt.get_default(ctx) == "07" and calls == ["factory"]
+      calls.clear()
+      with cmd.make_context("read", [], default_map=ctx.default_map) as parsed:
+          assert parsed.params["rows"] == 16 and calls == ["factory", "07"]
+      file = click.Option(["--input"], type=click.File(), default="/etc/hosts", show_default=True)
+      assert "/etc/hosts" in file.get_help_record(ctx)[1]
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      opt = click.Option(["--count"], type=int, default="many")
+      cmd = click.Command("read", params=[opt])
+      result = CliRunner().invoke(cmd, [])
+      assert result.exit_code == 2 and "--count" in result.output
+      with cmd.make_context("read", ["--count", "5"]) as ctx:
+          assert ctx.params["count"] == 5
+    next:
+      # https://github.com/pallets/click/commit/280827938a505b2a380ee96b16d2f431605bad83
+      - request: >
+          We give each callable default object a label with __str__.
+          Show that label in help without running the factory. Keep the
+          dynamic placeholder for ordinary functions.
+        check: |
+          import click
+          class Budget:
+              def __str__(self):
+                  return "current quota"
+              def __call__(self):
+                  raise AssertionError("help ran the factory")
+          ctx = click.Context(click.Command("read"))
+          for default, label in ((Budget(), "current quota"), (lambda: 5, "(dynamic)")):
+              opt = click.Option(["--rows"], default=default, type=int, show_default=True)
+              assert label in opt.get_help_record(ctx)[1]
+
+  - name: click-typed-toggles
+    set: twentieth
+    before: "9ce34f20d2370f2e298268227edf0ffce6b9725f"
+    after: "4fd2fea0db423d242aedcae0a5f664efe0a93484"
+    tests: tests/test_options.py::test_type_from_flag_value
+    request: >
+      Our CLI generator spells out the type even on flags. Setting
+      type=bool or click.BOOL breaks the usual toggle when is_flag=True.
+      With no flag_value, passing the flag should invert its default
+      before conversion. This also needs to work for a string parameter.
+      Respect a flag_value supplied by the caller.
+    example: |
+      import click
+      flag = click.Option(["--audit"], is_flag=True)
+      with click.Command("sync", params=[flag]).make_context("sync", ["--audit"]) as ctx:
+          assert ctx.params["audit"] is True
+    check: |
+      import click
+      for kind in (bool, click.BOOL):
+          for default in (True, False):
+              def show(ctx, param, value):
+                  return "on" if value else "off"
+              flag = click.Option(["--audit"], is_flag=True, type=kind,
+                                  default=default, callback=show)
+              cmd = click.Command("sync", params=[flag])
+              for args, expected in ((["--audit"], not default), ([], default)):
+                  with cmd.make_context("sync", args) as ctx:
+                      assert ctx.params["audit"] == ("on" if expected else "off")
+      flag = click.Option(["--preview"], is_flag=True, type=str)
+      with click.Command("sync", params=[flag]).make_context("sync", ["--preview"]) as ctx:
+          assert ctx.params["preview"] == "True"
+    preserve: |
+      import click
+      class Delayed:
+          def __bool__(self):
+              raise AssertionError("tested a non-flag default for truth")
+      opt = click.Option(["--scope"], default=Delayed(), type=str)
+      flag = click.Option(["--level"], is_flag=True, flag_value=0, type=int)
+      cmd = click.Command("sync", params=[opt, flag])
+      with cmd.make_context("sync", ["--scope", "all", "--level"]) as ctx:
+          assert ctx.params == {"scope": "all", "level": 0}
+
+  - name: click-fallback-channel
+    set: twentieth
+    before: "6a1c0d077311f180b356965914e2de5b9e0fdb44"
+    after: "1c20dc6e724cd5625faaa17b715ba928d44c08bf"
+    tests: tests/test_defaults.py
+    request: >
+      Several switches feed one channel parameter. If the first switch
+      has no default, use the first sibling that supplies one. Keep
+      explicit choices, including an explicit None, and pass None to the
+      command when the whole group has no value.
+    example: |
+      import click
+      flags = [click.Option(["--chat", "channel"], flag_value="chat"),
+               click.Option(["--mail", "channel"], flag_value="mail", default=True)]
+      with click.Command("send", params=flags).make_context("send", ["--chat"]) as ctx:
+          assert ctx.params["channel"] == "chat"
+    check: |
+      import click
+      def command(channel):
+          return channel
+      chat = click.Option(["--chat", "channel"], flag_value="chat")
+      mail = click.Option(["--mail", "channel"], flag_value="mail", default=True)
+      page = click.Option(["--page", "channel"], flag_value="page", default=True)
+      for flags, expected in [
+          ([chat, mail], "mail"),
+          ([mail, chat], "mail"),
+          ([chat, mail, page], "mail"),
+          ([chat, page, mail], "page"),
+      ]:
+          cmd = click.Command("send", params=flags, callback=command)
+          assert cmd.main([], standalone_mode=False) == expected
+          assert cmd.main(["--chat"], standalone_mode=False) == "chat"
+    preserve: |
+      import click
+      first = click.Option(["--chat", "channel"], flag_value="chat")
+      second = click.Option(["--mail", "channel"], flag_value="mail")
+      empty = click.Option(["--page", "channel"], flag_value="page", default=None)
+      fallback = click.Option(["--log", "channel"], flag_value="log", default=True)
+      for flags, chosen in (([first, second], "mail"), ([empty, fallback], "log")):
+          cmd = click.Command("send", params=flags, callback=lambda channel: channel)
+          assert cmd.main([], standalone_mode=False) is None
+          assert cmd.main(["--" + chosen], standalone_mode=False) == chosen

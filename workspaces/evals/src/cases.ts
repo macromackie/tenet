@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { freeze, type Snapshot } from "@tenet/cli/git";
 import { startingContracts } from "@tenet/cli/cli";
+import { isContractPath, parseContract } from "@tenet/cli/contracts";
 import type { Expected } from "./grade.ts";
 
 export type Files = Record<string, string>;
@@ -43,6 +44,18 @@ export function starterFiles(moduleMap?: string): Files {
   return Object.fromEntries(
     Object.entries(startingContracts(moduleMap)).map(([name, text]) => [`.contracts/${name}.md`, text]),
   );
+}
+
+// Use the CLI's matcher. An editor can only act on rules for files it can change.
+export function authorRules(files: Files, paths: string[]) {
+  const rules = [];
+  for (const [path, source] of Object.entries(files)) {
+    if (!isContractPath(path)) continue;
+    const rule = parseContract(path, source);
+    if (!rule || typeof rule === "string") throw new Error(`Invalid contract ${path}: ${rule}`);
+    if (paths.some(rule.governs)) rules.push(rule);
+  }
+  return rules;
 }
 
 export function changed(before: Files, after: Files) {

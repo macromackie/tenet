@@ -104,7 +104,7 @@ export async function stability(
       once,
     );
     const issues = graded.decisions
-      .filter((d) => d.index === 0 && matches(d))
+      .filter((d) => d.index === 0 && d.direct && matches(d))
       .map((d) => visible[d.number]!.issue);
     const reviewIncomplete = status === 2 || unfinished.length > 0;
     const incomplete = reviewIncomplete || graded.errors.length > 0;

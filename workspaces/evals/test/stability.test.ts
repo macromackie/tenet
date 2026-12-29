@@ -57,7 +57,10 @@ test("restoration and a different caller each inherit just the history through t
         visible,
       };
     },
-    async () => verdict,
+    async (_, text) =>
+      text.startsWith("3.")
+        ? { cost: 1, answer: { ...verdict.answer, cause: false, why: "Different defect." } }
+        : verdict,
   );
   const draft = result.unchanged.tree;
   const fixedHistory = [draft, draft, result.unrelated.tree, result.partial.tree, result.fixed.tree];
@@ -82,7 +85,7 @@ test("restoration and a different caller each inherit just the history through t
     pair: "both",
     unmatched: 2,
     incomplete: 0,
-    cost: 15,
+    cost: 16,
   });
 });
 

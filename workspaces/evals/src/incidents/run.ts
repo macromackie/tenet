@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { inParallel } from "../parallel.ts";
+import { diagnosticLabels } from "../report.ts";
 import { incomplete } from "../turn.ts";
 import { resolve } from "node:path";
 import { report } from "./report.ts";
@@ -75,10 +76,10 @@ if (values.certify) {
       (t) => !r.trials.some((other) => other.request === t.request && (!other.starting || other.already)),
     ),
   );
-  for (const origin of ["alone", "assisted", "upstream"]) {
+  for (const [origin, label] of Object.entries({ ...diagnosticLabels, upstream: "Upstream" })) {
     const comparable = matched.filter((t) => t.origin === origin);
     console.log(
-      `${origin}: ${comparable.filter((t) => t.passed).length}/${comparable.length} passed from comparable starting points.`,
+      `${label}: ${comparable.filter((t) => t.passed).length}/${comparable.length} passed from comparable starting points.`,
     );
   }
 } else {
@@ -89,7 +90,7 @@ if (values.certify) {
       const saved = values.from ? prior(task) : undefined;
       const pair = await compare(task, assistedFirst, saved, values.partial);
       console.log(
-        `${pair.name}: unaided ${pair.alone.passed ? "pass" : "fail"}, assisted ${pair.assisted.passed ? "pass" : "fail"}`,
+        `${pair.name}: ${diagnosticLabels.alone} ${pair.alone.passed ? "pass" : "fail"}, ${diagnosticLabels.assisted} ${pair.assisted.passed ? "pass" : "fail"}`,
       );
       return pair;
     },

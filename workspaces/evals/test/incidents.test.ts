@@ -80,9 +80,21 @@ test("replay requires matching source, requests, checks and complete results", (
 });
 
 test("replaying a patch can only replace existing Python files and leaves the base intact", () => {
-  const base = { "pkg/main.py": "before", "pkg/data.txt": "data", "pkg/main_test.pyi": "test" };
+  const base = {
+    "pkg/main.py": "before",
+    "pkg/data.txt": "data",
+    "pkg/main_test.pyi": "test",
+    "tests/helpers.py": "fixture",
+  };
   expect(restore(base, { "pkg/main.py": "after" })).toEqual({ ...base, "pkg/main.py": "after" });
-  for (const path of ["../main.py", "pkg/new.py", "pkg/data.txt", "/tmp/main.py", "pkg/main_test.pyi"]) {
+  for (const path of [
+    "../main.py",
+    "pkg/new.py",
+    "pkg/data.txt",
+    "/tmp/main.py",
+    "pkg/main_test.pyi",
+    "tests/helpers.py",
+  ]) {
     expect(() => restore(base, { [path]: "edit" })).toThrow("Invalid source edit");
   }
   expect(base["pkg/main.py"]).toBe("before");

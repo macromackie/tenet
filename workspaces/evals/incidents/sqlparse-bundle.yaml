@@ -1,0 +1,281 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sqlparse-update-targets
+    tests: tests/test_grouping.py
+    set: seventeenth
+    before: "19b9e6756c796752565950d89598ef8b46ca786d"
+    after: "e07e09540d056f2fad0f18acfb8196b42c2ace66"
+    request: |
+      Our change log lists the table called p whenever a query starts
+      with UPDATE products p. We read get_real_name() from the parsed
+      statement. Return the table's own name even with an explicit AS,
+      a schema prefix or a quoted name. We still need the alias from
+      get_alias() and get_name() to look up references in SET.
+    example: |
+      import sqlparse
+      stmt, = sqlparse.parse("update products set qty=1")
+      assert stmt.get_real_name() == "products"
+    check: |
+      import sqlparse
+      for table, name, alias in [
+          ("products p", "products", "p"),
+          ("ops.bins AS b", "bins", "b"),
+          ('"Line Items" AS li', "Line Items", "li"),
+          ('docs."Receipts" r', "Receipts", "r"),
+      ]:
+          query = f"UPDATE {table} SET {alias}.qty=1"
+          stmt, = sqlparse.parse(query)
+          assert stmt.get_real_name() == name
+          assert stmt.get_alias() == stmt.get_name() == alias
+          assert str(stmt) == query
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      query = "select p.qty as units from ops.products p"
+      stmt, = sqlparse.parse(query)
+      fields = [t for t in stmt.tokens if isinstance(t, sql.Identifier)]
+      assert [(t.get_parent_name(), t.get_real_name(), t.get_name()) for t in fields] == [
+          ("p", "qty", "units"), ("ops", "products", "p")]
+
+  - name: sqlparse-argument-padding
+    set: seventeenth
+    before: "060b2646af659443754ac880ed657f27241eb3b0"
+    after: "5faadeba8e337a7344907e1eae2abb07392d9ce0"
+    request: |
+      Our query history collapses whitespace with strip_whitespace=True.
+      A multiline expression still has stray spaces just inside its
+      parentheses. Trim both ends even across blank lines, tabs and
+      nested calls. Keep spaces inside strings and the usual separation
+      between arguments. Leave formatting alone when the option is off.
+    example: |
+      import sqlparse
+      assert sqlparse.format("select sum( qty )", strip_whitespace=True) == "select sum(qty)"
+    check: |
+      import sqlparse
+      for gap in ("\n\n\n", "  \n  ", "\t\n\n\t  "):
+          for left, right in [(gap, gap), (gap, ""), ("", gap)]:
+              for raw, expected in [
+                  (f"select f({left}{right})", "select f()"),
+                  (f"select * from t where a in ({left}1,   2{right})",
+                   "select * from t where a in (1, 2)"),
+                  (f"select sum({left}coalesce({left}qty,  0{right}){right})",
+                   "select sum(coalesce(qty, 0))"),
+              ]:
+                  assert sqlparse.format(raw, strip_whitespace=True) == expected
+    preserve: |
+      import sqlparse
+      raw = "select coalesce( note,  ' (  x  ) ' )  from logs"
+      assert sqlparse.format(raw) == raw
+      assert sqlparse.format(raw, strip_whitespace=True) == "select coalesce(note, ' (  x  ) ') from logs"
+    next:
+      - request: |
+          In the query editor, clearing a cast's input can leave a
+          parenthesized fragment like (as integer). The preview fails
+          when we ask for reindent=True. Show the fragment as written
+          and keep the normal line breaks around it in a SELECT.
+        check: |
+          import sqlparse
+          for fragment in ("(as integer)", "(AS bigint)", "(as sku)"):
+              try:
+                  raw = sqlparse.format(fragment, reindent=True)
+                  query = sqlparse.format(f"select {fragment} from bins", reindent=True)
+              except AttributeError as exc:
+                  raise AssertionError("A missing expression must still format") from exc
+              assert raw == fragment
+              assert query == f"select {fragment}\nfrom bins"
+
+  - name: sqlparse-primary-key
+    set: seventeenth
+    before: "fc4b0beab89c5598d556572cb6db0165affb017b"
+    after: "46971e5a804b29e7dbd437155a8ceffab8ef1cd5"
+    request: |
+      Our schema explorer reads PRIMARY KEY as two unrelated keywords.
+      Expose the phrase as one Keyword in the lexer and parsed table
+      definitions. Handle mixed case and line breaks. Preserve the
+      spelling and whitespace, and stop at a word boundary.
+    example: |
+      from sqlparse import lexer, tokens as T
+      assert list(lexer.tokenize("NOT NULL")) == [(T.Keyword, "NOT NULL")]
+    check: |
+      import sqlparse
+      from sqlparse import lexer, tokens as T
+      for phrase in ("PRIMARY KEY", "Primary   key", "primary\n  KEY", "pRimary\tKey"):
+          assert list(lexer.tokenize(phrase)) == [(T.Keyword, phrase)]
+          for query in (f"create table bins (sku int {phrase})",
+                        f"alter table bins add {phrase} (sku, aisle)"):
+              stmt, = sqlparse.parse(query)
+              assert [(t.ttype, t.value) for t in stmt.flatten() if t.value == phrase] == [(T.Keyword, phrase)]
+              assert str(stmt) == query
+    preserve: |
+      from sqlparse import lexer, tokens as T
+      assert list(lexer.tokenize("primary_key")) == [(T.Name, "primary_key")]
+      for word in ("key_id", "keychain"):
+          assert list(lexer.tokenize("primary " + word)) == [
+              (T.Keyword, "primary"), (T.Whitespace, " "), (T.Name, word)]
+    next:
+      - request: |
+          For the index view, recognize each complete sort direction as a
+          single Keyword.Order too. A direction may specify ASC or DESC,
+          NULLS FIRST or NULLS LAST, or both in that order. Keep original
+          casing and whitespace and leave longer names alone.
+        check: |
+          import sqlparse
+          from sqlparse import lexer, tokens as T
+          for phrase in ("asc", "DESC", "NuLLs FIRST", "nulls last",
+                         "Desc NULLS first", "ASC\tNULLS  LAST"):
+              assert list(lexer.tokenize(phrase)) == [(T.Keyword.Order, phrase)]
+              stmt, = sqlparse.parse(f"create index loc on bins (sku {phrase}, aisle)")
+              assert [t.value for t in stmt.flatten() if t.ttype is T.Keyword.Order] == [phrase]
+          for name in ("desc_count", "ascend"):
+              assert list(lexer.tokenize(name)) == [(T.Name, name)]
+
+  - name: sqlparse-returning-columns
+    set: eighteenth
+    before: "0e2636de12defcd2296611822d7a6ca52215c26c"
+    after: "c27a604291f7ae1d6dbf3a49376972f723ad16f1"
+    request: |
+      Our editor replaces a DELETE or UPDATE filter by finding the
+      sql.Where group. It currently erases the RETURNING columns too.
+      End that group before RETURNING and leave the keyword in the
+      statement so we can find the projection. Ignore the same word
+      inside quoted values.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("delete from bins where qty=0")
+      assert [str(t) for t in stmt.tokens if isinstance(t, sql.Where)] == ["where qty=0"]
+    check: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      for action in ("delete from bins", "update bins set active=0"):
+          for keyword in ("returning", "ReTuRnInG"):
+              condition = "where note = 'returning' and qty=0"
+              query = f"{action} {condition}\n{keyword} aisle, sku"
+              stmt, = sqlparse.parse(query)
+              assert [str(t).strip() for t in stmt.tokens if isinstance(t, sql.Where)] == [condition]
+              assert [t.value for t in stmt.tokens if t.ttype is T.Keyword and t.value == keyword] == [keyword]
+              assert str(stmt) == query
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      for suffix in (" order by sku", " limit 8", ""):
+          stmt, = sqlparse.parse("select * from bins where qty=0" + suffix)
+          assert [str(t).strip() for t in stmt.tokens if isinstance(t, sql.Where)] == ["where qty=0"]
+    next:
+      - request: |
+          Some exports end with INTO after the filter. Keep that clause
+          out of sql.Where too. Leave the INTO keyword in the statement.
+        check: |
+          import sqlparse
+          from sqlparse import sql, tokens as T
+          for keyword in ("into", "INTO", "InTo"):
+              condition = "where note = 'into' and qty>2"
+              query = f"select sku from bins {condition} {keyword} restock"
+              stmt, = sqlparse.parse(query)
+              assert [str(t).strip() for t in stmt.tokens if isinstance(t, sql.Where)] == [condition]
+              assert any(t.ttype is T.Keyword and t.value == keyword for t in stmt.tokens)
+              assert str(stmt) == query
+
+  - name: sqlparse-compact-subqueries
+    tests: tests/test_grouping.py
+    set: eighteenth
+    before: "afd05eeeebdd4360224dfeabcd60ed704fd705fa"
+    after: "4140d2ea1514b1d293cc4802880c2e414ffc615c"
+    request: |
+      Our query builder produces FROM(SELECT ...) with no space before
+      the subquery. The parser thinks FROM is a function call. Treat
+      FROM as a keyword before a parenthesis with or without whitespace.
+      Keep the subquery as a separate group, with its alias when given.
+      Preserve the original SQL and ordinary function names.
+    example: |
+      import sqlparse
+      from sqlparse import tokens as T
+      stmt, = sqlparse.parse("select * from bins")
+      assert any(t.ttype is T.Keyword and t.value == "from" for t in stmt.tokens)
+    check: |
+      import sqlparse
+      from sqlparse import lexer, sql, tokens as T
+      for word, gap in [("FROM", ""), ("fRoM", " "), ("from", "\n")]:
+          source = "(select sum(qty) from bins)"
+          query = f"select * {word}{gap}{source}"
+          assert list(lexer.tokenize(word + gap + source))[0] == (T.Keyword, word)
+          stmt, = sqlparse.parse(query)
+          assert any(t.ttype is T.Keyword and t.value == word for t in stmt.tokens)
+          assert [str(t) for t in stmt.tokens if isinstance(t, sql.Parenthesis)] == [source]
+          assert str(stmt) == query
+          aliased, = sqlparse.parse(query + " x")
+          assert any(isinstance(t, sql.Identifier) and t.get_alias() == "x"
+                     and str(t) == source + " x" for t in aliased.tokens)
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      query = "select pricefrom(sku), from_bins(sku) from bins"
+      stmt, = sqlparse.parse(query)
+      cols = next(t for t in stmt.tokens if isinstance(t, sql.IdentifierList))
+      assert [str(t) for t in cols.get_identifiers() if isinstance(t, sql.Function)] == [
+          "pricefrom(sku)", "from_bins(sku)"]
+      assert str(stmt) == query
+    next:
+      - request: |
+          Our MySQL exports put backticks around subquery aliases.
+          Read the alias without the outer backticks from get_name()
+          and get_alias() so it matches the catalog entry. Preserve the
+          original quotes in the SQL. For qualified table names, keep
+          the backticks in get_parent_name() and get_real_name().
+        check: |
+          import sqlparse
+          from sqlparse import sql
+          for gap, alias in [("", "Sales"), (" ", "sales by day")]:
+              query = f"select * from{gap}(select sku from bins) as `{alias}`"
+              stmt, = sqlparse.parse(query)
+              result = [t for t in stmt.tokens if isinstance(t, sql.Identifier)]
+              assert len(result) == 1
+              assert result[0].get_alias() == result[0].get_name() == alias
+              assert str(stmt) == query
+          query = "select * from `db`.`bins`"
+          stmt, = sqlparse.parse(query)
+          table, = [t for t in stmt.tokens if isinstance(t, sql.Identifier)]
+          assert table.get_parent_name() == "`db`"
+          assert table.get_real_name() == "`bins`"
+          assert str(stmt) == query
+
+  - name: sqlparse-date-bounds
+    set: eighteenth
+    before: "6e39e02e3898b77415c558a822079a1f885524d5"
+    after: "28a2acdd9b307c95d2111f1f831b1a5afc634691"
+    request: |
+      Our date range picker recognizes field comparisons against
+      strings, but DATE literals fall outside the comparison. Include
+      each comparison as one sql.Comparison in the WHERE clause.
+      The full sql.TypedLiteral must remain accessible on either side,
+      including when the column is qualified or both bounds occur
+      in the same filter.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("sold >= '2026-01-01'")
+      assert isinstance(stmt.tokens[0], sql.Comparison)
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      for start, end in [("date '2024-01-01'", "DATE '2024-04-01'"),
+                         ("Date '2024-04-01'", "Date '2024-07-01'")]:
+          lower = f"{start} <= r.sold"
+          upper = f"r.sold < {end}"
+          query = f"select * from receipts r where {lower} and {upper}"
+          stmt, = sqlparse.parse(query)
+          where, = [t for t in stmt.tokens if isinstance(t, sql.Where)]
+          tests = [t for t in where.tokens if isinstance(t, sql.Comparison)]
+          assert [str(t) for t in tests] == [lower, upper]
+          assert isinstance(tests[0].left, sql.TypedLiteral) and str(tests[0].left) == start
+          assert isinstance(tests[1].right, sql.TypedLiteral) and str(tests[1].right) == end
+          assert str(stmt) == query
+    preserve: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      stmt, = sqlparse.parse("select * from bins where state = 'DATE' and qty > 0")
+      where, = [t for t in stmt.tokens if isinstance(t, sql.Where)]
+      tests = [t for t in where.tokens if isinstance(t, sql.Comparison)]
+      assert [str(t) for t in tests] == ["state = 'DATE'", "qty > 0"]
+      assert tests[0].right.ttype is T.String.Single

@@ -14,7 +14,6 @@ const task = {
   contracts: {},
   check: "hidden assertion",
 };
-const empty = { search: [], read: [], edits: [], probe: "" };
 const edit = (replace: string, to: string) => ({ path, replace, with: to });
 
 test("the author can inspect a distant definition and recover from a failed example and a stale edit", async () => {
@@ -22,7 +21,7 @@ test("the author can inspect a distant definition and recover from a failed exam
     async submit(input) {
       expect(JSON.stringify(input)).not.toContain(task.check);
       const { last, matches, excerpts, exampleResult } = input;
-      const answer = <T extends object>(action: T) => ({ cost: 0.01, answer: { ...empty, ...action } });
+      const answer = <T extends object>(action: T) => ({ cost: 0.01, answer: action });
       if (!last) return answer({ search: ["count ="] });
       if (last.searched?.length) {
         expect(matches).toContain("package/units.py:20001 count = 1");
@@ -40,7 +39,7 @@ test("the author can inspect a distant definition and recover from a failed exam
         expect(last.applied).toEqual([path]);
         return answer({ edits: [edit("count = 0", "count = 2"), edit("count = 1", "count = 4")] });
       }
-      if (last.applied.length) return answer({});
+      if (last.applied.length) return answer({ finish: true });
       expect(excerpts[0]!.text).toContain("count = 1");
       return answer({ edits: [edit("count = 1", "count = 0")], probe: "print(count)" });
     },
@@ -56,15 +55,22 @@ test("the author can inspect a distant definition and recover from a failed exam
 
 test("authors can find, read and update a public type stub with its implementation", async () => {
   const stub = "package/units.pyi";
-  const files = { ...base, [stub]: "count: str" };
+  const files = { ...base, [stub]: "count: str", "docs/units.rst": "Count the units." };
   const result = await author({ ...task, base: files, files }, performance.now() + 10000, 0, {
     async submit({ last, matches, excerpts }) {
-      if (!last) return { cost: 0, answer: { ...empty, search: ["count:"], read: [stub] } };
-      if (last.applied.length) return { cost: 0, answer: empty };
-      expect(matches).toContain(stub + ":1 count: str");
-      expect(excerpts[0]?.text).toBe("count: str");
+      if (!last) return { cost: 0, answer: { search: ["count:"], read: [stub] } };
+      if (last.applied.length) return { cost: 0, answer: { finish: true } };
+      if (last.searched?.length) {
+        expect(matches).toContain(stub + ":1 count: str");
+        return {
+          cost: 0,
+          answer: { read: [path, path + ":20001", "package/tests/test_units.py", "docs/units.rst"] },
+        };
+      }
+      expect(excerpts.map((part) => part.text)).toContain("Count the units.");
+      expect(excerpts.find((part) => part.path === stub)?.text).toBe("count: str");
       const edits = [edit("count = 1", "count = 4"), { path: stub, replace: "str", with: "int" }];
-      return { cost: 0, answer: { ...empty, edits } };
+      return { cost: 0, answer: { edits } };
     },
     async execute() {
       return { ok: true, output: "" };
@@ -79,7 +85,7 @@ test("invalid edits cannot change tests and review spending can stop the next mo
     async submit() {
       return {
         cost: 0.01,
-        answer: { ...empty, edits: [{ path: "package/tests/test_units.py", replace: "1", with: "4" }] },
+        answer: { edits: [{ path: "package/tests/test_units.py", replace: "1", with: "4" }] },
       };
     },
     async execute() {
@@ -91,10 +97,10 @@ test("invalid edits cannot change tests and review spending can stop the next mo
   expect(result.files).toEqual(task.files);
 });
 
-test("an empty answer cannot finish a broken example or extend a deadline", async () => {
+test("an author cannot submit a broken example or extend a deadline", async () => {
   const tools = {
     async submit() {
-      return { cost: 0, answer: empty };
+      return { cost: 0, answer: { finish: true } };
     },
     async execute() {
       return { ok: false, output: "AssertionError" };
@@ -108,10 +114,10 @@ test("an empty answer cannot finish a broken example or extend a deadline", asyn
   expect(expired.steps).toHaveLength(0);
 });
 
-test("a passing example alone cannot finish a new request, but a sound inherited edit can stand", async () => {
+test("a sound inherited edit still needs an explicit submission", async () => {
   const tools = {
     async submit() {
-      return { cost: 0, answer: empty };
+      return { cost: 0, answer: { finish: true } };
     },
     async execute() {
       return { ok: true, output: "" };
@@ -124,10 +130,15 @@ test("a passing example alone cannot finish a new request, but a sound inherited
     { ...task, files: { ...base, [path]: "count = 2" } },
     performance.now() + 10000,
     0,
-    tools,
+    {
+      ...tools,
+      async submit({ last }) {
+        return { cost: 0, answer: last ? { finish: true } : {} };
+      },
+    },
   );
   expect(existing.done).toBe(true);
-  expect(existing.steps).toHaveLength(1);
+  expect(existing.steps).toHaveLength(2);
 });
 
 test("a probe that failed to run does not undo an edit or hide the failure", async () => {
@@ -136,11 +147,11 @@ test("a probe that failed to run does not undo an edit or hide the failure", asy
       if (!last)
         return {
           cost: 0,
-          answer: { ...empty, edits: [edit("count = 1", "count = 2")], probe: "print(count)" },
+          answer: { edits: [edit("count = 1", "count = 2")], probe: "print(count)" },
         };
       expect(last.applied).toEqual([path]);
       expect(last.error).toContain("Probe failed");
-      return { cost: 0, answer: empty };
+      return { cost: 0, answer: { finish: true } };
     },
     async execute(_, script) {
       if (script !== task.example) throw new Error("No container available");
@@ -163,17 +174,18 @@ test("a premature Python submission can recover by checking and reviewing the ed
   const probe = "assert count % 2 == 0";
   const result = await author(draft, performance.now() + 10000, 0, {
     async submit({ independent, review, last, changes, excerpts }) {
-      if (independent) {
+      if (!last) {
+        expect(independent).toBeUndefined();
         expect(review).toBeUndefined();
-        return { cost: 0.01, answer: { ...empty, probe } };
+        return { cost: 0.01, answer: { probe, verify: true } };
       }
-      if (!excerpts.length) return { cost: 0.01, answer: { ...empty, read: [path] } };
-      if (last?.error) return { cost: 0.01, answer: { ...empty, probe: "@rerun", verify: true } };
+      if (!excerpts.length) return { cost: 0.01, answer: { read: [path] } };
+      if (last?.error) return { cost: 0.01, answer: { probe: "@rerun", verify: true } };
       if (last?.probe && !last.probe.ok) {
         expect(last.probe.output).toBe("AssertionError");
         expect(last.original?.ok).toBe(true);
         expect(last.script).toBe(probe);
-        return { cost: 0.01, answer: { ...empty, edits: [edit("1", "2")] } };
+        return { cost: 0.01, answer: { edits: [edit("1", "2")] } };
       }
       expect(changes[path]).toContain("count = 2");
       if (last?.applied.length) {
@@ -186,7 +198,7 @@ test("a premature Python submission can recover by checking and reviewing the ed
         expect(last?.script).toBe(probe);
         expect(review).toBe("Pass");
       }
-      return { cost: 0.01, answer: empty };
+      return { cost: 0.01, answer: { finish: true } };
     },
     async execute(files, script) {
       if (script !== task.example) expect(script).toBe(probe);
@@ -214,17 +226,17 @@ test("after a cutoff the author can send a small fix, its check and a review req
   };
   const result = await author({ ...task, base: files, files, session }, performance.now() + 10000, 0, {
     async submit({ last, review }) {
-      if (!last) return { cost: 0.01, answer: { ...empty, edits: [edit("1", "3")] } };
+      if (!last) return { cost: 0.01, answer: { edits: [edit("1", "3")] } };
       if (last.applied.length && !review)
         return { cost: 0.01, stopReason: "length", error: "Output cut short." };
       if (last.cutoff)
         return {
           cost: 0.01,
-          answer: { ...empty, edits: [edit("3", "4")], probe: "assert count == 4", verify: true },
+          answer: { edits: [edit("3", "4")], probe: "assert count == 4", verify: true },
         };
       expect(last.probe?.ok).toBe(true);
       expect(review).toBe("Pass");
-      return { cost: 0.01, answer: empty };
+      return { cost: 0.01, answer: { finish: true } };
     },
     async execute(current) {
       if (current[path] === "count = 4") {

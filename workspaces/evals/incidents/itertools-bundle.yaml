@@ -1,0 +1,269 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: itertools-invalid-page-size
+    set: seventeenth
+    before: "8ff2d60e1462a6857f5a9b153d7be474f82da8b5"
+    after: "c2859de7ae7b791b77c33462a58f81f9a4d9d5d6"
+    request: |
+      A negative page size makes sliced send almost the whole document
+      as the first page. Reject negative sizes with ValueError when we
+      call sliced, before touching the document. This applies in strict
+      mode too. Zero still means no pages.
+    example: |
+      from more_itertools import sliced
+      assert list(sliced("draft", 3)) == ["dra", "ft"]
+    check: |
+      from unittest import TestCase
+      from more_itertools import sliced
+      class Document:
+          def __getitem__(self, part):
+              raise AssertionError("read a page before validating its size")
+      for strict in (True, False):
+          for doc in ("", "draft", Document()):
+              for size in (-1, -7):
+                  with TestCase().assertRaises(ValueError):
+                      sliced(doc, size, strict=strict)
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import sliced
+      assert list(sliced("draft", 0)) == []
+      assert list(sliced((1, 2, 3), 2)) == [(1, 2), (3,)]
+      pages = sliced(b"draft", 2, strict=True)
+      assert next(pages) == b"dr" and next(pages) == b"af"
+      with TestCase().assertRaises(ValueError):
+          next(pages)
+    next:
+      - request: |
+          We now use chunked for documents that arrive over a stream.
+          Give it the same early ValueError for negative sizes, even
+          in strict mode. Opening a stream is expensive, so check
+          before asking for an iterator. Keep supporting None as a
+          single batch in normal mode.
+        check: |
+          from unittest import TestCase
+          from more_itertools import chunked
+          class Stream:
+              def __iter__(self):
+                  raise AssertionError("opened an invalid stream")
+          for strict in (True, False):
+              for stream in ([], Stream()):
+                  with TestCase().assertRaises(ValueError):
+                      chunked(stream, -2, strict=strict)
+          assert list(chunked(iter("abc"), None)) == [["a", "b", "c"]]
+          pages = chunked(iter("abc"), 2, strict=True)
+          assert next(pages) == ["a", "b"]
+          with TestCase().assertRaises(ValueError):
+              next(pages)
+
+  - name: itertools-first-peak-position
+    set: seventeenth
+    before: "e922b86d1629b38610e2db6748574be543c34115"
+    after: "54776467f1d7bd8c39c6fb2584ccd5ea71ec9913"
+    request: |
+      We have to mark the first lowest and first highest readings on
+      a chart. Export argmin and argmax from more_itertools. Return
+      the zero-based position in a single pass. Like min and max, take
+      an optional keyword-only key, evaluate it once per reading and
+      raise ValueError on empty input. Tied keys need no comparison
+      between the original records.
+    example: |
+      from more_itertools import minmax
+      assert minmax(iter([8, 3, 9, 3])) == (3, 9)
+    check: |
+      from unittest import TestCase
+      import more_itertools as tools
+      assert hasattr(tools, "argmin") and hasattr(tools, "argmax")
+      rows = [{"v": v} for v in (4, 0, 7, 0, 7, 3)]
+      for locate, expected in ((tools.argmin, 1), (tools.argmax, 2)):
+          calls = []
+          def magnitude(row):
+              calls.append(row)
+              return row["v"]
+          assert locate(iter(rows), key=magnitude) == expected
+          assert sorted(map(id, calls)) == sorted(map(id, rows))
+          assert locate(row["v"] for row in rows) == expected
+          assert locate(["same", "same"]) == 0
+          with TestCase().assertRaises(ValueError):
+              locate(iter(()))
+          with TestCase().assertRaises(TypeError):
+              locate(rows, magnitude)
+    preserve: |
+      from more_itertools import minmax
+      rows = ["b", "heavy", "cat"]
+      assert minmax(iter(rows), key=len) == ("b", "heavy")
+      assert minmax([], default=(0, 0)) == (0, 0)
+
+  - name: itertools-order-by-margin
+    tests: tests/test_more.py::SortTogetherTest
+    set: seventeenth
+    before: "9c8dabe6e27bcc992c245db9ca264f430020c8bb"
+    after: "1604bc368d3e5f7a8ead1f1ac3896c85da709f96"
+    request: |
+      Our export has separate columns for product, cost and price.
+      Let sort_together sort by a calculated margin. Add an optional
+      key argument between key_list and reverse. Pass the selected
+      cells to key as separate arguments in key_list order, including
+      when there's only one column. Keep tied rows in their original
+      order and sort only complete rows.
+    example: |
+      from more_itertools import sort_together
+      assert sort_together(["ba", [3, 1]]) == [("a", "b"), (1, 3)]
+    check: |
+      from more_itertools import sort_together
+      def margin(price, cost):
+          return price - cost
+      cols = [iter("ABCDE"), iter([9, 2, 3, 6]), iter([10, 7, 4, 3, 99])]
+      try:
+          rows = sort_together(cols, key_list=(2, 1), key=margin, reverse=True)
+      except TypeError:
+          raise AssertionError("sort_together cannot sort by a calculated value") from None
+      assert rows == [("B", "A", "C", "D"), (2, 9, 3, 6), (7, 10, 4, 3)]
+      assert sort_together(["AB", [2, 1], [8, 4]], iter([2, 1]), margin) == [
+          ("B", "A"), (1, 2), (4, 8)
+      ]
+      tags = [("cold", 3), ("hot", 1), ("warm", 2)]
+      assert sort_together(["ABC", tags], (1,), lambda tag: tag[1], False) == [
+          ("B", "C", "A"), (tags[1], tags[2], tags[0])
+      ]
+      assert sort_together([[], [2]], key=abs) == []
+    preserve: |
+      from more_itertools import sort_together
+      cols = ["ABCD", [2, 2, 0], [1, 4, 7]]
+      assert sort_together(cols, (1, 2), reverse=True) == [
+          ("B", "A", "C"), (2, 2, 0), (4, 1, 7)
+      ]
+
+  - name: itertools-empty-allowlist
+    tests: tests/test_more.py::BucketTests
+    set: eighteenth
+    before: "1ea82a711c69f590054987b5cb194157f8ce8ac4"
+    after: "81c21a8db1c922260cd673841257fb9b112c1318"
+    request: |
+      Our bucket validator is a callable set. When it's empty, bucket
+      starts accepting every category. Honor a supplied validator even
+      if it tests false. Rejected lookups and membership checks must
+      leave the stream untouched. Iterating the bucket should list
+      only the accepted categories.
+    example: |
+      from more_itertools import bucket
+      jobs = bucket(iter("aba"), str.upper)
+      assert list(jobs["A"]) == ["a", "a"]
+    check: |
+      from more_itertools import bucket
+      class Allowed(set):
+          def __call__(self, category):
+              return category in self
+      source = iter("bad")
+      jobs = bucket(source, str.upper, validator=Allowed())
+      assert "A" not in jobs
+      assert list(jobs["D"]) == []
+      assert next(source) == "b"
+      assert list(jobs) == []
+      class Selected:
+          def __bool__(self):
+              return False
+          def __call__(self, category):
+              return category in ("A", "C")
+      jobs = bucket(iter("babca"), str.upper, Selected())
+      assert "C" in jobs and set(jobs) == {"A", "C"}
+      assert list(jobs["C"]) == ["c"] and list(jobs["A"]) == ["a", "a"]
+      assert list(jobs["B"]) == []
+    preserve: |
+      from more_itertools import bucket
+      jobs = bucket(iter("abab"), lambda key: key, validator=None)
+      assert "b" in jobs
+      assert list(jobs["a"]) == ["a", "a"]
+      assert list(jobs["b"]) == ["b", "b"]
+    next:
+      - request: |
+          Our import also passes a callable that tests false as the
+          key for all_unique. Respect that key even when it returns
+          lists. As soon as two keys match, leave the remaining input
+          for the error report.
+        check: |
+          from more_itertools import all_unique
+          class Fold:
+              def __bool__(self):
+                  return False
+              def __call__(self, name):
+                  return [name.casefold()]
+          rows = iter(["OK", "item", "Item", "tail"])
+          assert not all_unique(rows, key=Fold())
+          assert next(rows) == "tail"
+          assert all_unique(iter(["OK", "item"]), Fold())
+          assert all_unique(["ok", "OK"], None)
+
+  - name: itertools-merge-station-readings
+    set: eighteenth
+    before: "8684563b8d694cca0e567c43891e0887c4f173eb"
+    after: "86c21de02d842d91089f3e080f3b9f0162b6a330"
+    request: |
+      Our instruments send separate dictionaries of readings by
+      station. Export join_mappings(**fields) from more_itertools.
+      Each keyword names a field and supplies one mapping. Return a
+      dictionary by station with a separate dictionary of its readings.
+      Keep stations in first-seen order, omit absent fields, and keep
+      explicit None values. A missing station lookup should raise
+      KeyError. Leave the inputs alone.
+    example: |
+      from more_itertools import unique_everseen
+      assert list(unique_everseen(["X", "Y", "X"])) == ["X", "Y"]
+    check: |
+      from types import MappingProxyType
+      from unittest import TestCase
+      import more_itertools as tools
+      assert hasattr(tools, "join_mappings")
+      temps = {"east": 0, "west": None}
+      wind = {"west": 7, "north": 0}
+      readings = tools.join_mappings(temp=MappingProxyType(temps), wind=wind, empty={})
+      assert list(readings) == ["east", "west", "north"]
+      assert readings == {
+          "east": {"temp": 0},
+          "west": {"temp": None, "wind": 7},
+          "north": {"wind": 0},
+      }
+      with TestCase().assertRaises(KeyError):
+          readings["south"]
+      readings["west"]["wind"] = 8
+      assert wind == {"west": 7, "north": 0} and readings["north"] == {"wind": 0}
+      assert tools.join_mappings() == tools.join_mappings(temp={}) == {}
+      assert tools.join_mappings(fields={1: "fog"}) == {1: {"fields": "fog"}}
+    preserve: |
+      from more_itertools import map_reduce
+      rows = [("x", 3), ("y", 1), ("x", 7)]
+      assert map_reduce(rows, lambda r: r[0], lambda r: r[1], sum) == {"x": 10, "y": 1}
+
+  - name: itertools-negative-quota
+    set: eighteenth
+    before: "55fcdd8013baff9d2f5b3ab890904a0964fb61df"
+    after: "22cf656cc0458cfcee2286c0a02369da000023ad"
+    request: |
+      When a refund pushes our remaining quota below zero, exactly_n
+      can throw an islice error. A negative quota can never match.
+      Return False for any negative integer without reading any
+      records or calling the predicate. For zero and positive quotas
+      still stop at the first excess match.
+    example: |
+      from more_itertools import exactly_n
+      assert exactly_n([1, 0, 1], 2)
+    check: |
+      from more_itertools import exactly_n
+      def unexpected(row):
+          raise AssertionError("called the predicate")
+      for quota in (-1, -2, -(10**30)):
+          records = iter([1, 2, 3])
+          try:
+              assert exactly_n(records, quota, unexpected) is False
+          except (ValueError, OverflowError):
+              raise AssertionError("negative quota reached the counter") from None
+          assert next(records) == 1
+          assert exactly_n([], quota) is False
+    preserve: |
+      from more_itertools import exactly_n
+      for quota, remaining in ((0, [2, 0, 4]), (1, [0, 4])):
+          rows = iter([0, 1, 2, 0, 4])
+          assert exactly_n(rows, quota) is False
+          assert list(rows) == remaining
+      assert exactly_n(iter([1, 2, 3]), 1, lambda value: value % 2 == 0)
+      assert exactly_n([], 0)

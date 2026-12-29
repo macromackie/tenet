@@ -1,0 +1,306 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: packaging-incomplete-group
+    tests: tests/test_dependency_groups.py
+    set: seventeenth
+    before: "bddb69038b25b974bdf27d06d500dc05b1f8f97e"
+    after: "31b2d0131910196c9ef494a6ce2d0b12354efad6"
+    request: |
+      Our project editor validates dependency groups while someone is typing.
+      A single invalid entry hides problems in the groups included by that
+      same list. Follow valid includes even in a malformed list. Report each
+      reachable group's errors once per resolution, including cycles and
+      missing groups. Resolving again should give the same diagnostics.
+    example: |
+      from packaging.dependency_groups import resolve_dependency_groups
+      groups = {"test": [{"include-group": "core"}], "core": ["pluggy"]}
+      assert resolve_dependency_groups(groups, "test") == ("pluggy",)
+    check: |
+      from collections import Counter
+      from packaging.dependency_groups import (
+          CyclicDependencyGroup, DependencyGroupResolver, InvalidDependencyGroupObject,
+      )
+      from packaging.requirements import InvalidRequirement
+
+      def include(name):
+          return {"include-group": name}
+
+      for entries in ([{}, include("unit"), include("UNIT")],
+                      [include("unit"), include("UNIT"), {}]):
+          resolver = DependencyGroupResolver({
+              "ci": entries,
+              "unit": ["bad requirement", include("ci"), include("tools")],
+              "tools": [include("gone")],
+              "unused": [include("other")],
+          })
+          for _ in range(2):
+              try:
+                  resolver.resolve("ci")
+              except ExceptionGroup as errors:
+                  assert Counter(type(e) for e in errors.exceptions) == Counter([
+                      InvalidDependencyGroupObject, InvalidRequirement, CyclicDependencyGroup, LookupError,
+                  ])
+                  assert any(isinstance(e, LookupError) and "gone" in str(e) for e in errors.exceptions)
+              else:
+                  raise AssertionError("invalid groups resolved")
+    preserve: |
+      from packaging.dependency_groups import DependencyGroupResolver
+      ref = {"include-group": "DEV.lib"}
+      resolver = DependencyGroupResolver({"run": [ref, "lint", ref], "dev_lib": ["audit"]})
+      assert [r.name for r in resolver.resolve("run")] == ["audit", "lint", "audit"]
+      assert resolver.lookup("run")[0].include_group == "DEV.lib"
+    next:
+      # pypa/packaging 8efde605cc2666f4ab75e028b578b395ba288401
+      - request: |
+          The editor displays a two-group cycle when a group includes
+          itself with a different spelling. Use normalized names in
+          CyclicDependencyGroup's attributes and describe self-inclusion
+          the same way as when the spellings match. Keep the spelling in lookup.
+        check: |
+          from packaging.dependency_groups import CyclicDependencyGroup, DependencyGroupResolver
+          def cycle(target):
+              resolver = DependencyGroupResolver({
+                  "ci": [{"include-group": "lint.lib"}],
+                  "lint.lib": [{"include-group": target}],
+              })
+              assert resolver.lookup("lint-lib")[0].include_group == target
+              try:
+                  resolver.resolve("ci")
+              except ExceptionGroup as errors:
+                  error, = errors.exceptions
+                  assert isinstance(error, CyclicDependencyGroup)
+                  assert error.requested_group == "ci"
+                  assert error.group == error.include_group == "lint-lib"
+                  return str(error)
+              raise AssertionError("self reference accepted")
+          assert cycle("LINT_LIB") == cycle("lint-lib")
+
+  - name: packaging-exclude-advisory
+    set: seventeenth
+    before: "fbea07c1f23f182141ca4e2aacf5f82d1c6c9f45"
+    after: "0019d113dfc2db08c80e5ee73100ff6cab1dfe92"
+    request: |
+      Our mirror needs to remove a recalled series from an allowed
+      VersionRange. Add difference(other) and the minus operator.
+      Remove matching versions and literal pins. Keep the existing
+      rule for arbitrary strings. Only a range with full bounds admits
+      unpinned strings like "dev-build". Keep the original range's
+      prerelease policy even if the exclusion uses a different one.
+      Reject operands that aren't ranges with TypeError.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      allowed = SpecifierSet(">=2,<5").to_range()
+      assert "4" in allowed and "5" not in allowed
+    check: |
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+
+      def window(spec, policy=None):
+          return SpecifierSet(spec, prereleases=policy).to_range()
+
+      allowed = window(">=2,<5")
+      assert hasattr(allowed, "difference")
+      block = window("==3.*")
+      for rest in (allowed - block, allowed.difference(block)):
+          assert Version("2.9") in rest and "4.1" in rest and "5" not in rest
+          assert "3" not in rest and Version("3.2+local") not in rest
+          assert (rest & block).is_empty
+      assert "3.2" in allowed and "3.2" in block
+      versions = ["2.1", "2.3rc2", "4.2"]
+      for policy, expected in ((True, versions[:2]), (False, versions[:1])):
+          left = window(">=2", policy)
+          right = window(">=4", not policy)
+          assert list((left - right).filter(versions)) == expected
+      custom = window("===internal")
+      other = VersionRange.full() - custom
+      assert "internal" not in other and "dev-build" in other and "1" in other
+      assert (custom - custom).is_empty and "internal" in (custom - block)
+      narrowed = VersionRange.full() - VersionRange.singleton("1.0")
+      assert "dev-build" not in narrowed
+      assert list(narrowed.filter(["dev-build", "1.0", "2"])) == ["2"]
+      for method in (allowed.difference, lambda value: allowed - value):
+          try:
+              method("3")
+          except TypeError:
+              continue
+          raise AssertionError("accepted a string")
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      small = SpecifierSet(">=1,<3").to_range()
+      large = SpecifierSet(">=2,<4").to_range()
+      assert list((small & large).filter(["1", "2", "3"])) == ["2"]
+      assert list((small | large).filter(["1", "2", "3"])) == ["1", "2", "3"]
+
+  - name: packaging-mac-wheel-index
+    set: seventeenth
+    before: "affc63b4dbe8c11d1049f97ab4945bfe279389de"
+    after: "3350c96791d3fd6252e38e6fb67478436f087cb2"
+    request: |
+      Our Mac wheel index offers builds for macOS versions that never
+      existed. In mac_platforms, skip major versions 16 through 25
+      on every architecture, even if the requested version falls in
+      the gap. Keep newer versions first and preserve the entire
+      compatibility list for macOS 15 and earlier.
+    example: |
+      from packaging.tags import mac_platforms
+      assert next(mac_platforms((15, 0), "arm64")) == "macosx_15_0_arm64"
+    check: |
+      from packaging.tags import mac_platforms
+      for arch in ("arm64", "x86_64"):
+          old = list(mac_platforms((15, 0), arch))
+          for major in (16, 21, 25, 26, 27):
+              actual = list(mac_platforms((major, 3), arch))
+              prefix = [tag.replace("macosx_15_", f"macosx_{n}_")
+                        for n in range(major, 25, -1)
+                        for tag in old if tag.startswith("macosx_15_")]
+              assert actual == prefix + old, (arch, major)
+    preserve: |
+      from packaging.tags import mac_platforms
+      arm = list(mac_platforms((15, 0), "arm64"))
+      assert arm[:2] == ["macosx_15_0_arm64", "macosx_15_0_universal2"]
+      assert arm[-1] == "macosx_10_4_universal2"
+      intel = list(mac_platforms((10, 12), "x86_64"))
+      assert intel[0] == "macosx_10_12_x86_64"
+      assert "macosx_10_9_universal" in intel
+
+  - name: packaging-tag-expansion
+    set: eighteenth
+    before: "84833cc16be84bc7f1d9f64e2818afe0dd48aade"
+    after: "4c362e39d4834d2973cd9b02a6f42a4cc6b937cf"
+    request: |
+      Our wheel catalog puts a budget on tag expansion. Add a keyword-only
+      limit to parse_tag, defaulting to None for unlimited expansion.
+      Count the product of the compressed fields before deduplication.
+      Accept exactly the limit. Raise a public TooManyTagsError (a
+      ValueError) above it and ValueError for negative limits. Keep
+      empty-component and sort errors ahead of the expansion check.
+    example: |
+      from packaging.tags import parse_tag
+      assert len(parse_tag("py2.py3-none-any")) == 2
+    check: |
+      from packaging import tags
+      from unittest import TestCase
+      case = TestCase()
+      assert hasattr(tags, "TooManyTagsError")
+      assert issubclass(tags.TooManyTagsError, ValueError)
+      target = "cp310.cp311-abi3.none-linux.win"
+      expected = tags.parse_tag(target)
+      assert len(expected) == 8
+      assert tags.parse_tag(target, limit=8, validate_order=True) == expected
+      assert tags.parse_tag(target, limit=None) == expected
+      for value, limit in [(target, 7), ("py3.py3-none-any", 1), ("py3-none-any", 0)]:
+          with case.assertRaises(tags.TooManyTagsError):
+              tags.parse_tag(value, limit=limit)
+      with case.assertRaises(ValueError):
+          tags.parse_tag(target, limit=-1)
+      with case.assertRaises(TypeError):
+          tags.parse_tag(target, 8)
+      with case.assertRaises(tags.InvalidTag):
+          tags.parse_tag("py2.-none-any", limit=0)
+      with case.assertRaises(tags.UnsortedTagsError):
+          tags.parse_tag("py3.py2-none-any", validate_order=True, limit=1)
+    preserve: |
+      from packaging.tags import parse_tag, Tag
+      from packaging.utils import parse_wheel_filename
+      names = "py2.py3-none-any"
+      expected = frozenset({Tag("py2", "none", "any"), Tag("py3", "none", "any")})
+      assert parse_tag(names) == expected
+      assert parse_wheel_filename("atlas-1-" + names + ".whl")[-1] == expected
+
+  - name: packaging-identifier-endings
+    tests: tests/test_requirements.py
+    set: eighteenth
+    before: "dae2e618c789ae7c34e559a880a8b41442caf2dc"
+    after: "7cadc83c9a850f5b2b03ec5b4b12450d04ad40b7"
+    request: |
+      A typo like engine_ reaches our build queue as a valid dependency.
+      Require an alphanumeric character at each end of a distribution
+      name and each requested extra in Requirement. Raise InvalidRequirement
+      for bad names. Reading requires_dist through Metadata should
+      report InvalidMetadata for the requires-dist field. Keep dots,
+      hyphens and underscores legal inside names. Leave versions, URLs
+      and marker values alone.
+    example: |
+      from packaging.requirements import Requirement
+      req = Requirement("release_tools[docs_theme]>=1")
+      assert req.name == "release_tools" and req.extras == {"docs_theme"}
+    check: |
+      from packaging.metadata import InvalidMetadata, Metadata
+      from packaging.requirements import InvalidRequirement, Requirement
+      from unittest import TestCase
+      case = TestCase()
+      raw = dict(metadata_version="2.4", name="build", version="1")
+      for spec in ("engine_", "lib__>=4", "kit_[docs]", "lib[_qa]",
+                   "kit[one,two_] ; python_version > '3.9'", "x_ @ https://example.org/x.whl",
+                   "core[qa-]", "tools.", "_start", "x[end_  ]"):
+          with case.assertRaises(InvalidRequirement):
+              Requirement(spec)
+          metadata = Metadata.from_raw({**raw, "requires_dist": ["valid", spec]}, validate=False)
+          with case.assertRaises(InvalidMetadata) as caught:
+              metadata.requires_dist
+          assert caught.exception.field == "requires-dist"
+    preserve: |
+      from packaging.requirements import Requirement
+      req = Requirement("x[0,qa._-suite,linux_x86]==1.2+build_3")
+      assert req.extras == {"0", "qa._-suite", "linux_x86"}
+      assert "1.2+build_3" in req.specifier
+      ref = Requirement('foo_bar @ https://example.org/a_ ; sys_platform == "linux_"')
+      assert ref.url == "https://example.org/a_"
+      assert ref.marker.evaluate({"sys_platform": "linux_"})
+
+  - name: packaging-lock-version-family
+    set: eighteenth
+    before: "5fc2cf50f2dad5e6fef06be4927ee4cc1e94e313"
+    after: "71de7cb379c8b08efb46f099a3b0447ef914a348"
+    request: |
+      Our installer accepts preview lock files from a newer major
+      format. Pylock.from_dict must reject version 2 development
+      releases, alphas, betas and release candidates with
+      PylockUnsupportedVersionError, just like version 2 final.
+      Continue accepting versions from 1.0 final through the rest
+      of major version 1, including later minor previews.
+    example: |
+      from packaging.pylock import Pylock
+      doc = {"lock-version": "1.0", "created-by": "builder", "packages": []}
+      assert Pylock.from_dict(doc).created_by == "builder"
+    check: |
+      from packaging.pylock import Pylock, PylockUnsupportedVersionError
+      from packaging.version import Version
+      from unittest import TestCase
+      case = TestCase()
+      doc = {"created-by": "packager", "packages": []}
+      for v in ("2.0.dev0", "2.dev1", "2a2", "2.0b1", "2.0rc1", "2.0rc2+lab"):
+          with case.assertRaises(PylockUnsupportedVersionError):
+              Pylock.from_dict({**doc, "lock-version": v})
+      for v in ("1.0", "1.0+batch", "1.1a1", "1.12.3rc2"):
+          assert Pylock.from_dict({**doc, "lock-version": v}).lock_version == Version(v)
+    preserve: |
+      from packaging.pylock import Pylock, PylockUnsupportedVersionError, PylockValidationError
+      from unittest import TestCase
+      case = TestCase()
+      doc = {"created-by": "installer", "packages": []}
+      for v in ("0.9", "1.0rc1", "2.0", "2.1", "3.0"):
+          with case.assertRaises(PylockUnsupportedVersionError):
+              Pylock.from_dict({**doc, "lock-version": v})
+      with case.assertRaises(PylockValidationError):
+          Pylock.from_dict({**doc, "lock-version": "two"})
+    next:
+      # pypa/packaging affc63b4dbe8c11d1049f97ab4945bfe279389de
+      - request: |
+          A binary decoder sometimes hands us bytearray values for
+          list fields. Validate those just like bytes, including empty
+          buffers. Raise PylockValidationError naming the offending
+          field and keep accepting real empty lists.
+        check: |
+          from packaging.pylock import Pylock, PylockValidationError
+          from unittest import TestCase
+          doc = {"lock-version": "1.0", "created-by": "installer", "packages": []}
+          case = TestCase()
+          for key in ("dependency-groups", "extras", "packages", "environments"):
+              Pylock.from_dict({**doc, key: []})
+              for value in (b"", bytearray(), bytearray(b"dev")):
+                  with case.assertRaises(PylockValidationError) as caught:
+                      Pylock.from_dict({**doc, key: value})
+                  assert key in str(caught.exception)

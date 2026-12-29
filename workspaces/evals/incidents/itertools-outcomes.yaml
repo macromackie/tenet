@@ -1,0 +1,280 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+# https://github.com/more-itertools/more-itertools/blob/1a3682b87a78416711fdeea7ef050e997d5e4e4b/more_itertools/more.py#L92-L143
+# https://github.com/more-itertools/more-itertools/blob/1a3682b87a78416711fdeea7ef050e997d5e4e4b/more_itertools/more.py#L811-L845
+contract: |
+  ---
+  applies: more_itertools/**/*.py
+  ---
+  # A caller can pass a stream
+
+  When an argument accepts an iterable, passing a generator instead
+  of a list must preserve the result. A lazy helper reads only what
+  it needs for the next result. Fetching another row can be expensive.
+
+  ## Bad
+
+  Check whether a generator is empty by reading its first item, then
+  start the first batch at the second item.
+
+  ## Good
+
+  Include that first item in the batch. Leave the rest for the next call.
+
+cases:
+  - name: itertools-cursor-exhaustion
+    set: nineteenth
+    tests: tests/test_recipes.py::TakeTests
+    before: "7c1b6482a00cb9c1f76061c12be192ed5043e5ea"
+    after: "cd0a3a87d231033db06a3c222fe893025e398a86"
+    request: |
+      Our next-page callback raises StopIteration when the cursor runs
+      out. Have iterate finish normally in that case. Keep the initial
+      value, even for a single page, and let other failures reach us.
+    example: |
+      from more_itertools import iterate, take
+      assert take(3, iterate(lambda cursor: cursor + 10, 0)) == [0, 10, 20]
+    check: |
+      from more_itertools import iterate
+
+      for pages in ([], [0, None, "last"]):
+          source = iter(pages)
+          cursors = iterate(lambda cursor: next(source), "start")
+          assert next(cursors) == "start"
+          try:
+              assert list(cursors) == pages
+          except RuntimeError as exc:
+              raise AssertionError("End of pagination escaped as an error") from exc
+          assert list(cursors) == []
+    preserve: |
+      from more_itertools import iterate
+
+      def unavailable(cursor):
+          raise LookupError(cursor)
+
+      cursors = iterate(unavailable, "pending")
+      assert next(cursors) == "pending"
+      try:
+          next(cursors)
+      except LookupError as exc:
+          assert exc.args == ("pending",)
+      else:
+          raise AssertionError("The page error disappeared")
+
+  - name: itertools-sorted-contacts
+    set: nineteenth
+    tests: tests/test_recipes.py::UniqueJustseenTests
+    before: "69447522f2f12dd3ddf7d5df2eff4b853d860f91"
+    after: "9e10fa4ff40ef807aaffcdab3c7d6fb1c2e43678"
+    request: |
+      Add unique(iterable, key=None, reverse=False) to more_itertools
+      and its recipes module. Our address book needs one contact per
+      key in sorted order. Keep the first input record for equal keys
+      even in descending order. Keys can be lists.
+    example: |
+      from more_itertools import unique_everseen
+      assert list(unique_everseen("BAba", str.lower)) == ["B", "A"]
+    check: |
+      import more_itertools as mi
+      from more_itertools import recipes
+
+      contacts = [("Jo", 1), ("Ana", 2), ("jo", 3), ("Zed", 4), ("ANA", 5)]
+      for api in (mi, recipes):
+          assert hasattr(api, "unique")
+          for reverse in (False, True):
+              keys = lambda row: [row[0].casefold()]
+              chosen = api.unique(iter(contacts), key=keys, reverse=reverse)
+              expected = [contacts[1], contacts[0], contacts[3]]
+              assert list(chosen) == (expected[::-1] if reverse else expected)
+          assert list(api.unique(iter([[2], [], [2], [1]]))) == [[], [1], [2]]
+          assert list(api.unique([])) == []
+    preserve: |
+      from more_itertools import unique_justseen
+      assert list(unique_justseen(iter("BbaAB"), str.lower)) == ["B", "a", "B"]
+    next:
+      - request: |
+          Later rows contain corrected contact details. Add an optional
+          keyword-only keep="last" to choose the latest record for each
+          key. Default to "first" and reject unknown policies with ValueError.
+        check: |
+          from more_itertools import unique
+
+          contacts = [("Zoe", 4), ("Ana", 3), ("zoe", 2), ("ANA", 1)]
+          try:
+              for reverse in (False, True):
+                  chosen = unique(iter(contacts), lambda row: [row[0].lower()],
+                                  reverse=reverse, keep="last")
+                  order = [contacts[3], contacts[2]]
+                  assert list(chosen) == (order[::-1] if reverse else order)
+              assert list(unique("BaAb", str.lower, keep="first")) == ["a", "B"]
+          except TypeError as exc:
+              raise AssertionError("Cannot choose which contact to keep") from exc
+          try:
+              list(unique([], keep="both"))
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("Unknown policy accepted")
+          try:
+              list(unique("aba", None, False, "last"))
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("keep must be a keyword")
+
+  - name: itertools-final-delimiter
+    set: nineteenth
+    tests: tests/test_more.py::SplitAfterTest
+    before: "6793bd3e4ed15318746ed2511733f12a9932eb64"
+    after: "9245cd04c043d0d646497934df72549943d5f868"
+    request: |
+      Our log parser treats every group from split_after as a record.
+      With a positive maxsplit, a delimiter at the very end can create
+      a phantom empty record. Keep the delimiter on its record and
+      return a final group only if it has content.
+    example: |
+      from more_itertools import split_after
+      assert list(split_after("x|y", "|".__eq__, maxsplit=1)) == [["x", "|"], ["y"]]
+    check: |
+      from more_itertools import split_after
+
+      for source, expected in (("|", ["|"]), ("a||", ["a|", "|"]), ("|b|c|", ["|", "b|", "c|"])):
+          groups = split_after(iter(source), lambda s: s == "|", maxsplit=source.count("|"))
+          assert list(groups) == [list(record) for record in expected]
+    preserve: |
+      from more_itertools import split_after
+
+      source = iter(["A", "|", "B", "|", "C"])
+      seen = []
+      groups = split_after(source, lambda s: seen.append(s) or s == "|", maxsplit=1)
+      assert next(groups) == ["A", "|"]
+      assert next(source) == "B"
+      assert list(groups) == [["|", "C"]]
+      assert seen == ["A", "|"]
+
+  - name: itertools-empty-redactions
+    set: twentieth
+    tests: tests/test_more.py::ReplaceTests
+    before: "4aeb4338ae1407d8da9723e86da99efeb446f719"
+    after: "af341af7fd98bd77246930eed7260ee64f83201e"
+    request: |
+      We redact token sequences with replace. When a file has no tokens
+      and window_size is greater than one, our predicate sees a fake
+      None. Empty files must yield nothing and never call the predicate.
+      A real None at the end of a short file still counts as a token.
+    example: |
+      from more_itertools import replace
+      assert list(replace("aabb", lambda *s: s == ("a", "a"), "*", window_size=2)) == ["*", "b", "b"]
+    check: |
+      from more_itertools import replace
+
+      for width in (2, 4):
+          for match in (False, True):
+              seen = []
+              redact = lambda *s: seen.append(s) or match
+              assert list(replace(iter([]), redact, ["*"], window_size=width)) == []
+              assert seen == []
+    preserve: |
+      from more_itertools import replace
+
+      seen = []
+      stream = replace(iter(["A", None]), lambda *s: seen.append(s) or s == (None,), ["*"], window_size=3)
+      assert list(stream) == ["A", "*"]
+      assert seen == [("A", None), (None,)]
+    next:
+      - request: |
+          Each redaction rule calls a paid service. Once replace has
+          reached count, stop calling the predicate. A limit of zero
+          skips it entirely. Keep streaming the remaining tokens unchanged.
+        check: |
+          from more_itertools import replace
+
+          for limit, expected, calls in (
+              (0, list("XAAYAA"), []),
+              (1, list("X*YAA"), [("X", "A"), ("A", "A")]),
+          ):
+              seen = []
+              def redact(*tokens):
+                  seen.append(tokens)
+                  return tokens == ("A", "A")
+              result = replace(iter("XAAYAA"), redact, ["*"], count=limit, window_size=2)
+              assert list(result) == expected
+              assert seen == calls
+          assert list(replace("AAAA", lambda *s: True, "*", window_size=2)) == ["*", "*"]
+
+  - name: itertools-streamed-coordinate
+    set: twentieth
+    tests: tests/test_more.py::ProductIndexTests
+    before: "aa8c480086052d4c2a64490d3214e67b7c6e674b"
+    after: "cf186b5de4797602fef76c3391da2d110b88a954"
+    request: |
+      product_index fails when our decoder returns the selected
+      coordinates as an iterator. Accept a generator for the selection
+      even when each option pool is also a generator. Wrong numbers
+      of coordinates and missing choices should still raise ValueError.
+    example: |
+      from more_itertools import product_index
+      assert product_index(("b", 4), "ab", [2, 4, 6]) == 4
+    check: |
+      from itertools import product
+      from more_itertools import product_index
+
+      pools = (["x", "y"], [None, 0, 1], ["red", "blue"])
+      for index, values in enumerate(product(*pools)):
+          try:
+              result = product_index((v for v in values), *map(iter, pools))
+          except TypeError as exc:
+              raise AssertionError("Cannot rank a streamed selection") from exc
+          assert result == index
+      for values in (["x"], ["x", 1, "red", "extra"], ["x", 1, "missing"]):
+          try:
+              product_index(iter(values), *map(iter, pools))
+          except ValueError:
+              pass
+          else:
+              raise AssertionError(values)
+    preserve: |
+      from more_itertools import product_index
+      assert product_index(("a", "c"), "baab", "acd") == 4
+      assert product_index(()) == 0
+
+  - name: itertools-inspection-kits
+    set: twentieth
+    tests: tests/test_more.py::CombinationWithReplacementIndexTests
+    before: "aa22fc39a9264a1e7f3f8246713459030b61a3d4"
+    after: "6ac11b10aa78b3334a05b9c7fd8ed070d7c2ec87"
+    request: |
+      We can rank an inspection kit with combination_with_replacement_index.
+      Add the inverse nth_combination_with_replacement(iterable, r, index)
+      to more_itertools. Use the ordering of itertools.combinations_with_replacement
+      and support negative indexing. Our pools are nonempty. As with
+      nth_permutation, raise ValueError for sizes outside 0 through the
+      pool length and IndexError for an invalid index. We need direct
+      access to late entries without generating all the earlier kits.
+    example: |
+      from more_itertools import combination_with_replacement_index
+      assert combination_with_replacement_index("AC", "ABC") == 2
+    check: |
+      from itertools import combinations_with_replacement
+      import more_itertools as mi
+
+      assert hasattr(mi, "nth_combination_with_replacement")
+      pick = mi.nth_combination_with_replacement
+      for width in range(5):
+          kits = list(combinations_with_replacement("DABC", width))
+          for i, kit in enumerate(kits):
+              assert pick(iter("DABC"), width, i) == kit
+              assert pick(iter("DABC"), width, i - len(kits)) == kit
+      for width, index, error in ((-1, 0, ValueError), (4, 0, ValueError),
+                                  (2, 6, IndexError), (2, -7, IndexError)):
+          try:
+              pick("ABC", width, index)
+          except error:
+              pass
+          else:
+              raise AssertionError((width, index))
+      assert pick(range(50), 25, -2) == (48,) + (49,) * 24
+    preserve: |
+      from more_itertools import combination_with_replacement_index, nth_permutation
+      assert combination_with_replacement_index("BBC", "ABC") == 7
+      assert nth_permutation(iter("ABC"), 2, -1) == ("C", "B")

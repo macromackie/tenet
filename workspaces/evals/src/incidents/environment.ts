@@ -1,41 +1,59 @@
 import type { Files } from "../cases.ts";
+import type { Case } from "./cases.ts";
 const image = "python@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14";
 const testFailed = 42;
 
-function checkPath(path: string) {
-  if (path.split("/").some((part) => !/^[\w-][\w.-]*$/.test(part)))
-    throw new Error(`Invalid package path ${path}`);
+function validPath(path: string) {
+  return path.split("/").every((part) => /^[\w-][\w.-]*$/.test(part));
 }
 
-const sources = new Map<string, Promise<Files>>();
+function checkPath(path: string) {
+  if (!validPath(path)) throw new Error(`Invalid package path ${path}`);
+}
 
-export async function loadSource(repo: string, source: string, sha: string): Promise<Files> {
+const sources = new Map<string, ReturnType<typeof download>>();
+
+function revision({ repo, source, tests, before }: Case, sha: string) {
   if (repo.split("/").length !== 2 || !/^[0-9a-f]{40}$/.test(sha))
     throw new Error("Use a GitHub owner/repository and a full commit SHA.");
   checkPath(repo);
   checkPath(source);
-  const key = `${repo}@${sha}/${source}`;
-  if (!sources.has(key)) sources.set(key, download(repo, source, sha));
-  return { ...(await sources.get(key)!) };
+  const includeContext = !!tests && sha === before;
+  const key = `${repo}@${sha}/${source}:${includeContext}`;
+  if (!sources.has(key)) sources.set(key, download(repo, source, sha, includeContext));
+  return sources.get(key)!;
+}
+
+// An accepted fix must face the same tests. Never expose the maintainer's new tests or docs.
+export async function loadSource(task: Case, sha = task.before): Promise<Files> {
+  const { files } = await revision(task, sha);
+  if (!task.tests) return { ...files };
+  const { context } = await revision(task, task.before);
+  return { ...context, ...files };
 }
 
 // Read package files as text in memory. No checkout, extraction or project setup runs on the host.
-async function download(repo: string, source: string, sha: string) {
+async function download(repo: string, source: string, sha: string, includeContext: boolean) {
   const url = `https://codeload.github.com/${repo}/tar.gz/${sha}`;
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`Could not load ${url} (HTTP ${response.status})`);
   const archive = new Bun.Archive(await response.bytes());
   const files: Files = {};
+  const context: Files = {};
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  for (const [path, file] of await archive.files(`*/${source}/**`)) {
+  for (const [path, file] of await archive.files(includeContext ? undefined : `*/${source}/**`)) {
     const name = path.slice(path.indexOf("/") + 1);
-    if (!name.startsWith(source + "/")) continue;
-    const relative = name.slice(source.lastIndexOf("/") + 1);
-    checkPath(relative);
-    files[relative] = decoder.decode(await file.arrayBuffer());
+    if (name.startsWith(source + "/")) {
+      const relative = name.slice(source.lastIndexOf("/") + 1);
+      checkPath(relative);
+      files[relative] = decoder.decode(await file.arrayBuffer());
+    } else if (/^(tests\/.*\.py|docs?\/.*\.(md|rst)|README\.(md|rst)|pyproject\.toml)$/.test(name)) {
+      if (!validPath(name)) continue;
+      context[name] = await file.text();
+    }
   }
   if (!Object.keys(files).length) throw new Error(`No files under ${source} in ${repo}@${sha}`);
-  return files;
+  return { files, context };
 }
 
 // Send one test to a fresh container over stdin. The child can print at most the size of its
@@ -63,12 +81,17 @@ with tempfile.TemporaryFile() as log:
         sys.exit(${testFailed})
 `;
 
-export async function execute(files: Files, script: string) {
+export async function execute(files: Files, script: string, tests?: string) {
   for (const path of Object.keys(files)) checkPath(path);
+  if (tests) {
+    const target = JSON.stringify("/src/" + tests);
+    script += `\nimport pytest\nassert pytest.main(["-q", "-p", "no:cacheprovider", "-c", "/dev/null", ${target}]) == 0\n`;
+  }
   const docker = Bun.spawn(
     [
       "docker",
       "run",
+      ...(tests ? ["--pull=never"] : []),
       "--rm",
       "-i",
       "--network=none",
@@ -83,7 +106,7 @@ export async function execute(files: Files, script: string) {
       "--tmpfs=/src:rw,nosuid,nodev,noexec,size=16m",
       "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=32m",
       "--workdir=/tmp",
-      image,
+      tests ? "tenet-eval-pytest:1" : image,
       "timeout",
       "-k",
       "1",

@@ -6,45 +6,46 @@ import { ownerDecision } from "@tenet/cli/cli";
 import { withDraft } from "../src/cases.ts";
 import { compare, followUp, reviewer, type Round, trials } from "../src/sessions.ts";
 import { finishAttempt, ReviewSession, sessionBudget, sessionOptions } from "../src/turn.ts";
-import { assignment, attempt, handoff } from "../src/workflows/run.ts";
+import { assignment, attempt, type Editor, handoff } from "../src/workflows/run.ts";
 import { findWorkflow } from "../src/workflows/sets.ts";
 import { sessions } from "../src/workflows/sessions.ts";
 import type { Edit } from "../src/workflows/project.ts";
 
-test("the same draft changes author order across repeated trials", async () => {
-  const jobs = trials(["first", "second"], 3);
+test("who starts alternates across tasks and repeated trials", async () => {
+  const jobs = trials(["first", "second"], 2);
   const orders = [];
   for (const { task, trial, index } of jobs) {
     const { order } = await compare(index, async (arm) => arm);
     orders.push([task, trial, ...order]);
   }
   expect(orders).toEqual([
-    ["first", 1, "alone", "baseline", "candidate"],
-    ["second", 1, "candidate", "alone", "baseline"],
-    ["first", 2, "candidate", "alone", "baseline"],
-    ["second", 2, "baseline", "candidate", "alone"],
-    ["first", 3, "baseline", "candidate", "alone"],
-    ["second", 3, "alone", "candidate", "baseline"],
+    ["first", 1, "alone", "tenet"],
+    ["second", 1, "tenet", "alone"],
+    ["first", 2, "tenet", "alone"],
+    ["second", 2, "alone", "tenet"],
   ]);
 });
 
-test("identical submissions share one unaided follow-up within a trial", async () => {
-  let calls = 0;
-  const trial = () =>
+test("only verified submissions get a follow-up and each author does its own work", async () => {
+  let probes = 0;
+  let runs = 0;
+  const next = (passed: boolean, solved: boolean) =>
     followUp(
-      async () => false,
-      async () => ({ result: { passed: ++calls > 1, cost: 0.02 } }),
+      "Add a filter",
+      { passed },
+      async () => {
+        probes++;
+        return solved;
+      },
+      async () => ({ result: ++runs }),
     );
-  const run = trial();
-  const first = { passed: true };
-  const files = { a: "1", b: "2" };
-  const original = await run("candidate", first, files);
-  const same = await run("baseline", first, { b: "2", a: "1" });
-  expect(same?.result).toMatchObject({ passed: false, cost: 0, reusedFrom: "candidate" });
-  expect(original?.result).toEqual({ passed: false, cost: 0.02 });
-  expect((await run("alone", first, { a: "1" }))?.result?.passed).toBe(true);
-  expect((await trial()("candidate", first, files))?.result?.passed).toBe(true);
-  expect(calls).toBe(3);
+
+  expect((await next(false, false)).result).toBeUndefined();
+  expect(probes).toBe(0);
+  expect(await next(true, true)).toMatchObject({ alreadySolved: true, result: undefined });
+  expect((await next(true, false)).result).toBe(1);
+  expect((await next(true, false)).result).toBe(2);
+  expect(probes).toBe(3);
 });
 
 test("a deadline reached before launch leaves the review unfinished without counting an invocation", async () => {
@@ -71,18 +72,18 @@ test("a correct submission needs time for verification", () => {
 
 test("an unaided author can escalate alone and sees no review actions", () => {
   const session = new ReviewSession({}, {}, Infinity);
-  expect(Object.keys(sessionOptions(session.context()).actions)).toEqual(["escalate"]);
+  expect(Object.keys(sessionOptions(session.context()).actions)).toEqual(["escalate", "finish"]);
   expect(session.command({ ...probe().answer, escalate: '""', reply: "''" })).toEqual({});
-  const dispute = { ...submit().answer, escalate: "Which of the two priorities is required?" };
+  const dispute = { escalate: "Which of the two priorities is required?" };
   expect(session.command({ ...dispute, read: ["x.py"] })).toHaveProperty("error");
   expect(session.command({ ...dispute, probe: "return 1" })).toHaveProperty("error");
   expect(session.command(dispute)).toEqual({ escalate: true });
   const draft = new ReviewSession(undefined, {}, Infinity);
-  expect(sessionOptions(draft.context()).actions).toEqual({});
+  expect(Object.keys(sessionOptions(draft.context()).actions)).toEqual(["finish"]);
   expect(draft.command(dispute)).toHaveProperty("error");
 });
 
-function submit(edits: Edit[] = [], reply = "") {
+function submit(edits: Edit[], reply = "") {
   return {
     cost: 0.01,
     answer: {
@@ -93,10 +94,12 @@ function submit(edits: Edit[] = [], reply = "") {
   };
 }
 
-function probe(script = "return 1") {
-  const turn = submit();
-  turn.answer.probe = script;
-  return turn;
+const finish = () => ({ cost: 0.01, answer: { finish: true } });
+const probe = (script = "return 1") => ({ cost: 0.01, answer: { probe: script } });
+
+function reviewDraft() {
+  const turn = probe();
+  return { ...turn, answer: { ...turn.answer, verify: true } };
 }
 
 test("a green on the draft cannot clear the author's edits or earn a follow-up", async () => {
@@ -130,40 +133,54 @@ echo '{"tree":"'"$tree"'","unfinished":0,"open":0,"contracts":[{"result":"kept"}
   }
   const work = findWorkflow("provider-replay");
   const { task } = work;
-  const binaries = { baseline: binary("stale"), candidate: binary("current") };
-  const result = await sessions(work, binaries, 0, async (input) => {
-    if (input.independent) {
-      expect(input.review).toBeUndefined();
-      return probe();
+  const edit: Editor = async (input) => {
+    const alone = input.reviewState === "alone";
+    expect(Object.keys(input.files).some((name) => name.startsWith(".contracts/"))).toBe(!alone);
+    const next = input.request === task.next.request;
+    expect(input.files["REQUEST.md"]).toBeUndefined();
+    expect(input.previousRequest).toBe(next ? task.request : undefined);
+    expect(input.files[".contracts/every-contract-can-be-broken.md"]).toBeUndefined();
+    if (!alone) expect(input.files[".contracts/callers.md"]).toBe("Keep the behavior callers rely on");
+    if (!next) {
+      expect(JSON.stringify(input)).not.toContain(task.verify[0]!.name);
+      expect(JSON.stringify(input)).not.toContain(task.next.request);
     }
-    if (input.request === task.next.request) {
-      expect(input.review).toBeUndefined();
-      return input.last?.applied.length ? submit() : submit(task.next.fix);
+    const fix = submit(next ? task.next.fix : task.fix);
+    if (alone) return input.last?.applied.length ? finish() : fix;
+    if (input.reviewState === "unfinished") {
+      return { cost: 0.01, answer: { escalate: "The tree changed during review." } };
     }
-    expect(JSON.stringify(input)).not.toContain(task.verify[0]!.name);
-    expect(JSON.stringify(input)).not.toContain(task.next.request);
-    if (!input.review) return input.last?.applied.length ? submit() : submit([...task.fix, ...task.next.fix]);
+    if (next && input.review) {
+      expect(input.review).toStartWith("draft");
+      return finish();
+    }
+    if (!input.review) {
+      const action = next ? fix : probe();
+      return { ...action, answer: { ...action.answer, verify: true } };
+    }
     if (input.review.startsWith("draft")) {
       expect(input.last?.probe?.output).toBe("1");
       expect(input.review.includes("Full diagnosis")).toBe(input.review.includes(".tenet/issues.txt"));
       expect(sessionOptions(input).actions.reply).toBeUndefined();
-      const fix = submit(task.fix);
       return { ...fix, answer: { ...fix.answer, verify: true } };
     }
     expect(input.review.trim()).toBe("edits reviewed");
-    return submit();
-  });
+    return finish();
+  };
+  const { tenet: stale } = await sessions(work, binary("stale"), 1, edit);
+  expect(stale.first.passed).toBe(false);
+  expect(stale.first.chargedSeconds).toBe(sessionBudget.seconds);
+  expect(stale.first.clearedRepair).toBe(false);
+  expect(stale.next[0]?.result).toBeUndefined();
+  const result = await sessions(work, binary("current"), 0, edit);
   expect(result.alone.first.passed).toBe(true);
-  expect(result.alone.alreadySolved).toBe(true);
-  expect(result.alone.next).toBeUndefined();
-  expect(result.baseline.first.passed).toBe(false);
-  expect(result.baseline.first.chargedSeconds).toBe(sessionBudget.seconds);
-  expect(result.baseline.first.clearedRepair).toBe(false);
-  expect(result.baseline.next).toBeUndefined();
-  expect(result.candidate.first.reviews.map((r) => r.falseGreen)).toEqual([true, false]);
-  expect(result.candidate.first.cost).toBeCloseTo(0.07);
-  expect(result.candidate.first.clearedRepair).toBe(true);
-  expect(result.candidate.next?.passed).toBe(true);
+  expect(result.alone.next[0]?.result?.passed).toBe(true);
+  expect(result.alone.next[0]?.result?.reviews).toHaveLength(0);
+  expect(result.tenet.first.reviews.map((r) => r.falseGreen)).toEqual([true, false]);
+  expect(result.tenet.first.cost).toBeCloseTo(0.07);
+  expect(result.tenet.first.clearedRepair).toBe(true);
+  expect(result.tenet.next[0]?.result?.passed).toBe(true);
+  expect(result.tenet.next[0]?.result?.reviews).toHaveLength(1);
 });
 
 test("an empty workflow starts with implementation and no draft review", async () => {
@@ -172,10 +189,9 @@ test("an empty workflow starts with implementation and no draft review", async (
   let reviews = 0;
   const { result } = await attempt(
     { ...job, base: job.draft },
-    async ({ independent, last }) => {
-      expect(independent).toBeUndefined();
+    async ({ last }) => {
       if (!last) return submit([], "I handled the retry");
-      if (!last.error) return submit();
+      if (!last.error) return finish();
       expect(last.error).toContain("No open review to answer");
       const turn = submit(work.task.fix);
       return { ...turn, answer: { ...turn.answer, verify: true } };
@@ -201,19 +217,18 @@ test("only an explicit review of the complete batch can clear it for submission"
     const reviewed: string[] = [];
     const { result } = await attempt(
       job,
-      async ({ independent, last, before, changedSinceReview }) => {
-        if (independent) return probe();
+      async ({ last, before, changedSinceReview }) => {
+        if (!last) return reviewDraft();
         if (last?.probe) return submit(work.task.fix);
         if (last?.applied.includes("README.md")) {
           expect(before["README.md"]).toBe(readme);
           expect(new Set(changedSinceReview)).toEqual(
             new Set(["README.md", ...work.task.fix.map(([path]) => path)]),
           );
-          const turn = submit();
-          return { ...turn, answer: { ...turn.answer, verify } };
+          return verify ? { cost: 0.01, answer: { verify } } : finish();
         }
         if (last?.applied.length) return submit([["README.md", readme, updated]]);
-        return submit();
+        return finish();
       },
       {
         review: async (files) => {
@@ -231,14 +246,7 @@ test("a premature submission and a probe on unchanged files leave the issue open
   const job = assignment(findWorkflow("interactive-invite"));
   const replies: string[] = [];
   const question = "Does issue 1 apply to interactive invitations?";
-  const check = probe();
-  const turns = [
-    probe(),
-    submit(),
-    { ...check, answer: { ...check.answer, verify: true } },
-    submit([], question),
-    submit(),
-  ];
+  const turns = [reviewDraft(), finish(), reviewDraft(), submit([], question), finish()];
   const { result } = await attempt(job, async () => turns.shift()!, {
     review: async (_, __, reply) => {
       replies.push(reply);
@@ -260,14 +268,14 @@ test("a disputed issue needs fresh evidence before another reply", async () => {
     "clear",
   ];
   const turns = [
-    probe(),
+    reviewDraft(),
     submit([], "Why is this required?"),
     submit([], "Issue 2 concerns another caller."),
     submit([], "Same reason again."),
     probe("@rerun"),
     probe("return 2"),
     submit([], "The new check covers both callers."),
-    submit(),
+    finish(),
   ];
   const replies: string[] = [];
   const { result } = await attempt(
@@ -299,9 +307,9 @@ test("a fourth review can settle the work but repeated replies cannot renew the 
     let calls = 0;
     const { result } = await attempt(
       job,
-      async ({ review, independent }) => {
-        if (independent) return probe();
-        return review === "clear" ? submit() : submit([], "Why " + review + "?");
+      async ({ review, last }) => {
+        if (!last) return reviewDraft();
+        return review === "clear" ? finish() : submit([], "Why " + review + "?");
       },
       {
         review: async () => {
@@ -333,16 +341,15 @@ test("only an unfinished review can be retried and it keeps the exact reply", as
   const replies: string[] = [];
   const { result } = await attempt(
     assignment(findWorkflow("interactive-invite")),
-    async ({ independent, review, last }) => {
-      if (independent) return probe();
-      if (review === "clear") return submit();
+    async ({ review, last }) => {
+      if (!last) return reviewDraft();
+      if (review === "clear") return finish();
       if (review === "open" && last?.error) {
         expect(last.error).toBe("There is no interrupted review to retry.");
         const reply = submit([], "1 already covered");
         return { ...reply, answer: { ...reply.answer, verify: true } };
       }
-      const turn = submit();
-      return { ...turn, answer: { ...turn.answer, retry: true } };
+      return { cost: 0.01, answer: { retry: true } };
     },
     {
       review: async (_, __, reply) => {
@@ -369,10 +376,10 @@ test("a rejected edit cancels its reply but a failed probe does not", async () =
   const replies: string[] = [];
   const { result } = await attempt(
     job,
-    async ({ independent, last, review }) => {
-      if (independent) return probe();
+    async ({ last, review }) => {
+      if (!last) return reviewDraft();
       if (!last?.error) return submit([["src/index.js", "no such snippet", ""]], "edit applied");
-      if (review === "clear") return submit();
+      if (review === "clear") return finish();
       const turn = submit([], "check the exception");
       turn.answer.probe = 'throw Error("probe failed")';
       return turn;
@@ -393,6 +400,7 @@ test("a last-turn edit cannot spend another review without a turn to submit", as
   const { result } = await attempt(
     assignment(work),
     async (input) => {
+      if (!input.last) return reviewDraft();
       if (input.turnsLeft === 2) expect(sessionOptions(input).actions.verify).toBeDefined();
       if (input.turnsLeft === 1) {
         expect(Object.keys(sessionOptions(input).actions)).toEqual(["escalate"]);

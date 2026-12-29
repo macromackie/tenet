@@ -9,6 +9,89 @@ description: The measurements and studies behind Tenet's choices, and what is st
 The [evaluation guide](evaluation.md) explains what each comparison can
 tell us. External studies are linked where they informed a decision.
 
+## Does an agent finish sooner with Tenet?
+
+**Speed still needs work.** In the [2.9.1 trials](../workspaces/evals/README.md#sol-high-on-package-changes)
+both Sol High authors verified 57 of 60 requests. Tenet finished 55 in
+three reviews or fewer. It took longer on 45 of 56 shared successes.
+No failed submission passed after one correction. On six in-progress
+tasks, Tenet verified five and the unaided author four. The difference
+came from an unaided timeout.
+
+**Measure what reaches the model.** The editor repeated the entire
+starter set and skill, including a rule for writing contracts on a Python
+task. After we supplied titles instead, the author kept reopening the rules.
+They occupied the same twelve slots as the source code.
+
+Keep rule examples out of those slots. On four familiar requests the
+average skill and contract text fell from 5,365 to 1,014 characters per
+call. The author finished all four but still took longer on each. Source
+excerpts averaged 35,965 characters. Before reducing the window again,
+check whether it causes repeated reads.
+
+**Look past the score.** The Boltons author made five review runs. A
+wrapper passed every preset test but raised `TypeError` on an optional
+keyword-only argument. Tenet missed it on the first run and caught it
+on the second. We reproduced it on both patches and verified the third
+through fifth patches. The unaided submission already handled it.
+Keep the stronger check. Count the catch separately from a win.
+
+In the [Sol High pilot](../workspaces/evals/README.md#sol-high-pilot)
+both authors finished 20 of 20 first requests twice. Tenet took one
+review for 35 submissions and two for five. It was slower on 33 of 40,
+and on 22 of 24 pairs through a compatible follow-up. The author
+already started review with the first edit every time. Even subtracting
+the measured wait leaves 28 slower. These are repeated tasks.
+
+Check what the extra time bought. In Rich, both the unaided patch and
+the upstream fix changed the error for an integer passed to `track` from
+`ValueError` to `TypeError`. Tenet caught the change. The revised patch
+passed two more upstream tests. Keep this as a separate compatibility
+check. Requiring it in the original score would reject the reference fix.
+
+The first editor kept only four excerpts. Authors kept reading the same
+files until they ran out of turns. Keeping twelve excerpts and giving
+both authors clearer editing instructions helped them finish. Preserve
+both sets of scores. A better editor can benefit both sides.
+
+In the earlier Haiku comparison on [60 upstream changes](../workspaces/evals/README.md#does-the-agent-finish-sooner-with-tenet),
+the unaided author finished 56 and the Tenet author 55. Median time
+was 32.0 seconds unaided and 51.4 with Tenet. On 25 tasks with a second
+request, the Tenet author finished both changes 22 times against 20
+unaided. That took a median 121.3 seconds against 71.2.
+
+Tenet reviewed contracts in parallel. The author still waited 438
+seconds across the 52 shared successes and used 54 more turns overall
+on those tasks. Even subtracting just that wait leaves 33 of 52 slower.
+This is a calculation on the recorded actions. An author getting an
+instant answer could act differently.
+
+On those same tasks the editor rejected 16 Tenet turns and four unaided
+turns for mixing a question for the owner with another action. In 12 of
+the Tenet turns and three unaided turns, the question field contained
+only punctuation. The editor now lets authors omit unused actions and
+asks for an explicit submission. A real question still goes to the owner.
+
+Keep the [skill](../skills/tenet/SKILL.md) short. Check what the author
+does after a pass and why a working patch gets another review. Keep the
+cases where Tenet found gaps in the tests as controls.
+
+## What made our own review take eight runs?
+
+The first diff passed on run three. Further edits took another five
+runs. Reviewers caught real problems, including two copies of the rule
+for starting a follow-up. They also kept asking for more detail in the
+[module map](../.contracts/every-file-has-a-home.md). The evals section
+now names the decisions each module owns. A missing detail matters when
+it sends someone to the wrong module for a specific edit.
+
+We replayed six small changes three times each. Reviewers cleared seven
+of nine harmless omissions and all three moves with an updated map.
+They caught just two of six misleading entries. Adding more directions
+about tracing calls caught two of six again and cleared only five of nine
+omissions. We kept the shorter rule. Check both kinds of mistake before
+changing it again.
+
 ## What does 2.9 improve?
 
 The [focused comparisons](../workspaces/evals/README.md#shorter-reviews-and-repeated-replies)
@@ -35,7 +118,8 @@ times and 2.8 did so six times. Each let six faulty submissions through.
 The next author finished 14 of 17 matched requests after the candidate
 and 16 after 2.8. On 12 pairs, including both losses, the files were
 identical. On the five different submissions both got five passes.
-Run the follow-up once per distinct submission in a trial.
+Those authors had identical tools for the next request. In the current
+comparison each author keeps their own tools, even on identical files.
 
 On working diffs with a test left to write, the median delay against
 unaided work was 1.9 seconds. Across all 35 working diffs the median

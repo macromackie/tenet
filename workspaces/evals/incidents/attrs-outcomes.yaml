@@ -1,0 +1,431 @@
+repo: python-attrs/attrs
+source: src/attr
+# https://github.com/python-attrs/attrs/blob/2de90143100e713d8ae6b5d1adb5e1e879af01fb/docs/how-does-it-work.rst#L13-L21
+contract: |
+  ---
+  applies: attr/**/*.py
+  ---
+  # Inherited fields still belong to the record
+
+  Generated methods must honor the options on every field, including
+  fields declared on a base class. Check both slotted and dictionary
+  classes. Moving a field to a base class must not silently drop it.
+
+  ## Bad
+
+  A subclass stores an inherited quantity as text even though the base
+  declares `converter=int`.
+
+  ## Good
+
+  Constructing either class with `"3"` stores the integer `3`.
+
+cases:
+  - name: attrs-streamed-fields
+    set: nineteenth
+    tests: tests/test_hooks.py::TestTransformHook
+    before: "19943b775d40c018e844f2cb1728442f58112a3b"
+    after: "3b0378dd66d33ebddb52be85b8c4aac6a914b1a2"
+    request: |
+      Our schema plugins yield fields one at a time. Let field_transformer
+      return a generator. Honor the order, aliases and defaults it yields
+      in the constructor and in field inspection. Reject invalid field
+      order just as for lists.
+    example: |
+      import attr
+
+      @attr.define(field_transformer=lambda cls, fields: list(fields))
+      class Tag:
+          label: str
+
+      assert Tag("new").label == "new"
+    check: |
+      import attr
+      from unittest import TestCase
+
+      for slots in (False, True):
+          seen = []
+
+          def columns(cls, fields):
+              for field in fields:
+                  seen.append(field.name)
+                  if field.name != "obsolete":
+                      yield field
+
+          @attr.define(slots=slots)
+          class Header:
+              source: str
+
+          @attr.define(slots=slots, field_transformer=columns)
+          class Packet(Header):
+              obsolete: str
+              _size: int = attr.field(alias="length", default=0)
+
+          assert tuple(attr.fields_dict(Packet)) == ("source", "_size")
+          assert attr.astuple(Packet("api")) == ("api", 0)
+          assert Packet("queue", length=5)._size == 5
+          assert seen == ["source", "obsolete", "_size"]
+
+      with TestCase().assertRaises(ValueError):
+          @attr.define(field_transformer=lambda cls, fields: reversed(fields))
+          class Invalid:
+              required: int
+              optional: int = 1
+    preserve: |
+      import attr
+
+      @attr.s(field_transformer=lambda cls, fields: fields[::-1])
+      class Tag:
+          key = attr.ib()
+          value = attr.ib()
+
+      assert Tag("blue", "color").key == "color"
+    next:
+      - request: |
+          Our serializer sometimes has only a record. Allow attr.fields_dict
+          to take an instance too. Return the same fields in the same order
+          as for its class. Keep rejecting unrelated objects.
+        check: |
+          import attr
+          from unittest import TestCase
+
+          @attr.define
+          class Key:
+              prefix: str
+
+          @attr.define(field_transformer=lambda cls, fields: iter(fields))
+          class Entry(Key):
+              number: int
+
+          item = Entry("job", 3)
+          try:
+              columns = attr.fields_dict(item)
+          except TypeError as error:
+              raise AssertionError("the serializer received a record") from error
+          assert tuple(columns) == ("prefix", "number")
+          assert columns == attr.fields_dict(Entry)
+          with TestCase().assertRaises((TypeError, attr.exceptions.NotAnAttrsClassError)):
+              attr.fields_dict(object())
+
+  - name: attrs-field-type-metadata
+    set: nineteenth
+    tests: tests/test_hooks.py::TestTransformHook
+    before: "359c2db460f4410e86782a99eef06dabbfd96d34"
+    after: "65ee286d6a98dbe88aba73b993532af86bffa143"
+    request: |
+      Our schema compiler builds classes from dictionaries. Let attr.field
+      accept the same type metadata as attr.ib, including forward references.
+      Inspecting a generated record should expose the declared type. Keep
+      runtime conversion independent of that metadata.
+    example: |
+      import attr
+
+      Row = attr.make_class("Row", {"title": attr.ib(type=str)})
+      assert attr.fields(Row).title.type is str
+    check: |
+      import attr
+
+      for slots in (True, False):
+          try:
+              amount = attr.field(type=int, converter=int)
+              ref = attr.field(type="str", default=None)
+          except TypeError as error:
+              raise AssertionError("attr.field must accept a type") from error
+
+          Base = attr.make_class("Base", {"amount": amount}, slots=slots)
+          Order = attr.make_class("Order", {"ref": ref}, bases=(Base,), slots=slots)
+          assert attr.fields(Order).amount.type is int
+          assert attr.fields(Order).ref.type == "str"
+          assert attr.astuple(Order("9", 42)) == (9, 42)
+          assert Order("5").ref is None
+    preserve: |
+      import attr
+      from unittest import TestCase
+
+      @attr.define
+      class Tag:
+          title: str = attr.field(default="untitled")
+
+      assert attr.fields(Tag).title.type is str and Tag().title == "untitled"
+      with TestCase().assertRaises(TypeError):
+          attr.field(int)
+
+  - name: attrs-plugin-discovery
+    set: nineteenth
+    tests: tests/test_hooks.py::TestTransformHook::test_hook_with_inheritance
+    before: "5b0a4e6ab80db0f28b2866a3376e87be04b84bcc"
+    after: "26d8dd79570c8ca8cd92427a8b5074721f27995d"
+    request: |
+      Our plugin manager enumerates subclasses. Adding a cached_property
+      to a slotted plugin leaves two classes in the registry even after
+      garbage collection. Keep just the live plugin. Its cached property
+      must be able to call the parent via super() and see the final class.
+    example: |
+      import attr
+      from functools import cached_property
+
+      @attr.define
+      class Plugin:
+          prefix: str
+
+          @cached_property
+          def label(self):
+              return self.prefix.upper()
+
+      assert Plugin("api").label == "API"
+    check: |
+      import attr
+      import gc
+      from functools import cached_property
+
+      @attr.define
+      class Plugin:
+          prefix: str
+
+          def path(self):
+              return self.prefix + "/"
+
+      calls = []
+
+      @attr.define
+      class Exporter(Plugin):
+          file: str
+
+          @cached_property
+          def label(self):
+              calls.append(__class__)
+              return super().path() + self.file
+
+      gc.collect()
+      assert Plugin.__subclasses__() == [Exporter]
+      item = Exporter("logs", "app")
+      try:
+          assert item.label == item.label == "logs/app"
+      except TypeError as error:
+          raise AssertionError("super() must resolve the registered plugin") from error
+      assert calls == [Exporter]
+    preserve: |
+      import attr
+      from functools import cached_property
+
+      @attr.define(slots=False)
+      class Plugin:
+          prefix: str
+
+          @cached_property
+          def label(self):
+              return self.prefix.upper()
+
+      one, two = Plugin("a"), Plugin("b")
+      assert one.label == "A" and two.label == "B"
+      one.prefix = "c"
+      assert one.label == "A"
+
+  # The parent test suite loads Hypothesis in conftest.py.
+  - name: attrs-recipient-filter
+    set: twentieth
+    before: "ccf846f335f666b29c09c98b38b302221849d4c1"
+    after: "8f7e2a43b35a7c16d4b188aa39593bde96a1ea03"
+    request: |
+      Our export uses attr.astuple with a filter to omit staff notes.
+      Notes still show up when a record is a dictionary key or value.
+      Apply the same filter to records on both sides of each mapping.
+      Keep the collection options and shallow export working.
+    example: |
+      import attr
+
+      @attr.define
+      class Person:
+          name: str
+          note: str
+
+      person = Person("Pat", "on call")
+      assert attr.astuple(person, filter=attr.filters.exclude("note")) == ("Pat",)
+    check: |
+      import attr
+      from collections import OrderedDict
+
+      @attr.frozen
+      class Contact:
+          name: str
+          note: str
+
+      @attr.frozen
+      class Staff(Contact):
+          desk: int
+
+      @attr.define
+      class Roster:
+          pairs: dict
+
+      source = OrderedDict([(Staff("Ali", "leave", 4), Staff("Jo", "cover", 0)),
+                            ("unassigned", Contact("Lee", "hold"))])
+      out = attr.astuple(Roster(source), filter=attr.filters.exclude("note"),
+                         retain_collection_types=True)
+      assert out == (OrderedDict([(("Ali", 4), ("Jo", 0)), ("unassigned", ("Lee",))]),)
+      assert isinstance(out[0], OrderedDict)
+      assert source["unassigned"].note == "hold"
+    preserve: |
+      import attr
+
+      @attr.define
+      class Team:
+          people: dict
+
+      source = {"west": Team({})}
+      row = attr.astuple(Team(source), recurse=False, tuple_factory=list)
+      assert row[0] is source
+      assert attr.astuple(Team(source), tuple_factory=list) == [{"west": [{}]}]
+    next:
+      - request: |
+          We now group contacts into lists by region. In attr.astuple,
+          recurse through a list stored as a dictionary value too. Apply
+          the field filter and tuple_factory to each contact. Keep plain
+          values and the original list intact.
+        check: |
+          import attr
+
+          @attr.define
+          class Contact:
+              label: str
+              note: str
+
+          @attr.define
+          class Roster:
+              regions: dict
+
+          people = [Contact("A", "on call"), None, Contact("B", "leave")]
+          roster = Roster({"north": people, "west": []})
+          result = attr.astuple(roster, filter=attr.filters.exclude("note"), tuple_factory=list)
+          assert result == [{"north": [["A"], None, ["B"]], "west": []}]
+          assert roster.regions["north"] is people and people[0].note == "on call"
+
+  - name: attrs-pipeline-return-types
+    set: twentieth
+    tests: tests/test_converters.py::TestConverter
+    before: "876528893a10dc7cd866e5fa0e1165cb2ac5b83b"
+    after: "5d6d21aa5e598c600a3610a4721a63e58d89dc5e"
+    request: |
+      Our schema exporter reads the return annotation on a converter's
+      __call__. Preserve that annotation when attr.Converter wraps a
+      function. A pipeline should report its final converter's output
+      type, even when that converter needs the field. Keep unannotated
+      converters independent.
+    example: |
+      import attr
+
+      @attr.s
+      class Quote:
+          cents = attr.ib(converter=attr.Converter(int))
+
+      assert Quote("5").cents == 5
+    check: |
+      import attr
+      from typing import get_type_hints
+
+      def as_price(value, field) -> float:
+          assert field.name == "price"
+          return value / 100
+
+      def as_label(value) -> str:
+          return str(value)
+
+      price = attr.Converter(as_price, takes_field=True)
+      label = attr.Converter(as_label)
+      plain = attr.Converter(int)
+      assert get_type_hints(price.__call__).get("return") is float
+      assert get_type_hints(label.__call__).get("return") is str
+      assert "return" not in get_type_hints(plain.__call__)
+
+      @attr.s
+      class Quote:
+          price = attr.ib(converter=[plain, price])
+
+      @attr.s
+      class Sale(Quote):
+          sku = attr.ib()
+
+      convert = attr.fields(Sale).price.converter
+      assert get_type_hints(convert.__call__).get("return") is float
+      assert Sale("275", "AC").price == 2.75
+    preserve: |
+      import attr
+
+      def convert(value, instance, field):
+          return instance.prefix + field.name + value
+
+      @attr.s
+      class Row:
+          prefix = attr.ib()
+          code = attr.ib(converter=attr.Converter(convert, takes_self=True, takes_field=True))
+
+      assert Row("ref-", "3").code == "ref-code3"
+
+  - name: attrs-keyword-hook-defaults
+    set: twentieth
+    tests: tests/test_hooks.py::TestTransformHook::test_hook_override_alias
+    before: "689a0e64012d1e576ebd99e786a254bc537582c6"
+    after: "09161fc9181bf94aa3bbc5509c663d736a9553dc"
+    request: |
+      Our job classes stopped importing when we gave a keyword-only
+      option a default. Let __attrs_pre_init__ receive that option by
+      its constructor keyword, with either the default or an explicit
+      value. Include classes whose entire constructor is keyword-only.
+    example: |
+      import attr
+
+      @attr.define
+      class Job:
+          mode: str = attr.field(kw_only=True)
+
+          def __attrs_pre_init__(self, *, mode):
+              assert mode == "local"
+
+      assert Job(mode="local").mode == "local"
+    check: |
+      import attr
+
+      for slots in (True, False):
+          seen = []
+
+          @attr.define(slots=slots)
+          class Base:
+              _limit: int = attr.field(alias="cap", kw_only=True, default=3)
+
+          try:
+              @attr.define(slots=slots)
+              class Job(Base):
+                  label: str = attr.field(kw_only=True, default="a=b")
+
+                  def __attrs_pre_init__(self, *, cap, label):
+                      seen.append((cap, label))
+
+              @attr.define(slots=slots)
+              class Batch(Base):
+                  item: str
+
+                  def __attrs_pre_init__(self, item, *, cap):
+                      seen.append((item, cap))
+          except SyntaxError as error:
+              raise AssertionError("could not import job classes") from error
+
+          assert Job()._limit == 3
+          assert Job(cap=0, label="").label == ""
+          assert Batch("hat", cap=8)._limit == 8
+          assert seen == [(3, "a=b"), (0, ""), ("hat", 8)]
+    preserve: |
+      import attr
+      from unittest import TestCase
+
+      calls = []
+
+      @attr.define
+      class Job:
+          mode: str = attr.field(kw_only=True, default="local")
+
+          def __attrs_pre_init__(self):
+              calls.append("start")
+
+      assert Job().mode == "local" and calls == ["start"]
+      with TestCase().assertRaises(TypeError):
+          Job("remote")

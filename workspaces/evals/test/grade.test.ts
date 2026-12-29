@@ -41,8 +41,20 @@ test("a deferred issue earns no visible credit", async () => {
   expect(outcomes[0]).toMatchObject({ coordinator: "caught", visible: "absent" });
 });
 
+test("another contract can deliver a fix without earning credit for the expected rule", async () => {
+  const other = { contract: "another", path: "cancel.ts" };
+  const visible = [
+    { ...good, locations: [other] },
+    { ...bad, locations: [other] },
+    { ...good, locations: [{ ...other, path: "unrelated.ts" }] },
+  ];
+  const result = await grade({ ...all, visible }, [expected], [], judge);
+  expect(result.outcomes[0]).toMatchObject({ visible: "absent", delivered: true });
+  expect(result.unmatched).toEqual(visible.slice(1));
+});
+
 test("one combined issue can resolve two distinct problems without duplicating its grade", async () => {
-  const other = { ...expected, contract: "other", paths: ["write.ts"] };
+  const other = { contract: "other", paths: ["write.ts"], because: "Deletion loses the pass IDs." };
   const combined = { ...good, locations: [...locations, { contract: "other", path: "write.ts" }] };
   const { outcomes, gradingCost } = await grade(
     { ...all, coordinator: [combined], visible: [combined] },

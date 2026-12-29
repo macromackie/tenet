@@ -1,0 +1,258 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+# https://github.com/andialbrecht/sqlparse/blob/93d7718e486c715849b291c35f8bbc5672a1a5de/sqlparse/sql.py#L31-L42
+# https://github.com/andialbrecht/sqlparse/blob/93d7718e486c715849b291c35f8bbc5672a1a5de/sqlparse/sql.py#L140-L147
+contract: |
+  ---
+  applies: sqlparse/**/*.py
+  ---
+  # Keep the original SQL in the parse tree
+
+  Callers rebuild a statement by joining the values of its flattened
+  tokens. Preserve the spelling, quotes, comments and spaces inside
+  the statement, even after a caller inspects its groups.
+
+  ## Bad
+
+  A keyword lookup changes `sElect` to `SELECT` in the token's value.
+
+  ## Good
+
+  The lookup matches `SELECT` and the token still reads `sElect`.
+cases:
+  - name: sqlparse-migration-columns
+    set: nineteenth
+    tests: tests/test_grouping.py
+    before: "a17248666f8bafaacf16016f797c830af4d0102e"
+    after: "403de6fc648ac4e012b60b49161c3f5f36dc944a"
+    request: |
+      Our migration viewer treats the column list in create table as
+      function arguments. Give mixed-case and lowercase CREATE TABLE
+      the same groups as uppercase. We need to read the table name,
+      optional schema and column list separately, even without a space
+      before the opening parenthesis.
+    example: |
+      import sqlparse
+      from sqlparse.sql import Identifier
+      stmt, = sqlparse.parse("CREATE TABLE app.events (sku int)")
+      table = next(t for t in stmt if isinstance(t, Identifier))
+      assert table.get_real_name() == "events"
+      assert table.get_parent_name() == "app"
+    check: |
+      import sqlparse
+      from sqlparse.sql import Identifier, Parenthesis
+      for prefix, name, schema, gap in [
+          ("create table", "events", "app", " "),
+          ("CrEaTe TABLE", "Sales", None, ""),
+          ("CREATE table", "Events", "archive", ""),
+      ]:
+          path = f"{schema}.{name}" if schema else name
+          columns = "(sku varchar(8), qty int)"
+          query = prefix + " " + path + gap + columns
+          stmt, = sqlparse.parse(query)
+          tables = [t for t in stmt if isinstance(t, Identifier)]
+          assert [str(t) for t in tables] == [path]
+          assert tables[0].get_real_name() == name
+          assert tables[0].get_parent_name() == schema
+          assert [str(t) for t in stmt if isinstance(t, Parenthesis)] == [columns]
+          assert str(stmt) == query
+    preserve: |
+      import sqlparse
+      from sqlparse.sql import Function
+      stmt, = sqlparse.parse("select calc(sku) from sales")
+      assert [t.get_name() for t in stmt if isinstance(t, Function)] == ["calc"]
+
+  - name: sqlparse-zone-boundaries
+    set: nineteenth
+    tests: tests/test_grouping.py
+    before: "9d2cb6fc950386e9e59f29faf0d3742c4b12572c"
+    after: "3d3df9dcfb68dc3680daa81ac0f747bb3703ad57"
+    request: |
+      In a report with EXTRACT(HOUR FROM shipped_at AT TIME ZONE 'UTC'),
+      reindent joins FROM to shipped_at. Keep them separate. An unaliased
+      time-zone conversion should also leave the next FROM or comma visible
+      at the top level of a SELECT. Keep explicit AS aliases working.
+    example: |
+      import sqlparse
+      text = "select shipped_at from orders"
+      assert sqlparse.format(text, reindent=True) == "select shipped_at\nfrom orders"
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      for zone in ("UTC", "Europe/Paris"):
+          expr = f"shipped_at AT TIME ZONE '{zone}'"
+          query = f"SELECT extract(HOUR from {expr}) from orders"
+          formatted = sqlparse.format(query, reindent=True)
+          assert f"from {expr})\nfrom orders" in formatted
+          for tail in ("", ", tracking"):
+              text = f"select {expr}{tail} from orders"
+              stmt, = sqlparse.parse(text)
+              assert any(t.match(T.Keyword, "FROM") for t in stmt)
+              if tail:
+                  assert any(t.match(T.Punctuation, ",") for t in stmt)
+              assert str(stmt) == text
+    preserve: |
+      import sqlparse
+      from sqlparse.sql import Identifier
+      text = "SELECT shipped_at AT TIME ZONE 'UTC' AS utc_stamp FROM orders"
+      stmt, = sqlparse.parse(text)
+      field = next(t for t in stmt if isinstance(t, Identifier))
+      assert field.get_alias() == "utc_stamp" and str(stmt) == text
+
+  - name: sqlparse-whole-cases
+    set: nineteenth
+    tests: tests/test_parse.py
+    before: "049634a6e6d4d06483f85866d300263672ff68bf"
+    after: "36687995cfd8d2f674c31f967512a6b17858ca0f"
+    request: |
+      Our stock report uses MySQL integer division. Parse DIV as an
+      arithmetic operator so we get one operation for qty DIV per_box
+      and can read the alias of the result. Accept a column or a number
+      on the right and any letter case.
+    example: |
+      import sqlparse
+      from sqlparse.sql import Operation
+      expr, = sqlparse.parse("qty / 6 as boxes")[0].tokens
+      assert expr.get_alias() == "boxes"
+      assert isinstance(expr.tokens[0], Operation)
+    check: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      for word, divisor in [("div", "6"), ("DIV", "12"), ("DiV", "per_box")]:
+          expression = f"qty {word} {divisor}"
+          query = expression + " AS boxes"
+          stmt, = sqlparse.parse(query)
+          assert len(stmt.tokens) == 1
+          field = stmt.tokens[0]
+          assert field.get_alias() == "boxes"
+          assert [str(t) for t in field if isinstance(t, sql.Operation)] == [expression]
+          assert [t.value for t in field.flatten() if t.ttype is T.Operator] == [word]
+          assert str(stmt) == query
+    preserve: |
+      import sqlparse
+      from sqlparse import tokens as T
+      stmt, = sqlparse.parse("select div_code, 'DIV' from sales")
+      assert any(t.match(T.Name, "div_code") for t in stmt.flatten())
+      assert not any(t.ttype is T.Operator for t in stmt.flatten())
+    next:
+      - request: |
+          We also display the remainder as qty MOD per_box. Treat infix
+          MOD like DIV and let us read both expressions and their aliases
+          from the same SELECT list.
+        check: |
+          import sqlparse
+          from sqlparse import sql, tokens as T
+          query = "select qty DIV 6 as boxes, qty mod per_box as loose from sales"
+          stmt, = sqlparse.parse(query)
+          columns = [t for t in stmt if isinstance(t, sql.IdentifierList)]
+          assert len(columns) == 1
+          items = list(columns[0].get_identifiers())
+          assert [t.get_alias() for t in items] == ["boxes", "loose"]
+          assert [t.value for t in stmt.flatten() if t.ttype is T.Operator] == ["DIV", "mod"]
+          assert str(stmt) == query
+
+  - name: sqlparse-unfinished-calculation
+    set: twentieth
+    tests: tests/test_grouping.py
+    before: "a7d9ae7c3b503123e9d0f8dee2b14b35b3fa1b5a"
+    after: "165095be506dd1b0d4205ca4f240ce38957424da"
+    request: |
+      Our query editor parses every keystroke. When an arithmetic operator
+      has no right operand yet, return the unfinished statement with the
+      operator intact. A complete calculation before it should still be
+      available as an Operation.
+    example: |
+      import sqlparse
+      from sqlparse.sql import Operation
+      stmt, = sqlparse.parse("select qty + tax")
+      assert any(isinstance(t, Operation) for t in stmt)
+    check: |
+      import sqlparse
+      from sqlparse.sql import Operation
+      for suffix in ("+", "- ", "*", "/"):
+          text = "select qty + tax " + suffix
+          try:
+              stmt, = sqlparse.parse(text)
+          except AttributeError as exc:
+              raise AssertionError(text) from exc
+          assert str(stmt) == text
+          assert [str(t) for t in stmt if isinstance(t, Operation)] == ["qty + tax"]
+          assert [t.value for t in stmt.flatten() if not t.is_whitespace][-1] == suffix.strip()
+    preserve: |
+      import sqlparse
+      from sqlparse.sql import Operation
+      expression = "current_date + interval '1 day'"
+      stmt, = sqlparse.parse("select " + expression)
+      assert [str(t) for t in stmt if isinstance(t, Operation)] == [expression]
+
+  - name: sqlparse-missing-alias-source
+    set: twentieth
+    tests: tests/test_format.py::TestFormatReindent
+    before: "10231d89d76cb467729fb7391c6a80938d6c5f76"
+    after: "f578d03ef7a0d1b0f84c59c4699ee307e725fc9c"
+    request: |
+      While editing a projection, removing the expression can leave
+      (as total). Keep that fragment as written when reindenting and
+      continue formatting the rest of the query, including its FROM
+      clause. We also preview the fragment by itself.
+    example: |
+      import sqlparse
+      assert sqlparse.format("select net from sales", reindent=True) == "select net\nfrom sales"
+    check: |
+      import sqlparse
+      for fragment in ("(as total)", "(AS net)"):
+          try:
+              assert sqlparse.format(fragment, reindent=True) == fragment
+              query = f"select {fragment}, sku from sales"
+              result = sqlparse.format(query, reindent=True)
+          except AttributeError as exc:
+              raise AssertionError(fragment) from exc
+          assert result == f"select {fragment}, sku\nfrom sales"
+    preserve: |
+      import sqlparse
+      query = "select (select y from z) as x from t"
+      assert sqlparse.format(query, reindent=True) == "select\n  (select y\n   from z) as x\nfrom t"
+
+  - name: sqlparse-access-projection
+    set: twentieth
+    tests: tests/test_parse.py
+    before: "507d3cf75737ddbf3553e82f73d00a1fd6303fb0"
+    after: "0bbfd5f8326fd4291c390858ba8ff482ff5ced70"
+    request: |
+      Our Access importer reads DISTINCTROW as a field name and loses
+      the first projected column. Recognize it as a keyword regardless
+      of case. The formatter should honor keyword_case for this modifier.
+    example: |
+      import sqlparse
+      query = "select distinct sku from products"
+      assert sqlparse.format(query, keyword_case="upper") == "SELECT DISTINCT sku FROM products"
+    check: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      for word in ("DiStInCtRoW", "distinctrow", "DISTINCTROW"):
+          query = f"select {word} sku from products"
+          stmt, = sqlparse.parse(query)
+          assert any(t.match(T.Keyword, "DISTINCTROW") for t in stmt)
+          fields = [t for t in stmt if isinstance(t, sql.Identifier)]
+          assert fields[0].get_real_name() == "sku"
+          assert str(stmt) == query
+          assert sqlparse.format(query, keyword_case="upper") == "SELECT DISTINCTROW sku FROM products"
+    preserve: |
+      import sqlparse
+      query = "select distinctrow_count, 'distinctrow' from totals"
+      assert sqlparse.format(query, keyword_case="upper") == "SELECT distinctrow_count, 'distinctrow' FROM totals"
+    next:
+      - request: |
+          Our older MySQL exports also use SQL_CALC_FOUND_ROWS and
+          SQL_NO_CACHE between SELECT and the first field. Give both
+          modifiers the same keyword treatment, including when combined.
+        check: |
+          import sqlparse
+          from sqlparse import sql, tokens as T
+          query = "select sql_no_cache SQL_CALC_FOUND_ROWS sku from products"
+          stmt, = sqlparse.parse(query)
+          assert [t.normalized for t in stmt if t.ttype is T.Keyword] == [
+              "SQL_NO_CACHE", "SQL_CALC_FOUND_ROWS", "FROM"]
+          assert next(t for t in stmt if isinstance(t, sql.Identifier)).get_real_name() == "sku"
+          assert sqlparse.format(query, keyword_case="lower") == (
+              "select sql_no_cache sql_calc_found_rows sku from products")

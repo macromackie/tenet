@@ -1,0 +1,283 @@
+repo: python-humanize/humanize
+source: src/humanize
+# https://github.com/python-humanize/humanize/blob/90f5b21977b4746ec0a8292a50c0c1370eebfdfe/src/humanize/i18n.py#L21-L31
+# https://github.com/python-humanize/humanize/blob/90f5b21977b4746ec0a8292a50c0c1370eebfdfe/src/humanize/time.py#L131-L145
+contract: |
+  ---
+  applies: humanize/*.py
+  ---
+  # Use the active locale at call time
+
+  A worker can switch languages between requests. Look up translated
+  text when formatting the value. Keep the existing translation keys
+  so installed catalogs still work.
+
+  ## Bad
+
+  After an English report, the French report still says `a second`.
+
+  ## Good
+
+  The French report says `une seconde`. Deactivating translations
+  restores `a second` for the next call.
+
+# Supply the build's version string when importing from a bare source archive.
+cases:
+  - name: humanize-signed-balances
+    set: nineteenth
+    before: "5dc4b8270d4af43450029b6290209f4715f61957"
+    after: "520aac16c448f3cfd72f7c5812b04a3238e77bb4"
+    tests: tests/test_number.py::test_intword
+    request: |
+      Our balance sheet abbreviates deposits but prints every digit of a
+      withdrawal. Make intword use the same scale, rounding and unit name
+      for either sign, including when the balance arrives as text. Keep
+      one leading minus sign on a negative amount.
+    example: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import intword
+      assert intword(12_400) == "12.4 thousand"
+      assert intword(-75) == "-75"
+    check: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import intword
+      assert intword("-1500") == "-1.5 thousand"
+      assert intword(-1_250_000, "%.2f") == "-1.25 million"
+      assert intword("-999999999") == "-1.0 billion"
+      assert intword(-8 * 10**33) == "-8.0 decillion"
+    preserve: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import intword
+      assert intword(999_999_999) == "1.0 billion"
+      assert intword("-99") == "-99"
+      assert intword("pending") == "pending"
+    # https://github.com/python-humanize/humanize/commit/8705e2967ee610a36143e2379bf091d75a1ed9b7
+    next:
+      - request: |
+          A simulation uses counts beyond a decillion. Keep the decillion
+          label when rounding gives a thousand decillion. A googol is
+          still many orders of magnitude away.
+        check: |
+          from unittest.mock import patch
+          with patch("importlib.metadata.version", return_value="0+source"):
+              from humanize import intword
+          assert intword(10**36) == "1000.0 decillion"
+          assert intword(str(-(10**36)), "%.2f") == "-1000.00 decillion"
+
+  - name: humanize-dispatch-time
+    set: nineteenth
+    before: "bdc5cb6c2ec58b526d5d59dcf7235f820602c71e"
+    after: "ed6c3b0206ae91e4efc73d9cebbbf80b6bae8fff"
+    tests: tests/test_time.py::test_naturaltime
+    request: |
+      Our dashboard calls naturaltime with a local, naive reference
+      time in when. Incoming timestamps can include a UTC offset. Show
+      the elapsed time and direction relative to the local clock, even
+      when the two dates fall on different days.
+    example: |
+      from datetime import datetime, timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaltime
+      clock = datetime(2025, 9, 1, 0, 2)
+      assert naturaltime(clock - timedelta(minutes=3), when=clock) == "3 minutes ago"
+    check: |
+      from datetime import datetime, timedelta, timezone
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaltime
+      clock = datetime(2025, 9, 1, 0, 2)
+      for offset in (-420, 330):
+          zone = timezone(timedelta(minutes=offset))
+          for delay, expected in [(-180, "3 minutes ago"), (0, "now"), (15, "15 seconds from now")]:
+              stamp = datetime.fromtimestamp(clock.timestamp() + delay, zone)
+              try:
+                  result = naturaltime(stamp, when=clock)
+              except TypeError as error:
+                  raise AssertionError("offset timestamp rejected") from error
+              assert result == expected, result
+    preserve: |
+      from datetime import datetime, timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaltime
+      clock = datetime(2025, 9, 1)
+      assert naturaltime(clock + timedelta(hours=2), when=clock) == "2 hours from now"
+      assert naturaltime(12, future=True, when=clock) == "12 seconds from now"
+
+  - name: humanize-lira-amounts
+    set: nineteenth
+    before: "b5ba01bf2301bfa834dce91fb0d3eab117471407"
+    after: "a2006eabf832081cc60d8579d9d53789ed8d8d0b"
+    tests: tests/test_number.py::test_intcomma
+    request: |
+      Turkish invoices should read 12.345,67. Use those separators for
+      tr_TR throughout the number formatters and when intcomma reads an
+      already formatted amount. Our worker switches locales between invoices.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intcomma
+      assert intcomma(12_345.67, 2) == "12,345.67"
+    check: |
+      import gettext, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize as h
+      with patch("gettext.translation", return_value=gettext.NullTranslations()):
+          h.activate("tr_TR")
+          assert h.thousands_separator() == "."
+          assert h.decimal_separator() == ","
+          assert h.intcomma(-12345.67, 2) == "-12.345,67"
+          assert h.intcomma("1.234.567,8", 2) == "1.234.567,80"
+          assert h.intword(1_250_000, "%.2f") == "1,25 million"
+          h.deactivate()
+          assert h.intcomma(12345.67, 2) == "12,345.67"
+    preserve: |
+      import gettext, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize as h
+      with patch("gettext.translation", return_value=gettext.NullTranslations()):
+          h.activate("fr_FR")
+          assert h.intcomma(1234.5) == "1 234,5"
+          h.deactivate()
+          assert h.intcomma(1234.5) == "1,234.5"
+
+  - name: humanize-archive-age
+    set: twentieth
+    before: "29d37fb15945433d295b942bd839ae152770eca0"
+    after: "6c1d0c7dfc87189374b5b9095bfdc97ed218a702"
+    tests: tests/test_time.py::test_naturaldelta
+    request: |
+      The French archive shows English year labels in naturaldelta after
+      we added grouping to large counts. Restore the installed catalogs'
+      year translations and keep locale-specific grouping, even when
+      formatting several languages in succession.
+    example: |
+      from datetime import timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaldelta
+      assert naturaldelta(timedelta(days=365 * 1500)) == "1,500 years"
+    check: |
+      import gettext
+      from datetime import timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          import humanize as h
+
+      class French(gettext.NullTranslations):
+          def ngettext(self, singular, plural, n):
+              if (singular, plural) == ("%d year", "%d years"):
+                  return "%d an" if n == 1 else "%d ans"
+              return super().ngettext(singular, plural, n)
+
+      age = timedelta(days=365 * 1250)
+      with patch("gettext.translation", return_value=French()):
+          h.activate("fr_FR")
+          assert h.naturaldelta(365 * 86400 * 4) == "4 ans"
+          assert h.naturaldelta(age) == "1 250 ans"
+          h.deactivate()
+          assert h.naturaldelta(age) == "1,250 years"
+    preserve: |
+      from datetime import timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaldelta
+      assert naturaldelta(timedelta(days=365)) == "a year"
+      assert naturaldelta(timedelta(days=369)) == "1 year, 4 days"
+
+  - name: humanize-invoice-precision
+    set: twentieth
+    before: "e0a0ef00767fa2c0dffb34ff782cf21f0f2862dd"
+    after: "33005e5abf19a5a1f0dd33441d73ff43fa906ca5"
+    tests: tests/test_number.py::test_intcomma
+    request: |
+      CSV imports give us integer and decimal amounts as strings.
+      intcomma should accept them with ndigits, including zero, whether
+      or not the input already has thousands separators. Match the
+      rounding and trailing zeros we get for numeric inputs.
+    example: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import intcomma
+      assert intcomma("9999") == "9,999"
+      assert intcomma(1400, 2) == "1,400.00"
+    check: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import intcomma
+      for text, digits, expected in [
+          ("1,234,567", 2, "1,234,567.00"),
+          ("-999.75", 0, "-1,000"),
+          ("12345.5", 3, "12,345.500"),
+          ("-3,999.999", 2, "-4,000.00"),
+      ]:
+          try:
+              result = intcomma(text, digits)
+          except (TypeError, ValueError) as error:
+              raise AssertionError(f"rejected {text!r}") from error
+          assert result == expected, result
+    preserve: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import intcomma
+      assert intcomma(-1234.5, 2) == "-1,234.50"
+      assert intcomma("unpaid", 2) == "unpaid"
+      assert intcomma("1,250") == "1,250"
+    # https://github.com/python-humanize/humanize/commit/862748a7acd3db1257418101eec626688e0d3c78
+    next:
+      - request: |
+          We now import German exports too. In de_DE, read and write
+          amounts with a decimal comma and a period between thousands.
+          Expose decimal_separator() alongside thousands_separator()
+          so callers can label the import fields.
+        check: |
+          import gettext
+          from unittest.mock import patch
+          with patch("importlib.metadata.version", return_value="0+source"):
+              import humanize as h
+          with patch("gettext.translation", return_value=gettext.NullTranslations()):
+              h.activate("de_DE")
+              assert h.intcomma(12345.5, 2) == "12.345,50"
+              assert h.intcomma("-1.249,875", 2) == "-1.249,88"
+              assert h.decimal_separator() == ","
+              h.deactivate()
+              assert h.decimal_separator() == "."
+              assert h.intcomma(12345.5, 2) == "12,345.50"
+
+  - name: humanize-empty-guest-list
+    set: twentieth
+    before: "013969a1f7eef437f3c5e13dbd76b5466008fab8"
+    after: "0a06a3d4a12113cd5f3d0df0cfbb3e27d92499eb"
+    tests: tests/test_lists.py
+    request: |
+      Before anyone signs up, our guest list crashes the event page.
+      Have natural_list return an empty string for an empty list.
+      Keep zero and other false values when they are actual entries.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import natural_list
+      assert natural_list(["Mia", "Dev"]) == "Mia and Dev"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import natural_list
+      guests = []
+      try:
+          assert natural_list(guests) == ""
+      except IndexError as error:
+          raise AssertionError("empty guest list crashed") from error
+      assert guests == []
+      guests.append(0)
+      assert natural_list(guests) == "0"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import natural_list
+      assert natural_list([False, 0, "Dev"]) == "False, 0 and Dev"

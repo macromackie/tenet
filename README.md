@@ -24,7 +24,7 @@ your contracts link to and any code they look up through OpenRouter. Model calls
     tenet
 
 mise skips releases less than a day old by default. To install this release now, run
-`mise use -g github:macromackie/tenet@2.9.0`. Leave out `-g` to pin it for one repository.
+`mise use -g github:macromackie/tenet@2.9.1`. Leave out `-g` to pin it for one repository.
 Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
 `~/.local/bin`. To build from source, use `bun install --frozen-lockfile`, `bun run build` and `bun link`
 with [Bun](https://bun.sh) 1.5.
@@ -36,11 +36,11 @@ write new contracts or pin the version you have.
 
 1. **Start `tenet` as soon as the edits are ready.** Fix known mistakes first. Tenet takes a
    snapshot of the whole diff from the merge base with the main branch, including uncommitted work.
-2. **Run remaining checks while Tenet works.** If you need a temporary test, write and run it
-   now outside the working tree. Reuse passing results if the files and inputs still match.
+2. **Let Tenet check the contracts while you test the behavior.** Keep the diff unchanged.
+   Run temporary tests outside the checkout. Reuse passing results for unchanged inputs.
 3. **Read the whole report**, including `.tenet/issues.txt` if named. Check the scope, uncovered files
    and exceptions. When the whole change passes and your checks agree, finish. A full pass from
-   `tenet reply` counts. Later edits need review.
+   `tenet reply` counts. Skip a second manual review of the same rules. Review new edits.
 
 If a test fails, check what the caller sees. Unsure what to expect? Try the same input on the
 original code and check whether the request changes that result. Fix real failures even after a pass.
@@ -69,6 +69,10 @@ A reply keeps the last review’s paths and comparison on this branch. After `te
 it checks all of `src/mail` again. Issues elsewhere stay open. After a focused review, run `tenet`
 on the whole change before landing.
 
+Upgrading to 2.9.1? Tenet keeps earlier findings when it can identify their branch.
+If an old filename could mean either `fix/ui` or `fix_ui`, run a fresh review before replying.
+If Tenet names an old file, check its open issues and archive it once you've accounted for them.
+
 - **Exit 0.** The review passed for the covered files. Check that your tests cover the request.
 - **Exit 1.** Fix or explain open issues. If the review was interrupted, resume with the printed command.
 - **Exit 2.** No verdict. Check the reported problem, such as a missing key or connection. For interrupted
@@ -77,7 +81,7 @@ on the whole change before landing.
 Include the summary and accepted reasons in your pull request. The tree ID matches the start of `git rev-parse HEAD^{tree}` if you commit
 exactly what Tenet reviewed.
 
-Use `tenet serve` to inspect model calls, timing, cost and code measurements on your machine.
+Use `tenet serve` to inspect prompt sizes, model calls, timing, cost and code measurements on your machine.
 See `tenet --help` for the commands and `tenet --version` for the installed version.
 
 ## Write a contract
@@ -130,7 +134,7 @@ only design.
 
 ## Tell your agents
 
-Copy these skills to the directory your agents read.
+Copy these skills to the directory your agents read. Update those copies separately when you upgrade the CLI.
 
 - [tenet](skills/tenet/SKILL.md) has the whole loop for landing a change.
 - [write-contracts](skills/write-contracts/SKILL.md) turns a problem that got through into a contract that catches the next one.
@@ -149,7 +153,7 @@ Run `bun install --frozen-lockfile` and `bun run check` at the repository root.
 | Folder | What lives here | How to try it from the root |
 | --- | --- | --- |
 | [CLI](workspaces/cli) | The commands, reviewers, trace viewer and tests | `bun run tenet --help` |
-| [Evals](workspaces/evals/README.md) | Compare [real repairs](workspaces/evals/README.md#incidents) and test [the next change](workspaces/evals/README.md#workflows) | `bun run evals --workflows offboard` (uses a paid model key) |
+| [Evals](workspaces/evals/README.md) | Time [real changes](workspaces/evals/README.md#package-sessions) with and without Tenet | `bun workspaces/evals/src/workflows/sessions.ts offboard --tenet bin/tenet` (requires a build and a paid model key) |
 | [UI](workspaces/design/ui) | Shared theme, fonts and website controls | See [the design guide](.context/website.md) |
 | [Website](workspaces/web/site) | The public guide | Run `bun run site` and serve `workspaces/web/dist` |
 

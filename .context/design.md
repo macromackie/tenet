@@ -40,9 +40,8 @@ For example, `jobs/.contracts/attempts.md` has the ID `jobs/attempts`.
 The [parser](../workspaces/cli/src/contracts.ts) skips ordinary Markdown
 without front matter. A contract needs `applies`, a title and a `## Bad` section.
 
-Leave rules a linter or test can enforce to those checks. To review the
-check itself, name it under `## Proven by` and ask whether it still proves
-the rule. Tenet reads the instructions and the code. The author runs the check.
+Leave rules a linter or test can enforce to those checks. Link to a test
+from the contract to ask whether it still proves the rule. The author runs it.
 
 When the rule relies on a particular specification, link to it from the contract.
 Tenet shows the reviewer and checker an excerpt of up to 3,000 characters from
@@ -162,8 +161,9 @@ review. [Measured review times](evidence.md#where-did-the-time-go) include these
 - A worker measures the change once. Reviewers share its results. Saved answers need no new model call.
 - The change goes first in every question, so that the provider reads it once and all the reviewers share its cache. On a large change
   one reviewer starts first. Others wait until it starts receiving a response or two seconds pass, whichever comes first. On a small change nobody waits.
-- A reviewer is shown what it would look up first, because every round of lookups makes the run longer. Where names were left behind, that
-  is the code around each of them.
+- For names left behind in unchanged files, show up to 30 lines on each side.
+  Merge neighboring excerpts and skip the gaps. Limit the combined preview
+  to 12,000 characters. Reviewers can still read more.
 - Reviewers ask for all the files and searches they want in one go, and then they have to answer. Only the
   coordinator, when it reads a reply, can look three times. Reviewers used to have three rounds too, and spent nearly all of them on
   files that they had been shown.
@@ -215,6 +215,14 @@ Reviewers see hints for their assigned files. They must connect any reported pro
 Git ignores `.tenet/`, where Tenet keeps decisions between reviews. The last
 review on a branch records the comparison and paths for `tenet reply`. A reply
 checks the current diff. An edit may already have fixed the issue.
+
+Keep the branch name and comparison separate when choosing a history.
+Hash the pair in `.tenet/history/`. The older filenames could mix replies
+from `fix/ui` and `fix_ui`, or the whole repository on `fix` and a diff on
+`fix@all`. Leave ambiguous files in place. If they contain open issues,
+name the file on reviews and replies until the author accounts for those
+issues and archives the file. Carry identifiable findings and reply
+numbers forward until a reviewer or checker settles them.
 
 If an author disproves part of a finding, the checker must show what still
 breaks the same rule in the same operation. Tenet replaces the explanation and
@@ -285,8 +293,10 @@ return under a new number.
 
 When Tenet asks a model, it records the calls, lookups and answers in
 `.tenet/traces/`. It keeps the last 50 traces. `tenet serve` shows what each run
-waited for, which findings were disproved and what each model cost. You can also
-watch a run in progress. A rejected answer leaves the validation error in the
+waited for, which findings were disproved and what each model cost. Select an
+agent to compare the size of the shared context with its own question. These
+character counts describe the initial prompt. Later calls can also include
+tool results. A rejected answer leaves the validation error in the
 trace, including the reason Tenet asked for a correction.
 
 The reported cost covers calls completed during this command, including duplicate

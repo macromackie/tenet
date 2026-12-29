@@ -1,13 +1,45 @@
 import { expect, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { obj } from "@earendil-works/pi-schema";
-import { readAnswer, requestFailure } from "../src/model.ts";
+import { modelRequest, readAnswer, requestFailure } from "../src/model.ts";
+import { authorReport } from "../src/author-report.ts";
 import { editActions } from "../src/turn.ts";
 
 const parameters = obj(editActions);
 const edit = { path: "src/a.js", replace: "private text", with: "replacement" };
 const action = { edits: [edit], probe: "" };
 const submit = fauxToolCall("submit", action);
+
+test("request sizes include rules in the prompt, files and excerpts without recording their contents", () => {
+  const contracts = { ".contracts/a.md": edit.replace + "\n" };
+  const files = { ...contracts, [edit.path]: edit.replace };
+  const excerpts = [{ path: "pkg/.contracts/b.md", text: edit.replace }];
+  const input = { contracts, excerpts, review: edit.replace };
+  const prompt = { task: "Use ", skill: edit.replace, actions: "Choose an edit." };
+  const { context, ...sizes } = modelRequest(prompt, input, parameters);
+  expect(context.systemPrompt.split(edit.replace)).toHaveLength(2);
+  expect(sizes.rules).toEqual([".contracts/a.md", "pkg/.contracts/b.md"]);
+  expect(sizes.chars.contracts).toBe(JSON.stringify(contracts).length + JSON.stringify(excerpts).length);
+  expect(sizes.chars.total).toBe(
+    context.systemPrompt.length + JSON.stringify(input).length + JSON.stringify(context.tools).length,
+  );
+  expect(sizes.chars.skill).toBe(edit.replace.length);
+  expect(JSON.stringify(sizes)).not.toContain(edit.replace);
+  const embedded = modelRequest({ ...prompt, skill: "" }, { files }, parameters);
+  expect(embedded.chars.skill).toBe(0);
+  expect(embedded.context.systemPrompt).not.toContain(edit.replace);
+  expect(embedded.chars.contracts).toBe(JSON.stringify(contracts).length);
+  const plain = modelRequest("Test the change", { files: { [edit.path]: edit.replace } }, parameters);
+  expect(plain.chars.skill).toBe(0);
+  expect(plain.chars.contracts).toBe(0);
+  expect(plain.rules).toEqual([]);
+  const step = { seconds: 1, turn: { metrics: { ...sizes, seconds: 1 } } };
+  const summary = authorReport([{ name: "short-edit", steps: [{ seconds: 0 }, step, step] }]).join("\n");
+  expect(summary).toContain("2/3");
+  expect(summary).toContain("in short-edit, turn 2");
+  expect(summary).toContain(".contracts/a.md ×2");
+  expect(summary).not.toContain(edit.replace);
+});
 
 test("only one complete tool call can supply an edit", () => {
   const complete = fauxAssistantMessage(submit, { stopReason: "toolUse" });

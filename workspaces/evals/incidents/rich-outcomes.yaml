@@ -1,0 +1,311 @@
+repo: Textualize/rich
+source: rich
+# https://github.com/Textualize/rich/blob/edec73c074cdaa2428c8d5bead6c18b1ea1ed119/rich/measure.py#L11-L44
+# https://github.com/Textualize/rich/blob/edec73c074cdaa2428c8d5bead6c18b1ea1ed119/rich/cells.py#L8-L40
+contract: |
+  ---
+  applies: rich/**/*.py
+  ---
+  # Measure layouts in terminal cells
+
+  A layout gets its width from the space its parent offers. Use terminal
+  cells for that budget, including padding and borders. A measurement
+  must have a nonnegative minimum no larger than its maximum.
+
+  ## Bad
+
+  A three-cell field pads `界A` to three Python characters. The extra
+  space pushes the next column out of alignment.
+
+  ## Good
+
+  The field leaves `界A` alone. It already fills three cells.
+cases:
+  - name: rich-export-tab-stops
+    set: nineteenth
+    before: "4037906f2be2d07f864687ef324da2abdf2028b9"
+    after: "720800e6930d85ad027b1e9bd0cbb96b5e994ce3"
+    tests: tests/test_text.py::test_tabs_to_spaces_spans
+    request: |
+      Our exporter calls Text.expand_tabs() directly before it has a
+      console. Use the documented eight-cell stops when neither the
+      call nor the Text specifies a tab size. Keep explicit overrides,
+      styles and the column reset on each line.
+    example: |
+      from rich.text import Text
+      row = Text("ID\tPrice", tab_size=4)
+      row.expand_tabs()
+      assert row.plain == "ID  Price"
+    check: |
+      from rich.text import Text
+      row = Text("界\t9\nUSD\t4")
+      row.stylize("bold", 2, 3)
+      row.expand_tabs()
+      assert row.plain == "界      9\nUSD     4"
+      assert [(s.start, s.end, s.style) for s in row.spans] == [(7, 8, "bold")]
+      row.expand_tabs()
+      assert row.plain.endswith("USD     4")
+    preserve: |
+      from rich.text import Text
+      row = Text("A\tB\tC", tab_size=4)
+      row.expand_tabs(2)
+      assert row.plain == "A B C"
+      assert row.tab_size == 4
+    next:
+      - request: |
+          Some rows start partway across the screen. Let expand_tabs
+          take a start_column keyword in terminal cells. Count that
+          offset on the first line only, without inserting a prefix.
+        check: |
+          from rich.text import Text
+          row = Text("界\tx\nA\ty", tab_size=4)
+          row.stylize("bold", 2, 3)
+          try:
+              row.expand_tabs(start_column=2)
+          except TypeError:
+              raise AssertionError("The exporter cannot give the initial column") from None
+          assert row.plain == "界    x\nA   y"
+          assert [(s.start, s.end) for s in row.spans] == [(5, 6)]
+
+  - name: rich-headerless-borders
+    set: nineteenth
+    before: "d68c6b2be3a67acd8994da59fd70ff97b83e87ea"
+    after: "51889e2e663bbda8d59b2a68f23322f578681cea"
+    tests: tests/test_table.py::test_vertical_align_top
+    request: |
+      We toggle a report's header off for compact output. Header-specific
+      box designs should then look like their plain counterparts. Use
+      square lines for HEAVY_HEAD and SQUARE_DOUBLE_HEAD, minimal for
+      MINIMAL_HEAVY_HEAD and MINIMAL_DOUBLE_HEAD, and ASCII2 for
+      ASCII_DOUBLE_HEAD. Show the original design when the header returns.
+    example: |
+      from rich.console import Console
+      from rich.table import Table
+      table = Table("City", show_header=False)
+      table.add_row("Oslo")
+      console = Console(width=30)
+      with console.capture() as output:
+          console.print(table)
+      text = output.get()
+      assert "Oslo" in text and "City" not in text
+    check: |
+      from rich import box
+      from rich.console import Console
+      from rich.table import Table
+      console = Console(width=21, color_system=None, legacy_windows=False)
+
+      def render(table):
+          with console.capture() as output:
+              console.print(table)
+          return output.get()
+
+      for special, plain in [
+          (box.HEAVY_HEAD, box.SQUARE), (box.SQUARE_DOUBLE_HEAD, box.SQUARE),
+          (box.MINIMAL_HEAVY_HEAD, box.MINIMAL), (box.MINIMAL_DOUBLE_HEAD, box.MINIMAL),
+          (box.ASCII_DOUBLE_HEAD, box.ASCII2),
+      ]:
+          table = Table("City", "Units", box=special, show_lines=True)
+          table.add_row("東京", "2")
+          table.add_row("Bath", "4")
+          headed = render(table)
+          table.show_header = False
+          other = Table("City", "Units", box=plain, show_lines=True, show_header=False)
+          other.add_row("東京", "2")
+          other.add_row("Bath", "4")
+          assert render(table) == render(other)
+          table.show_header = True
+          assert render(table) == headed
+    preserve: |
+      from rich.console import Console
+      from rich.table import Table
+      console = Console(width=20)
+      table = Table("A", "B", show_header=False, box=None, padding=0)
+      table.add_row("a", "b")
+      with console.capture() as output:
+          console.print(table)
+      assert output.get() == "ab\n"
+
+  - name: rich-unpadded-branches
+    set: nineteenth
+    before: "41279bca20fefdfe7edf4414f80745da4fb13849"
+    after: "181b0cc46b0a775f53838cde00e9536041094732"
+    tests: tests/test_tree.py::test_tree_measure
+    request: |
+      Our file browser copies a Tree to the clipboard. Without explicit
+      justification each label should end where its text ends, including
+      child and continuation lines. Preserve the guides and any spaces
+      the label itself contains. With justification, keep padding to the
+      available width.
+    example: |
+      from rich.console import Console
+      from rich.tree import Tree
+      tree = Tree("src")
+      tree.add("lib")
+      console = Console(width=16, legacy_windows=False)
+      with console.capture() as output:
+          console.print(tree)
+      assert [line.rstrip() for line in output.get().splitlines()] == ["src", "└── lib"]
+    check: |
+      from rich.console import Console
+      from rich.tree import Tree
+      console = Console(width=16, legacy_windows=False)
+      tree = Tree("src")
+      tree.add("lib\n界")
+      tree.add("bin ")
+      with console.capture() as output:
+          console.print(tree)
+      assert output.get().splitlines() == ["src", "├── lib", "│   界", "└── bin "]
+    preserve: |
+      from rich.console import Console
+      from rich.tree import Tree
+      console = Console(width=12, legacy_windows=False)
+      tree = Tree("src")
+      tree.add("lib")
+      lines = "".join(s.text for s in console.render(tree, console.options.update(justify="left")))
+      assert lines.splitlines() == ["src".ljust(12), "└── lib".ljust(12)]
+
+  - name: rich-log-control-widths
+    set: twentieth
+    before: "1d402e0c59f8765e420a5a4440eb2fca7465d1ae"
+    after: "13f87a4007f629c00b491286034751d53ae9d63c"
+    tests: tests/test_cells.py::test_get_character_cell_size
+    request: |
+      Our log viewer receives fragments that can end in a zero-width
+      joiner. Measuring those fragments with cell_len must work even if
+      the joiner is alone. Keep counting the visible letters on both
+      sides of a joiner. Give C0 and C1 controls and DEL zero width,
+      including in get_character_cell_size.
+    example: |
+      from rich.cells import cell_len
+      assert cell_len("A界B") == 4
+    check: |
+      from rich.cells import cell_len, get_character_cell_size
+      for prefix in ("", "A", "界", "x" * 520):
+          width = cell_len(prefix)
+          try:
+              assert cell_len(prefix + "\u200d") == width
+          except StopIteration:
+              raise AssertionError("Cannot measure a partial record") from None
+          assert cell_len(prefix + "\u200d9") == width + 1
+      for code in [*range(32), *range(127, 160)]:
+          assert get_character_cell_size(chr(code)) == 0
+          assert cell_len("界" + chr(code) + "9") == 3
+    preserve: |
+      from rich.cells import cell_len
+      assert cell_len("a\u0301b") == 2
+      assert cell_len("A\u2764\ufe0f") == 3
+      assert cell_len("A\u2764") == 2
+
+  - name: rich-ledger-row-markers
+    set: twentieth
+    before: "e833da996e1b4468a53b15286fe831f59a2eaf11"
+    after: "75c646288a51eee5ced2a6cd5b0e078e99ce4b1b"
+    tests: tests/test_table.py::test_section
+    request: |
+      Our ledger uses a custom Box to distinguish totals from line items.
+      With headers and footers enabled, body rows get the footer edges
+      and column dividers, and the footer gets the body ones. Use the
+      box's matching characters on every line of each row, including
+      the divider when outer edges are hidden.
+    example: |
+      from rich.console import Console
+      from rich.table import Table
+      table = Table(show_footer=True)
+      table.add_column("Item", footer="Total")
+      table.add_row("Tea")
+      console = Console(width=24)
+      with console.capture() as output:
+          console.print(table)
+      assert "Total" in output.get()
+    check: |
+      from rich.box import Box
+      from rich.console import Console
+      from rich.table import Table
+      marks = Box("+-++\nH hH\n+-++\nL |R\n+-++\n+-++\n< !>\n+-++")
+      console = Console(width=22, legacy_windows=False)
+      for edges in (True, False):
+          table = Table(box=marks, show_footer=True, show_edge=edges, padding=0)
+          table.add_column("A", footer="T", width=2)
+          table.add_column("B", footer="4", width=1)
+          table.add_row("界\nID", "1")
+          table.add_row("PC", "3")
+          with console.capture() as output:
+              console.print(table)
+          lines = [line for line in output.get().splitlines() if "-" not in line]
+          expected = ["HA hBH", "L界|1R", "LID| R", "LPC|3R", "<T !4>"]
+          assert lines == (expected if edges else [s[1:-1] for s in expected])
+    preserve: |
+      from rich import box
+      from rich.console import Console
+      from rich.table import Table
+      table = Table("A", "B", box=box.ASCII2, padding=0)
+      table.add_row("1", "2")
+      console = Console(width=12)
+      with console.capture() as output:
+          console.print(table)
+      assert output.get().splitlines() == ["+-+-+", "|A|B|", "+-+-+", "|1|2|", "+-+-+"]
+    next:
+      - request: |
+          The print view hides the header or footer independently. Use
+          body markers for every line item even when it is the first or
+          last visible row. Keep the markers on any visible totals row.
+        check: |
+          from rich.box import Box
+          from rich.console import Console
+          from rich.table import Table
+          marks = Box("+-++\nH hH\n+-++\nL |R\n+-++\n+-++\n< !>\n+-++")
+          console = Console(width=22, legacy_windows=False)
+          for header, footer in [(False, False), (True, False), (False, True)]:
+              table = Table(box=marks, show_header=header, show_footer=footer, padding=0)
+              table.add_column("A", footer="T")
+              table.add_column("B", footer="7")
+              table.add_row("X", "7")
+              with console.capture() as output:
+                  console.print(table)
+              lines = output.get().splitlines()
+              assert "LX|7R" in lines
+              assert ("<T!7>" in lines) == footer
+              assert ("HAhBH" in lines) == header
+
+  - name: rich-caption-backgrounds
+    set: twentieth
+    before: "69e1618f1f3aae6589cd6210d9d318ab0cdf91da"
+    after: "30e5ed61a6064220fe2ff40f4713463488ee6d07"
+    tests: tests/test_panel.py::test_title_text_with_border_color
+    request: |
+      A colored Panel has holes in its border behind the title and
+      subtitle. Let each caption inherit the panel background. Keep
+      the caption's own foreground and emphasis, and honor a more
+      specific background on the border or caption.
+    example: |
+      from rich.console import Console
+      from rich.panel import Panel
+      console = Console(width=22, color_system=None)
+      with console.capture() as output:
+          console.print(Panel("48", title="Sales", subtitle="Q2"))
+      assert "Sales" in output.get()
+    check: |
+      from rich.console import Console
+      from rich.panel import Panel
+      from rich.text import Text
+      console = Console(width=24)
+      for border, background in [("none", "blue"), ("on green", "green")]:
+          panel = Panel("48", style="on blue", border_style=border,
+                        title=Text("Sales", style="bold red"), subtitle="[italic]Q2[/italic]")
+          parts = list(console.render(panel))
+          top = next(s.style for s in parts if "Sales" in s.text)
+          bottom = next(s.style for s in parts if "Q2" in s.text)
+          assert top and top.bgcolor and top.bgcolor.name == background
+          assert top.bold and top.color.name == "red"
+          assert bottom and bottom.italic and bottom.bgcolor and bottom.bgcolor.name == background
+    preserve: |
+      from rich.console import Console
+      from rich.panel import Panel
+      from rich.text import Text
+      console = Console(width=20)
+      title = Text("Today", style="on yellow")
+      panel = Panel("48", style="on blue", title=title)
+      for _ in range(2):
+          style = next(s.style for s in console.render(panel) if "Today" in s.text)
+          assert style.bgcolor.name == "yellow"
+      assert title.plain == "Today" and not title.spans

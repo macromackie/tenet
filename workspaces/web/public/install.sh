@@ -3,6 +3,10 @@
 set -eu
 
 folder="${TENET_INSTALL_DIR:-$HOME/.local/bin}"
+case "$folder" in
+  /*) ;;
+  *) folder="$PWD/$folder" ;;
+esac
 releases="https://github.com/macromackie/tenet/releases/latest/download"
 
 case "$(uname -s) $(uname -m)" in

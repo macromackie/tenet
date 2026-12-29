@@ -2,10 +2,11 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { build } from "../build.ts";
-import { issuePage, startingContracts, summary } from "../src/cli.ts";
+import { issuePage, rulesForPaths, startingContracts, summary } from "../src/cli.ts";
 import { loadContracts } from "../src/contracts.ts";
 import { EVERYTHING, freeze } from "../src/git.ts";
 import { branchReview, tenetFolder } from "../src/memory.ts";
+import { digest } from "../src/question.ts";
 import { contract, FILES, problem, Repository } from "./fixture.ts";
 
 /** The compiled file, because that is what people run, and compiling changes how files and threads are found. */
@@ -65,6 +66,25 @@ test("a contract that cannot be read stops the run and says what to write", () =
     '.contracts/names.md: "severity" is not a contract setting',
   );
   expect(() => load("---\napplies: **/*.ts\n---\n\n# Names\n")).toThrow("needs quotes");
+});
+
+test("looking up a renamed file includes the rules from both paths", () => {
+  using repository = new Repository({
+    ...FILES,
+    ".contracts/destination.md": contract("Destination").replace("src/**", "lib/**"),
+  });
+  repository.write({ "src/a.ts": null, "lib/a.ts": FILES["src/a.ts"] });
+  using snapshot = freeze(repository.root);
+  const ids = (path: string) =>
+    rulesForPaths(snapshot, [path])
+      .governing.map((rule) => rule.id)
+      .sort();
+  expect(ids("lib/a.ts")).toEqual(["destination", "names"]);
+  expect(ids("src/a.ts")).toEqual(["destination", "names"]);
+  expect(ids("lib")).toEqual(["destination", "names"]);
+  expect(ids("lib/planned.ts")).toEqual(["destination"]);
+  expect(rulesForPaths(snapshot, ["src/a.ts", "lib/a.ts"]).renames).toEqual(["src/a.ts → lib/a.ts"]);
+  expect(rulesForPaths(snapshot, ["lib/planned.ts"]).renames).toEqual([]);
 });
 
 test("the starter contracts load without Tenet's own module map", () => {
@@ -127,11 +147,79 @@ test("a reply preserves the last paths and comparison, and rejects unreadable pa
     last.remember({ base, paths: ["src/a.ts"] }, base);
     expect(branchReview(folder, "change").resume()).toEqual({ base, comparison: base, paths: ["src/a.ts"] });
   }
-  const name = readdirSync(folder).find((file) => file.startsWith("scope-"));
+  const name = readdirSync(join(folder, "history")).find((file) => file.startsWith("scope-"));
   repository.write({
-    [".tenet/" + name]: JSON.stringify({ paths: [null], comparison: EVERYTHING }),
+    [".tenet/history/" + name]: JSON.stringify({ paths: [null], comparison: EVERYTHING }),
   });
   expect(() => last.resume()).toThrow("Run tenet first.");
+});
+
+test("replies belong to exactly one branch and comparison", () => {
+  using repository = new Repository(FILES);
+  const folder = tenetFolder(repository.root);
+  const diff = { paths: [] };
+  const all = { paths: [], base: EVERYTHING };
+  for (const [branch, scope, other] of [
+    ["fix/ui", diff, "fix_ui"],
+    ["fix", all, "fix@all"],
+  ] as const) {
+    const review = branchReview(folder, branch);
+    const { memory } = review.history(scope);
+    memory.talk.push({ author: "Keep this exception", coordinator: "OK" });
+    memory.save();
+    expect(branchReview(folder, branch).history(scope).memory.talk).toEqual(memory.talk);
+    expect(branchReview(folder, other).history(diff).memory.talk).toEqual([]);
+    expect(review.history({ paths: [], base: "main" }).memory.talk).toEqual([]);
+  }
+});
+
+test("upgrading preserves open issues and replies only for identifiable histories", () => {
+  using repository = new Repository(FILES);
+  const folder = tenetFolder(repository.root);
+  const finding = {
+    ...problem("src/a.ts", "first"),
+    contract: "names",
+    rule: "wording",
+    state: "open" as const,
+    number: 7,
+  };
+  const scope = { paths: ["src"], comparison: "main" };
+  const legacy = JSON.stringify({ findings: [finding] });
+  for (const [branch, base, name] of [
+    ["main", undefined, "main"],
+    ["release/api", "HEAD~1", digest("release/api", "HEAD~1", false)],
+  ] as const) {
+    const prior = { ...scope, ...(base && { base }) };
+    repository.write({
+      [`.tenet/scope-${digest(branch)}.json`]: JSON.stringify(prior),
+      [`.tenet/${name}.json`]: legacy,
+    });
+    const review = branchReview(folder, branch);
+    expect(review.resume()).toEqual(prior);
+    expect(review.history(review.resume()).memory.findings).toEqual([finding]);
+    review.remember(prior, "main");
+    const { memory: first } = review.history(prior);
+    expect(first.findings).toEqual([finding]);
+    first.findings[0]!.state = "fixed";
+    first.save();
+    expect(review.history(prior).memory.findings[0]).toMatchObject({ number: 7, state: "fixed" });
+  }
+  repository.write({ ".tenet/fix_ui.json": legacy, ".tenet/fix@all.json": legacy });
+  for (const branch of ["fix/ui", "fix_ui", "fix@all"]) {
+    repository.write({ [`.tenet/scope-${digest(branch)}.json`]: JSON.stringify(scope) });
+    const review = branchReview(folder, branch);
+    const { memory, warning } = review.history(scope);
+    expect(memory.findings).toEqual([]);
+    expect(warning).toContain(branch === "fix@all" ? "fix@all.json" : "fix_ui.json");
+    expect(() => review.resume()).toThrow(warning!);
+    memory.save();
+    review.remember(scope, "main");
+    expect(review.history(scope).warning).toBe(warning);
+    expect(review.history(review.resume()).warning).toBe(warning);
+  }
+  repository.write({ ".tenet/fix_ui.json": JSON.stringify({ findings: [{ ...finding, state: "fixed" }] }) });
+  expect(branchReview(folder, "fix/ui").history(scope).warning).toBeUndefined();
+  expect(branchReview(folder, "fix").history({ ...scope, base: EVERYTHING }).memory.findings).toEqual([]);
 });
 
 test("a possible move beyond a focused review needs confirmation on the whole change", async () => {

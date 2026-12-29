@@ -1,10 +1,23 @@
 // Editors share the order of operations. Each language owns its patch format and sandbox.
-import { arr, bool, obj, oneOf, str, type Properties, type StaticObject } from "@earendil-works/pi-schema";
+import {
+  arr,
+  bool,
+  obj,
+  oneOf,
+  opt,
+  str,
+  type Properties,
+  type StaticObject,
+} from "@earendil-works/pi-schema";
 import { ownerDecision } from "@tenet/cli/cli";
+import skill from "../../../skills/tenet/SKILL.md" with { type: "text" };
 import { changed, type Files } from "./cases.ts";
 import { ask, authorModel, type Turn } from "./model.ts";
 
 export const sessionBudget = { turns: 18, seconds: 300, cost: 1 };
+// The editor has actions for review and replies. Installation and PR instructions belong in the CLI skill.
+export const tenetSkill = skill.slice(skill.indexOf("# Tenet\n"), skill.indexOf("\n## ")).trim();
+const skillPrompt = "\n" + tenetSkill + "\nUse verify for tenet, reply for tenet reply and retry to resume.";
 
 export type Attempt = { steps: { error?: string }[] };
 
@@ -33,23 +46,22 @@ export function finishAttempt(
 
 const handoffInstructions = `The first applied edit ends this draft. Make it before writing a new test.
 Use next="edit" while reading or if you can name a specific edit still needed.
-Use next="test" when ready to check the change. Leave probe empty and write the test next turn.
+Use next="test" when ready to check the change. Omit probe and write the test next turn.
 Use next="finish" when no test remains to write. Supply any existing check in probe.`;
 
-const assertions =
-  "Check a changed assumption. Assert what a caller should see on the failing input and a nearby working case.";
+const assertions = "Keep probes short. Check one input the examples miss and a nearby working case.";
 const independentInstructions = `Test this draft before editing or seeing any review.
 ${assertions}
 Put only executable code in probe. You will see the result next turn.`;
 const finishInstructions = `${assertions}
-Before reversing a fix, test the disputed case. Keep the expected result unless the request or original behavior proves it wrong.
-To finish after checking the results, reserve a turn with every field empty or false.`;
+Before reversing a fix, test the disputed case. Keep the expected result unless the request or original behavior proves it wrong.`;
 const rerun = "@rerun";
+const canPlanTest = (turns: number | undefined) => turns !== undefined && turns >= 3;
 
 export function editingInstructions(language: string, firstEdit = false) {
   return `${language}
-Put all actions in one submit call per turn. Use [], "" or false for unused fields.
-Each nonempty "replace" must match exactly once after earlier edits. All edits apply together or none do.
+Put the actions for this turn in one submit call. Omit unused fields.
+Use short, unique matches. Each nonempty "replace" must match exactly once after earlier edits. All edits apply together or none do.
 Only the files in last.applied changed last turn. Use the current files to retry a rejected batch.
 Public examples and any supplied probe run after edits. Edits retire earlier results.
 ${firstEdit ? handoffInstructions : finishInstructions}`;
@@ -59,15 +71,16 @@ function edit(match = str(), replacement = match) {
 }
 
 export const editActions = {
-  edits: arr(edit()),
-  probe: str(),
+  edits: opt(arr(edit())),
+  probe: opt(str()),
 };
 const sessionActions = {
   next: oneOf(["edit", "test", "finish"]),
-  verify: bool(),
-  reply: str(),
-  retry: bool(),
-  escalate: str(),
+  verify: opt(bool()),
+  reply: opt(str()),
+  retry: opt(bool()),
+  escalate: opt(str()),
+  finish: opt(bool()),
 };
 export type SessionActions = Partial<StaticObject<typeof sessionActions>>;
 
@@ -92,29 +105,37 @@ export async function askEditor<T extends Properties>(
 ) {
   const options = sessionOptions(input);
   const limits: Record<string, Properties[string]> = {};
-  let prompt = editingInstructions(language, input.firstEdit);
+  const prompt = {
+    task: editingInstructions(language, input.firstEdit),
+    skill: options.skill,
+    actions: options.instructions,
+  };
   if (input.last?.cutoff) {
     const maxLength = 1024;
     const short = str({ minLength: 1, maxLength });
-    limits.edits = arr(edit(short, str({ maxLength })), { maxItems: 1 });
-    limits.probe = str({ maxLength });
-    for (const key of ["read", "search"]) if (fields[key]) limits[key] = arr(short, { maxItems: 1 });
-    for (const key of ["reply", "escalate"]) if (options.actions[key]) limits[key] = str({ maxLength });
-    prompt += `\nYour answer was cut short. Keep this turn small. Send at most one edit. Limit strings to ${maxLength} characters. You can include a check.`;
+    limits.edits = opt(arr(edit(short, str({ maxLength })), { maxItems: 1 }));
+    limits.probe = opt(str({ maxLength }));
+    for (const key of ["read", "search"]) if (fields[key]) limits[key] = opt(arr(short, { maxItems: 1 }));
+    for (const key of ["reply", "escalate"]) if (options.actions[key]) limits[key] = opt(str({ maxLength }));
+    prompt.actions = `Your answer was cut short. Keep this turn small. Send at most one edit. Limit strings to ${maxLength} characters. You can include a check.\n${prompt.actions}`;
   }
   const schema = obj({ ...fields, ...options.actions, ...limits });
   const parameters = input.firstEdit
-    ? { ...schema, not: { properties: { next: { const: "test" }, probe: { minLength: 1 } } } }
+    ? {
+        ...schema,
+        not: { required: ["probe"], properties: { next: { const: "test" }, probe: { minLength: 1 } } },
+      }
     : schema;
-  return ask(authorModel, prompt + "\n" + options.instructions, input, parameters, timeout);
+  return ask(authorModel, prompt, input, parameters, timeout);
 }
 
 export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit }: Context): {
   actions: Properties;
+  skill: string;
   instructions: string;
   submitError: string | undefined;
 } {
-  const actions: Partial<typeof sessionActions> = {};
+  const actions: Record<string, Properties[string]> = {};
   const instructions: string[] = [];
   let submitError: string | undefined;
   if (last?.script && !firstEdit)
@@ -125,9 +146,6 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
       instructions.push(
         "Trace the failed assertion. last.original shows the same probe before this change, when available. The request decides which differences are intended. Fix real failures even after a pass.",
       );
-    instructions.push(
-      "Before editing, find who already makes the decision. Share the fix where callers must agree.",
-    );
     instructions.push("Use escalate alone only for a decision the request and code cannot settle.");
   }
   const assisted = reviewState && reviewState !== "alone";
@@ -165,17 +183,23 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
     }
   }
   if (last?.next === "edit") instructions.push("Check whether the planned edit is still needed.");
+  if (reviewState && reviewState !== "unfinished" && canPlanTest(turnsLeft)) {
+    actions.next = opt(oneOf(["test"]));
+    instructions.push(
+      'For a new test, send next="test" with the edit. Omit probe and write it next turn.' +
+        (assisted ? " Send verify with the edit to review it while you write the test." : ""),
+    );
+  }
   if (firstEdit) actions.next = sessionActions.next;
   else if (submitError) instructions.push(submitError);
-  else if (last?.next !== "edit")
-    instructions.push(
-      "If the request and checks agree, finish now with all fields empty or false. Continue only for a concrete unresolved question.",
-    );
-  return { actions, instructions: instructions.join("\n"), submitError };
+  else {
+    actions.finish = sessionActions.finish;
+    instructions.push("If the request and checks agree, send finish=true by itself.");
+  }
+  return { actions, skill: assisted ? skillPrompt : "", instructions: instructions.join("\n"), submitError };
 }
 
 export type Session = {
-  authorLed?: boolean;
   review?: (
     files: Files,
     stopAt: number,
@@ -237,14 +261,19 @@ export class ReviewSession {
     const reply = actionText(answer.reply);
     const escalate = actionText(answer.escalate);
     const probe = actionText(answer.probe);
-    const work = answer.edits.length || answer.read?.length || answer.search?.length;
+    const work = answer.edits?.length || answer.read?.length || answer.search?.length;
     if (independent) {
-      if (!probe || work || reply || escalate || answer.retry || answer.verify)
+      if (!probe || work || reply || escalate || answer.retry || answer.verify || answer.finish)
         return { error: "The independent check needs a probe alone." };
       return {};
     }
     const { actions, submitError } = sessionOptions({ ...this.context(), turnsLeft });
     const otherActions = work || probe;
+    if (answer.finish) {
+      if (otherActions || reply || escalate || answer.verify || answer.retry)
+        return { error: "Nothing applied. Send finish=true by itself after checking the results." };
+      return submitError ? { error: submitError } : { submit: true };
+    }
     if (escalate) {
       if (!actions.escalate) return { error: "Escalation is unavailable while drafting." };
       if (otherActions || reply || answer.verify || answer.retry)
@@ -258,10 +287,7 @@ export class ReviewSession {
       if (otherActions || reply || answer.verify) return { error: "Use retry alone." };
       return { reply: this.reviewed!.reply };
     }
-    if (!reply && !answer.verify) {
-      if (otherActions) return {};
-      return submitError ? { error: submitError } : { submit: true };
-    }
+    if (!reply && !answer.verify) return otherActions ? {} : { error: submitError ?? "Choose an action." };
     if ((answer.verify && !actions.verify) || (reply && !actions.reply)) {
       if (actions.retry) return { error: "Use retry alone to finish the interrupted review." };
       if (!actions.verify) return { error: "Review is unavailable this turn." };
@@ -318,6 +344,8 @@ export type Receipt = {
   error?: string;
   probe?: Check;
   original?: Check;
+  exampleSeconds?: number;
+  probeSeconds?: number;
   reviewWaitSeconds?: number;
 };
 
@@ -403,6 +431,7 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
       last,
       context: session && !independent ? reviews.context() : undefined,
     });
+    let finished: number | undefined;
     steps.push(step);
     cost += step.turn.cost;
     const answer = step.turn.answer;
@@ -422,18 +451,29 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
         const updated = applyTurn(files, step, answer);
         const previous = actionText(last?.script);
         const script = probe === rerun ? previous : probe;
+        if (!independent) editor.inspect?.(updated ?? files, answer, step);
         if (updated) {
           files = updated;
           if (editor.firstEdit && step.applied.length) stopped = "edited";
-          const checks = check(files, step, script);
-          await together(checks, reviews.afterEdit(files, step, command.reply, available()));
+          const planned =
+            session && answer.next === "test" && !script && step.applied.length && canPlanTest(turnsLeft);
+          const review = reviews.afterEdit(files, step, command.reply, available());
+          async function checks() {
+            await check(files, step, script);
+            if (planned && !step.error && available() && !editor.submitError(files)) {
+              // A planned test sees the edit, never the concurrent verdict.
+              finished = performance.now();
+              await takeTurn(true);
+            }
+          }
+          await together(checks(), review);
         }
-        editor.inspect?.(files, answer, step);
         const inspected = answer.read?.length || answer.search?.length || (step.probe && script !== previous);
-        if (inspected && !step.error && command.reply === undefined) reviews.checkedEvidence();
+        if (!independent && inspected && !step.error && command.reply === undefined)
+          reviews.checkedEvidence();
       }
     }
-    step.seconds = (performance.now() - start) / 1000 - (step.reviewWaitSeconds ?? 0);
+    step.seconds = ((finished ?? performance.now()) - start) / 1000 - (step.reviewWaitSeconds ?? 0);
   }
 
   function applyTurn(current: Files, step: S, answer: NonNullable<S["turn"]["answer"]>) {
@@ -449,7 +489,11 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
   }
 
   async function check(updated: Files, step: S, script: string) {
-    if (step.applied.length) await editor.examples(updated, step);
+    if (step.applied.length) {
+      const start = performance.now();
+      await editor.examples(updated, step);
+      step.exampleSeconds = (performance.now() - start) / 1000;
+    }
     if (!script || performance.now() >= stopAt) return;
 
     async function probe(files: Files) {
@@ -462,6 +506,7 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
       }
     }
 
+    const start = performance.now();
     step.probe = await probe(updated);
     if (
       (session || editor.firstEdit) &&
@@ -470,10 +515,10 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
       changed(base, updated).length
     )
       step.original = await probe(base);
+    step.probeSeconds = (performance.now() - start) / 1000;
   }
 
   function opening() {
-    if (!session?.authorLed) return "test";
     const last = editor.prior?.at(-1);
     if (!last?.applied.length || last.probe?.ok === false || editor.submitError(draft)) return;
     const plan = last.turn.answer?.next;

@@ -2,7 +2,7 @@
 type: benchmark
 title: When did the review cost the author time?
 description: How to tell whether the cost came from the rule, the report, the author or waiting for a model.
-generated: { by: codex/gpt-6, at: "2026-12-29T05:53:00Z" }
+generated: { by: codex/gpt-6, at: "2026-12-29T07:12:00Z" }
 sources:
   - id: blood
     resource: https://github.com/anomalyco/blood/blob/v0.0.23/pkg/verify/README.md
@@ -17,6 +17,26 @@ sources:
 ---
 
 # When did the review cost the author time?
+
+## Can both findings be right?
+
+The [sqlparse control](../../workspaces/evals/README.md#development-cases)
+took 11 reviews. The author kept adding and removing two lexer changes
+together. The first seven reviews alternated between the same two patches.
+Both passed the benchmark. Replaying the two reports exposed different
+failures.
+
+| Input | What to check |
+| --- | --- |
+| `SELECT CASE WHEN 1=1 THEN 1 ELSE 0 END FOR XML PATH('');` | The parser still groups the `CASE`. Combining `END FOR` hid the closing `END`. |
+| `CREATE PROCEDURE p() BEGIN CASE WHEN 1=1 THEN SELECT 1; END CASE; END; SELECT 2;` | Splitting returns `SELECT 2;` separately. Removing both changes left the new `END CASE` handler unreachable. |
+
+The original code already swallowed the second command. The unreachable
+handler was new. On run nine Tenet passed the patch and the author's own
+test caught the problem. Before undoing a fix, run both examples against
+the same edit. If each version passes only one, keep both checks for the
+next attempt. Handling the two endings separately let a trial patch pass
+both examples.
 
 ## When does another reply help?
 
@@ -49,9 +69,10 @@ on the [same inputs](../../workspaces/evals/README.md#shorter-reviews-and-repeat
 
 On the same [60 package tasks](../../workspaces/evals/README.md#testing-during-review),
 the three authors handed off 51 follow-ups but only 25 distinct inputs.
-Both apparent losses to 2.8 started from identical files. Reuse the next
-author's result for identical work in one trial. A timeout counts too.
-Compare the remaining pairs to find designs that made a later edit harder.
+Both apparent losses to 2.8 started from identical files. The next author
+had the same tools in that trial. In the [current comparison](../evaluation.md#check-the-whole-design)
+only one author gets Tenet. Run both even when the files match. A difference
+on identical files tells us nothing about which design was easier to change.
 
 ## What costs time on a working diff?
 

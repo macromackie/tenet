@@ -7,25 +7,28 @@ description: What makes a review useful, how Tenet works and how to tell whether
 # What Tenet is for
 
 Tenet reviews a diff against the repository owner's rules, written in plain
-English as contracts. Our first test is whether an agent would choose to run
-it on the next diff. Protect the author's time. Leave good work alone and
-make a real problem quick to check and fix.
+English as contracts. The goal is to help agents finish sooner without
+sacrificing quality. Leave good work alone. Make a real problem quick to
+check and fix.
 
 **Using Tenet?** Start `tenet` as soon as the diff is ready. Run remaining
-checks alongside it. Write temporary tests outside the checkout. Read the whole report. Fix
-related problems together and run `tenet` once for the batch. For a question,
-correction or exception, use `tenet reply` instead. It checks edits too.
+checks alongside it. Write temporary tests outside the checkout. Read the
+whole report. Fix related problems together and run `tenet` once for the batch.
+For a question, correction or exception, use `tenet reply`. It checks edits too.
 If advice conflicts, [check the evidence](flows.md#when-to-pause) before
 undoing a fix or changing a test.
 [Finish when the whole change passes and your checks agree](flows.md#finish-a-change).
 A pass covers only the contracts and files reviewed.
 
-**Changing Tenet?** [Convergence comes first](goals.md#convergence).
+**Changing Tenet?** [Protect the author's time](goals.md#convergence).
 Keep the [example and expected result](principles.md#what-does-the-author-need)
 intact from the first report through recheck. [Prove design objections](principles.md#what-deserves-a-finding).
 Clear a sound repair promptly. A reversal needs evidence that addresses
 the earlier decision. [Keep the core stable](principles.md#what-belongs-in-tenet).
-Test clearer wording against the [same starting diff](evaluation.md#how-to-iterate).
+Test a specific fix on the [same starting diff](evaluation.md#compare-the-same-draft).
+To measure whether adopting Tenet saves time, [start before the first edit](evaluation.md).
+Compare the same strong author working unaided and with the contracts,
+skill and live reviews. Judge both submissions against the same checks.
 
 Every command except `tenet --help` and `tenet --version` requires a valid
 `OPENROUTER_API_KEY` and a connection to OpenRouter.
