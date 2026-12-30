@@ -356,3 +356,411 @@ cases:
           cmd = click.Command("send", params=flags, callback=lambda channel: channel)
           assert cmd.main([], standalone_mode=False) is None
           assert cmd.main(["--" + chosen], standalone_mode=False) == chosen
+
+  # https://github.com/pallets/click/pull/2788
+  # https://github.com/pallets/click/commit/15afc5595308eace1cc52e8f6e2b3b075833fd82
+  - name: click-env-aliases
+    set: review
+    before: "380008389b32ca2b7de7c73f670a9eee1562004e"
+    review: "43b1f7d73827643f1f1145daafcd4442feb49f17"
+    after: "15afc5595308eace1cc52e8f6e2b3b075833fd82"
+    request: |
+      Our deploy script activates --priority from an environment variable.
+      Any nonempty value should select the flag's configured positive priority,
+      just as if we passed the flag. Support a single variable name and a list
+      of aliases. Keep ordinary options reading the value itself.
+    example: |
+      import click
+      option = click.Option(["--priority"], flag_value=10, type=int)
+      with click.Command("deploy", params=[option]).make_context("deploy", ["--priority"]) as ctx:
+          assert ctx.params["priority"] == 10
+    check: |
+      import click, os
+      for key, env in [("FAST", {"FAST": "1"}), (["FAST", "OLD_FAST"], {"FAST": "", "OLD_FAST": "7"})]:
+          os.environ.update(env)
+          seen = []
+          def bump(ctx, param, value):
+              seen.append(value)
+              return value + 1
+          option = click.Option(["--priority"], flag_value=10, type=int, envvar=key, callback=bump)
+          with click.Command("deploy", params=[option]).make_context("deploy", []) as ctx:
+              assert seen == [10] and ctx.params["priority"] == 11
+    preserve: |
+      import click, os
+      os.environ["OLD_PORT"] = "8765"
+      option = click.Option(["--port"], type=int, envvar=["PORT", "OLD_PORT"])
+      with click.Command("deploy", params=[option]).make_context("deploy", []) as ctx:
+          assert ctx.params["port"] == 8765
+
+  # https://github.com/pallets/click/pull/2365#issuecomment-1614918319
+  # https://github.com/pallets/click/pull/2365#issuecomment-1630132691
+  - name: click-hidden-choice-help
+    set: review
+    before: "02046e7a19480f85fff7e4577486518abe47e401"
+    review: "b2642d40ec4af6c33d435919980d0006bb17e5c6"
+    after: "f7d98feecb91701dceaa0ff2574c854b321403f8"
+    request: |
+      Our command catalogue uses Click's metavars. For Choice options with
+      show_choices=False, show each distinct type once, in declaration order,
+      instead of the literal values. Keep Click’s usual brackets around the
+      list even if it contains a single entry. Visible choices should keep
+      their usual formatting. Hiding the choices must leave validation intact.
+    example: |
+      import click
+      mode = click.Option(["--mode"], type=click.Choice(["slow", "fast"]))
+      assert mode.make_metavar() == "[slow|fast]"
+    check: |
+      import click
+      def label(choices, show=False):
+          return click.Option(["--mode"], type=click.Choice(choices), show_choices=show).make_metavar()
+
+      assert label(["slow", "fast"]) == "[TEXT]"
+      assert label([1, "auto", 2]) == "[INTEGER|TEXT]"
+      assert label(["auto", 1]) == "[TEXT|INTEGER]"
+      assert label(["slow"], show=True) == "[slow]"
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      seen = []
+      def record(ctx, param, value):
+          seen.append(value)
+          return value.upper()
+      mode = click.Option(["--mode"], type=click.Choice(["slow", "fast"], case_sensitive=False),
+                          show_choices=False, callback=record)
+      cmd = click.Command("run", params=[mode], callback=lambda mode: click.echo(mode))
+      runner = CliRunner()
+      assert runner.invoke(cmd, ["--mode", "broken"]).exit_code == 2
+      assert seen == []
+      result = runner.invoke(cmd, ["--mode", "FAST"])
+      assert result.exit_code == 0 and result.output.strip() == "FAST" and seen == ["fast"]
+
+  # https://github.com/pallets/click/pull/2902#discussion_r3195766912
+  # Compare the rebased draft with its upstream parent to exclude unrelated edits.
+  - name: click-catalog-badge
+    set: review
+    before: "fed9049f7a07550d560a91b30c5b0b3e17d54981"
+    review: "9e90ad93bddb5ce88e583734fac9d4d70848d51b"
+    after: "8274da6a2e6ff4871bf60aa71ac05782f1206c58"
+    request: |
+      Complete the translation pass for command help. Our catalog already
+      translates the lowercase word "deprecated". Use that entry for the
+      uppercase badge in both command listings and full help. Keep the
+      command author's explanation intact when one is supplied.
+    example: |
+      import click
+      old = click.Command("archive", deprecated=True, help="Store results.")
+      assert "(DEPRECATED)" in old.get_short_help_str()
+    check: |
+      import gettext
+      gettext.gettext = lambda msg: {"deprecated": "obsoleto"}.get(msg, msg)
+      import click
+      for reason, expected in [(True, "(OBSOLETO)"), ("Use Vault", "(OBSOLETO: Use Vault)")]:
+          old = click.Command("archive", help="Store results.", deprecated=reason)
+          assert expected in old.get_short_help_str()
+          with click.Context(old) as ctx:
+              assert expected in old.get_help(ctx)
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      called = []
+      def check(ctx, param, value):
+          called.append(value)
+          return value
+      count = click.Option(["--count"], type=int, callback=check)
+      live = click.Command("store", params=[count], help="Save results.")
+      result = CliRunner().invoke(live, ["--help"])
+      assert result.exit_code == 0 and "Save results." in result.output
+      assert "DEPRECATED" not in result.output and called == []
+
+  # https://github.com/pallets/click/pull/3860
+  # https://github.com/pallets/click/commit/05f6fd0df4ecbd104eb7a229f9f185c2484dee69
+  - name: click-argument-rows
+    set: review
+    before: "86949d19b930ef68a45566544cb4b9508d895d0d"
+    review: "f25f697a439acc2b0d84aa8f5413330f4e2e75cf"
+    after: "05f6fd0df4ecbd104eb7a229f9f185c2484dee69"
+    request: |
+      Our custom help formatter calls Argument.get_help_record directly.
+      Return a row for every argument using its usage label and an empty
+      description when undocumented. Built-in help should list every argument
+      in order under "Positional arguments:" if any has help. Skip that
+      section when none does.
+    example: |
+      import click
+      arg = click.Argument(["filename"], metavar="FILE", help="Input file")
+      with click.Context(click.Command("copy", params=[arg])) as ctx:
+          assert arg.get_help_record(ctx) == ("FILE", "Input file")
+    check: |
+      import click
+      first = click.Argument(["source"], metavar="INPUT")
+      last = click.Argument(["destination"], help="Target")
+      cmd = click.Command("copy", params=[first, last])
+      with click.Context(cmd, info_name="copy") as ctx:
+          assert first.get_help_record(ctx) == ("INPUT", "")
+          assert last.get_help_record(ctx) == ("DESTINATION", "Target")
+          listing = cmd.get_help(ctx).split("Positional arguments:", 1)
+          assert len(listing) == 2 and "INPUT" in listing[1] and "DESTINATION" in listing[1]
+          assert listing[1].index("INPUT") < listing[1].index("DESTINATION")
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      seen = []
+      def remember(ctx, param, value):
+          seen.append(value)
+          return value + 1
+      cmd = click.Command("copy", params=[click.Argument(["count"], type=int, callback=remember)])
+      result = CliRunner().invoke(cmd, ["--help"])
+      assert result.exit_code == 0 and "Positional arguments:" not in result.output and not seen
+      with cmd.make_context("copy", ["4"]) as ctx:
+          assert seen == [4] and ctx.params["count"] == 5
+
+  # https://github.com/pallets/click/pull/2397#issuecomment-2453436517
+  # https://github.com/pallets/click/commit/9492baf75da5edf0437b4adb67c5308c16b7ea22
+  - name: click-duplicate-diagnostics
+    set: review
+    before: "fcd85032cff78aa536a6d2b455fb83bfcc02b228"
+    review: "7df09d7a2640427b2c4142320ae2a301f75d0676"
+    after: "9492baf75da5edf0437b4adb67c5308c16b7ea22"
+    request: |
+      Our plugin loader builds a command from several groups of parameters.
+      When Click collects them, warn about duplicate names, including short
+      switches and positional arguments. The UserWarning should identify
+      the name without calling a positional argument an option. Leave
+      commands with distinct names alone.
+    example: |
+      import click
+      filename = click.Argument(["source"])
+      cmd = click.Command("sync", params=[filename])
+      with click.Context(cmd) as ctx:
+          assert filename in cmd.get_params(ctx)
+    check: |
+      import click, warnings
+      for name, params in [
+          ("source", [click.Argument(["source"]), click.Argument(["source"])]),
+          ("-s", [click.Option(["-s", "--source"]), click.Option(["-s", "--size"])]),
+      ]:
+          cmd = click.Command("sync", params=params)
+          with click.Context(cmd) as ctx, warnings.catch_warnings(record=True) as captured:
+              warnings.simplefilter("always")
+              cmd.get_params(ctx)
+          notices = [str(w.message) for w in captured if issubclass(w.category, UserWarning)]
+          assert any(name in text for text in notices)
+          if name == "source":
+              assert all("option source" not in text.lower() for text in notices)
+    preserve: |
+      import click, warnings
+      def step(ctx, param, value):
+          return value + 1
+      params = [click.Argument(["source"]), click.Option(["-s", "--size"], type=int, callback=step)]
+      with warnings.catch_warnings():
+          warnings.simplefilter("error", UserWarning)
+          with click.Command("sync", params=params).make_context("sync", ["in", "-s", "7"]) as ctx:
+              assert ctx.params == {"source": "in", "size": 8}
+
+  # https://github.com/pallets/click/pull/3030#discussion_r2291553604
+  # https://github.com/pallets/click/pull/3030#discussion_r2296105231
+  # The base is the in-progress PR immediately before its legacy flag adjustments.
+  - name: click-legacy-flag-hooks
+    set: review
+    before: "bbe1eb6d41f54bd49690a5c385b0895d061a76c1"
+    review: "06847da9126a99c88bf347adf213d33bfe4e4af2"
+    after: "029bbeda76aa824149f110408d56de7b402a87ed"
+    request: |
+      Keep existing option callbacks working as Click starts tracking unset
+      defaults internally. Our export command uses a string flag_value. With
+      default=True that flag is active by default. Otherwise our callback
+      chooses the format when the user leaves it out. Keep the legacy callback
+      inputs and use the format returned by the callback.
+    example: |
+      import click
+      flag = click.Option(["--csv"], flag_value="csv")
+      with click.Command("export", params=[flag]).make_context("export", ["--csv"]) as ctx:
+          assert ctx.params["csv"] == "csv"
+    check: |
+      import click
+      for settings, args, expected in [({}, [], None), ({"default": True}, [], "csv"), ({}, ["--csv"], "csv")]:
+          seen = []
+          def choose(ctx, param, value):
+              seen.append(value)
+              return "auto" if value is None else str(value).upper()
+          option = click.Option(["--csv"], flag_value="csv", callback=choose, **settings)
+          with click.Command("export", params=[option]).make_context("export", args) as ctx:
+              assert seen == [expected]
+              assert ctx.params["csv"] == ("auto" if expected is None else "CSV")
+    preserve: |
+      import click
+      flag = click.Option(["--csv"], flag_value="csv", default="tsv")
+      with click.Command("export", params=[flag]).make_context("export", []) as ctx:
+          assert ctx.params["csv"] == "tsv"
+
+  # https://github.com/pallets/click/pull/3929 removed the old spelling API.
+  # https://github.com/pallets/click/pull/3940 restored it during migration.
+  - name: click-plugin-spellings
+    set: review
+    before: "4b302e62fd7b8bb3904209876d4ad3938172c87e"
+    review: "b55b5e23b195bd63c63610333f8fe16fa5b71791"
+    after: "ff253079f9d8d9fce2c269fc4253ec9ffaea7c4e"
+    request: |
+      Keep the removal of CliRunner.isolated_filesystem and click.utils.LazyFile.
+      Our plugins still read human_readable_name on options and arguments.
+      Give them the same spelling as spec during the transition. Warn on
+      access and when a subclass overrides the old property. An old override
+      must not change the spelling Click uses.
+    example: |
+      import click
+      assert click.Option(["-r", "--rows"]).spec == "--rows"
+    check: |
+      import click
+      import warnings
+      from click.testing import CliRunner
+
+      assert not hasattr(CliRunner, "isolated_filesystem")
+      assert not hasattr(click.utils, "LazyFile")
+      for param, expected in [
+          (click.Option(["-c", "--column-count", "cols"]), "--column-count"),
+          (click.Argument(["filename"]), "FILENAME"),
+      ]:
+          with warnings.catch_warnings(record=True) as seen:
+              warnings.simplefilter("always")
+              assert getattr(param, "human_readable_name", None) == expected
+              assert any(w.category is DeprecationWarning and "spec" in str(w.message)
+                         for w in seen)
+
+      for base in (click.Option, click.Argument):
+          with warnings.catch_warnings(record=True) as seen:
+              warnings.simplefilter("always")
+              class Plugin(base):
+                  @property
+                  def human_readable_name(self):
+                      return "old spelling"
+
+              assert any(w.category is DeprecationWarning and "spec" in str(w.message)
+                         for w in seen)
+          if base is click.Option:
+              assert Plugin(["--count"]).spec == "--count"
+          else:
+              assert Plugin(["path"]).spec == "PATH"
+    preserve: |
+      import click
+      import warnings
+      with warnings.catch_warnings():
+          warnings.simplefilter("error", DeprecationWarning)
+          rows = click.Option(["-r", "--row-count", "rows"], type=int)
+          assert rows.spec == "--row-count" and rows.name == "rows"
+          cmd = click.Command("render", params=[rows])
+          with cmd.make_context("render", ["-r", "5"]) as ctx:
+              assert ctx.params == {"rows": 5}
+
+  # https://github.com/pallets/click/pull/1549
+  - name: click-configured-help
+    set: review
+    before: "c067af761a70a6cbb91fa49083a41511207297da"
+    review: "54102a439da9da4a2c84cd893b12020865b9afd3"
+    after: "78a62b37c956e71b32689a0d5c75a684aa9ab56d"
+    request: |
+      Our deployments set the retry count through default_map. Help and
+      parameter lookups should agree on the configured default, even when
+      retries are disabled with zero. Some defaults fetch remote settings.
+      Show those as dynamic in help and run the lookup only when asked
+      for the value.
+    example: |
+      import click
+      retries = click.Option(["--retries"], default=3, show_default=True)
+      cmd = click.Command("sync", params=[retries])
+      with cmd.make_context("sync", [], default_map={"retries": 6}) as ctx:
+          assert ctx.params["retries"] == 6
+    check: |
+      import click
+      retries = click.Option(["--retries"], default=3, show_default=True)
+      cmd = click.Command("sync", params=[retries])
+      ctx = click.Context(cmd, default_map={"retries": 0})
+      assert "default: 0" in cmd.get_help(ctx)
+      assert retries.get_default(ctx) == 0
+
+      calls = []
+      def fetch():
+          calls.append("fetch")
+          return 7
+
+      ctx = click.Context(cmd, default_map={"retries": fetch})
+      assert "(dynamic)" in cmd.get_help(ctx)
+      assert calls == []
+      assert retries.get_default(ctx) == 7
+      assert calls == ["fetch"]
+    preserve: |
+      import click
+      retries = click.Option(["--retries"], default=3, show_default=True)
+      cmd = click.Command("sync", params=[retries])
+      with cmd.make_context("sync", []) as ctx:
+          assert ctx.params["retries"] == 3
+          assert "default: 3" in cmd.get_help(ctx)
+      with cmd.make_context("sync", ["--retries", "2"], default_map={"retries": 5}) as ctx:
+          assert ctx.params["retries"] == 2
+
+  # https://github.com/pallets/click/pull/1687
+  - name: click-optional-pairs
+    set: review
+    before: "94cc293e1bc6899cead8f8051375969a41658cf3"
+    review: "e79c2b47aa5b456e6c70f980ecf0f883447eb340"
+    after: "25a88794c10bb35e62802171af6346f9791da0f7"
+    request: |
+      Our plotting command accepts an optional range. Omitting both bounds
+      should give the callback None for a single range and an empty tuple
+      for repeated ranges. Support both nargs=2 and a pair of declared
+      types. Keep explicitly supplied defaults, including pairs of nulls.
+    example: |
+      import click
+      limits = click.Option(["--limits"], nargs=2, type=int)
+      cmd = click.Command("plot", params=[limits])
+      with cmd.make_context("plot", ["--limits", "1", "12"]) as ctx:
+          assert ctx.params["limits"] == (1, 12)
+    check: |
+      import click
+      def parse(**spec):
+          seen = []
+          def record(ctx, param, value):
+              seen.append(value)
+              return value
+          limits = click.Option(["--limits"], callback=record, **spec)
+          cmd = click.Command("plot", params=[limits])
+          try:
+              with cmd.make_context("plot", []) as ctx:
+                  assert seen == [ctx.params["limits"]]
+                  return seen[0]
+          except click.UsageError as exc:
+              raise AssertionError("omitted range rejected") from exc
+
+      for spec in (dict(nargs=2, type=int), dict(type=(int, float))):
+          assert parse(**spec) is None
+          assert parse(multiple=True, **spec) == ()
+      assert parse(nargs=2, default=(None, None)) == (None, None)
+      assert parse(nargs=2, multiple=True, default=[(None, None)]) == ((None, None),)
+    preserve: |
+      import click
+      limits = click.Option(["--limits"], nargs=2, multiple=True, type=int)
+      cmd = click.Command("plot", params=[limits])
+      args = ["--limits", "0", "10", "--limits", "2", "6"]
+      with cmd.make_context("plot", args) as ctx:
+          assert ctx.params["limits"] == ((0, 10), (2, 6))
+      try:
+          cmd.make_context("plot", ["--limits", "3"])
+      except click.UsageError:
+          pass
+      else:
+          raise AssertionError("a partial range was accepted")
+    next:
+      - request: |
+          Our plot uses a custom type to convert the lower bound to a
+          one-based index. Convert each bound once so the default range
+          gives the same result as passing it on the command line.
+        check: |
+          import click
+
+          def one_based(value):
+              return int(value) + 1
+
+          limits = click.Option(["--limits"], type=(one_based, int), default=("0", "12"))
+          cmd = click.Command("plot", params=[limits], callback=lambda limits: limits)
+          for args in (["--limits", "0", "12"], []):
+              bounds = cmd.main(args, standalone_mode=False)
+              assert bounds == (1, 12), bounds

@@ -1,0 +1,68 @@
+repo: networkx/networkx
+source: networkx
+# https://github.com/networkx/networkx/blob/afef7ebde11cbe9d92d6a98319fe431a219d9f8c/networkx/algorithms/shortest_paths/generic.py#L190-L198
+# https://github.com/networkx/networkx/pull/5305#discussion_r924128407
+# The corrected revision still underestimates some weighted paths with
+# usebounds=True. This case covers the standard algorithm.
+contract: |
+  ---
+  applies: networkx/algorithms/distance_measures.py
+  ---
+  # Use the same distances as shortest_path_length
+
+  For the standard calculation (`usebounds=False`), a distance measure
+  and `shortest_path_length` should agree for the same graph and arguments.
+  Callers use both to explain why a node is the center of a network.
+
+  ## Bad
+
+  A route planner skips roads that lack a travel time.
+
+  ## Good
+
+  When the caller asks for travel times, both calculations count a road
+  without that attribute as one unit.
+
+cases:
+  - name: networkx-route-distances
+    set: review
+    before: "afef7ebde11cbe9d92d6a98319fe431a219d9f8c"
+    review: "072b9603adf143579de1fb79fcb50ec52d0b5a8c"
+    after: "6876ccfde4e6c53b966b61c808f0022022259fb6"
+    request: |
+      Our route planner reports eccentricity, diameter, radius, center and
+      periphery. Let us choose an edge attribute for travel time using
+      the weight argument from shortest_path_length. Keep existing calls
+      working. We use the standard calculation with usebounds=False.
+    example: |
+      import networkx as nx
+      route = nx.path_graph(4)
+      assert nx.diameter(route) == 3
+      assert set(nx.center(route)) == {1, 2}
+    check: |
+      import networkx as nx
+      route = nx.Graph()
+      route.add_edge("A", "B", weight=2, minutes=7)
+      route.add_edge("B", "C", weight=5)
+      route.add_edge("C", "D", weight=4, minutes=2)
+      route.add_edge("D", "A", weight=9, minutes=12)
+
+      assert nx.eccentricity(route, "B") == 2
+      assert nx.diameter(route) == 2
+      assert nx.radius(route) == 2
+      assert set(nx.center(route)) == set(route)
+      assert set(nx.periphery(route)) == set(route)
+
+      assert nx.diameter(route, weight="weight") == 9
+      assert nx.eccentricity(route, "C", weight="minutes") == 8
+      assert nx.diameter(route, weight="minutes") == 10
+      assert nx.radius(route, weight="minutes") == 7
+      assert nx.center(route, weight="minutes") == ["B"]
+      assert set(nx.periphery(route, weight="minutes")) == {"A", "D"}
+    preserve: |
+      import networkx as nx
+      graph = nx.path_graph(3)
+      distances = {0: 5, 1: 3, 2: 5}
+      assert nx.diameter(graph, e=distances) == 5
+      assert nx.radius(graph, e=distances) == 3
+      assert nx.diameter(graph, usebounds=True) == 2

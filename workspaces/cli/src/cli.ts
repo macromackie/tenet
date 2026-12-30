@@ -20,6 +20,9 @@ import { requireAccess } from "./reviewer.ts";
 import { serve } from "./serve.ts";
 import { branchReview, type Finding, lock, type Scope, tenetFolder, writeText } from "./memory.ts";
 
+const ADD_CONTRACTS = "Write a rule in .contracts/<name>.md or run tenet init for starter rules.";
+const NO_CONTRACTS = "No contracts found. " + ADD_CONTRACTS;
+
 const HELP = `tenet checks a change against the contracts in .contracts/.
 Every command except --help and --version needs a valid OPENROUTER_API_KEY.
 
@@ -150,8 +153,8 @@ export async function main(args: string[], cwd: string): Promise<number> {
       (uncovered.size > 3 ? " and " + count(uncovered.size - 3, "more file") : "");
     const next = contracts.length
       ? "Review uncovered files yourself. Check coverage with tenet rules <path>."
-      : "Run tenet init to add starter contracts.";
-    print("No contract covers " + files + ". " + next + (review.reviews.size ? "" : unread(snapshot.paths)));
+      : ADD_CONTRACTS;
+    print("No contract covers " + files + ". " + next);
   }
   present(report, flags, cwd, issuesFile(folder));
   return report.status;
@@ -231,8 +234,7 @@ async function evaluate(
     contracts.find(({ path }) => path === file) ??
     contracts.find(({ id, path }) => id === name || path === name);
   if (!contract) {
-    if (!contracts.length)
-      throw new CannotRun("No contracts found. Run tenet init or add a contract in .contracts/.");
+    if (!contracts.length) throw new CannotRun(NO_CONTRACTS);
     const known = contracts.map(({ id }) => id).join("\n  ");
     throw new CannotRun(`There is no contract called ${name}. Available contracts\n  ${known}`);
   }
@@ -465,7 +467,10 @@ export function summary(
     );
   const where = paths.length ? " under " + paths.join(", ") : "";
   if (snapshot.base === EVERYTHING) parts.push("all files" + where);
-  else parts.push((paths.length ? "changes" + where : "whole change") + " since " + snapshot.base);
+  else {
+    const scope = paths.length ? "changes" + where : "whole change";
+    parts.push(`${scope} since ${snapshot.base}@${snapshot.from.slice(0, 7)}`);
+  }
   if (plan.uncovered.size) parts.push(plan.uncovered.size + " uncovered");
   parts.push(count(changes.length, "file"), Math.round(seconds) + "s");
   if (cost > 0) parts.push("$" + cost.toFixed(2));
@@ -502,16 +507,10 @@ function unmatched(contracts: Contract[], paths: Set<string>): string[] {
     : [];
 }
 
-/** A contract of the first Tenet looks like one of these, and nobody would notice that it is not read. */
-function unread(paths: Set<string>): string {
-  const old = [...paths].find((path) => /(^|\/)\.contracts\/[^/]+\/CONTRACT\.md$/.test(path));
-  return old ? `\n${old} is for the first Tenet. This one reads .contracts/<name>.md.` : "";
-}
-
 export function rulesForPaths(snapshot: Snapshot, paths: string[], cwd: string) {
   const contracts = loadContracts(snapshot);
   if (!paths.length) {
-    if (!contracts.length) return `There are no contracts. Try "tenet init".` + unread(snapshot.paths);
+    if (!contracts.length) return NO_CONTRACTS;
     const catalog = contracts.map(
       ({ id, title, applies }) => `${id}\n  ${title}\n  applies: ${applies.join(", ")}`,
     );
@@ -526,7 +525,7 @@ export function rulesForPaths(snapshot: Snapshot, paths: string[], cwd: string) 
   const local = fromRepository(snapshot.root, cwd);
   const renames = changes.flatMap(({ path, from }) => (from ? [`${local(from)} → ${local(path)}`] : []));
   const lines = governing.map(({ title, path }) => `${title}\n  ${local(path)}`);
-  if (!lines.length) lines.push("No contract governs that." + unread(snapshot.paths));
+  if (!lines.length) lines.push(contracts.length ? "No contract governs that." : NO_CONTRACTS);
   if (renames.length) lines.unshift(`Checking both paths of each rename:\n${renames.join("\n")}\n`);
   return lines.join("\n");
 }

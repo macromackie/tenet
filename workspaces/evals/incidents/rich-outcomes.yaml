@@ -309,3 +309,446 @@ cases:
           style = next(s.style for s in console.render(panel) if "Today" in s.text)
           assert style.bgcolor.name == "yellow"
       assert title.plain == "Today" and not title.spans
+
+  # https://github.com/Textualize/rich/pull/2332#issuecomment-1151155816
+  # https://github.com/Textualize/rich/pull/2332#discussion_r896526117
+  - name: rich-notebook-size
+    set: review
+    before: "51889e2e663bbda8d59b2a68f23322f578681cea"
+    review: "067f20d42047155e1c7ebb27ede052e94490a782"
+    after: "f0b23ac3f0debfab7516ff0cb2a3d1acf8ea86fa"
+    request: |
+      We launch Jupyter from a narrow terminal. Let the notebook use its
+      own JUPYTER_COLUMNS and JUPYTER_LINES instead of the shell dimensions.
+      Default each missing or invalid setting to 115 columns or 100 lines.
+      Explicit dimensions still win, and regular terminals stay as they are.
+    example: |
+      from rich.console import Console
+      c = Console(force_jupyter=True, width=72, height=24)
+      assert c.size == (72, 24)
+    check: |
+      from rich.console import Console
+      env = dict(COLUMNS="31", LINES="16", JUPYTER_COLUMNS="92", JUPYTER_LINES="40")
+      def size(**overrides):
+          return Console(force_jupyter=True, _environ=env, **overrides).size
+      assert size() == (92, 40)
+      assert size(height=14) == (92, 14)
+      env["JUPYTER_COLUMNS"] = "auto"
+      assert size() == (115, 40)
+      assert size(width=54) == (54, 40)
+      del env["JUPYTER_LINES"]
+      assert size() == (115, 100)
+    preserve: |
+      from rich.console import Console
+      env = dict(COLUMNS="38", LINES="22", JUPYTER_COLUMNS="110", JUPYTER_LINES="82")
+      c = Console(force_jupyter=False, _environ=env)
+      assert c.size == (38, 22)
+
+  # https://github.com/Textualize/rich/pull/2342#issuecomment-1156541721
+  # https://github.com/Textualize/rich/pull/2292
+  - name: rich-compact-separators
+    set: review
+    before: "aa7926c1431eebfb2ccaab9f3b63a4ac6cd8dfe6"
+    review: "d9a0d479464d27ee180aad8297774775e26e764e"
+    after: "dbb27d30a7fde4f888506b7cbba79301344fedb5"
+    request: |
+      Our table separators should fit the column, not widen it. Keep Rule
+      measurable as a single cell. When the space around a title leaves
+      no room for the title itself, draw an untitled line across the
+      available width. Keep showing titles where they fit.
+    example: |
+      from rich.console import Console
+      from rich.rule import Rule
+      c = Console(width=9)
+      with c.capture() as output:
+          c.print(Rule(characters="-"))
+      assert output.get() == "---------\n"
+    check: |
+      from rich.console import Console
+      from rich.rule import Rule
+      import signal
+      def hung(signum, frame):
+          raise AssertionError("Rule stalled in a narrow column")
+
+      signal.signal(signal.SIGALRM, hung)
+      signal.alarm(3)
+      for alignment, width in [("center", 4), ("left", 2), ("right", 2), ("center", 1)]:
+          c = Console(width=width)
+          line = Rule("東", align=alignment, characters="=")
+          with c.capture() as output:
+              c.print(line)
+          assert output.get() == "=" * width + "\n"
+      signal.alarm(0)
+      assert Console(width=40).measure(Rule("Logs")) == (1, 1)
+    preserve: |
+      from rich.console import Console
+      from rich.rule import Rule
+      from rich.cells import cell_len
+      c = Console(width=12)
+      for alignment in ("left", "center", "right"):
+          with c.capture() as output:
+              c.print(Rule("東", align=alignment, characters="="))
+          assert "東" in output.get() and cell_len(output.get().rstrip("\n")) == 12
+
+  # https://github.com/Textualize/rich/issues/2273
+  # https://github.com/Textualize/rich/pull/2296#discussion_r881828608
+  - name: rich-fold-labels
+    set: review
+    before: "91740599492b4694c1e79185c73d109ca95294d6"
+    review: "ee60bc13bae79123545f1dda50bb2cccab3403d0"
+    after: "0dc3985ea88603b38aaeed35a6493f81c9f73c9f"
+    request: |
+      Our shipping labels print a short prefix and a long tracking number.
+      Move the number to a fresh line if it cannot fit beside the prefix.
+      Fold it using the full line width, even when the prefix length changes.
+      Keep a short number on the same line if there is space for it.
+    example: |
+      from rich.console import Console
+      from rich.text import Text
+      assert [s.plain for s in Text("ID 57").wrap(Console(), 6)] == ["ID 57"]
+    check: |
+      from rich.console import Console
+      from rich.text import Text
+      c = Console()
+      for label in ("T", "ID", "REF", "POST"):
+          text = Text(label + " 1234567890")
+          assert [line.plain.rstrip() for line in text.wrap(c, 6)] == [label, "123456", "7890"]
+      parts = Text("Zone A123456789B").wrap(c, 10)
+      assert [line.plain.rstrip() for line in parts] == ["Zone", "A123456789", "B"]
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      lines = Text("zone 7 box 8").wrap(Console(), 6)
+      assert [s.plain.rstrip() for s in lines] == ["zone 7", "box 8"]
+    next:
+      - request: |
+          Some tracking codes mix digits and double-width characters.
+          When wrapping a label, keep the whole code in order and fit
+          each line within the available terminal cells.
+        check: |
+          from rich.cells import cell_len
+          from rich.console import Console
+          from rich.text import Text
+          lines = [line.plain for line in Text("x 1界234").wrap(Console(), 3)]
+          assert "".join(lines) in ("x 1界234", "x1界234"), lines
+          assert all(cell_len(line) <= 3 for line in lines)
+
+  # https://github.com/Textualize/rich/issues/3958
+  # https://github.com/Textualize/rich/pull/4006#discussion_r2828950159
+  - name: rich-leading-zero-width
+    set: review
+    before: "27701029082052c6541031b6f139097230253900"
+    review: "646aff8e44739869a1eff41c8e56b9fff3f38ef1"
+    after: "87e7ca27d0f8047e2d22c6ee9f7cf2c59e4c96af"
+    request: |
+      Our log viewer splits graphemes to map terminal columns back to
+      input positions. Some pasted rows start with control characters
+      or stray emoji selectors. Keep every input index covered by a
+      span and finish even if a selector follows a zero-width character.
+      Don't allocate display cells to those leading characters.
+    example: |
+      from rich.cells import split_graphemes
+      assert split_graphemes("A東") == ([(0, 1, 1), (1, 2, 2)], 3)
+    check: |
+      import signal
+      from rich.cells import split_graphemes
+      def stalled(signum, frame):
+          raise AssertionError("The splitter did not advance")
+      signal.signal(signal.SIGALRM, stalled)
+      signal.alarm(2)
+      for prefix in ("\x1b", "\x1b\x1b", "\x1b\ufe0f", "\ufe0f\ufe0f"):
+          text = prefix + "A東"
+          spans, width = split_graphemes(text)
+          cursor = 0
+          for start, end, cells in spans:
+              assert start == cursor and start < end <= len(text)
+              if end <= len(prefix):
+                  assert cells == 0
+              cursor = end
+          assert cursor == len(text)
+          assert sum(span[2] for span in spans) == width == 3
+      signal.alarm(0)
+    preserve: |
+      from rich.cells import split_graphemes
+      assert split_graphemes("") == ([], 0)
+      assert split_graphemes("e\u0301Z") == ([(0, 2, 1), (2, 3, 1)], 2)
+
+  # https://github.com/Textualize/rich/issues/2154
+  # https://github.com/Textualize/rich/pull/2160#discussion_r842512274
+  - name: rich-piped-dimensions
+    set: review
+    before: "41bf6372c5daf3a887a79c77db0aeb1d240a150a"
+    review: "d98d671c493bd3f9e10b26e7da32ccaf272cb6a5"
+    after: "9ba01ae52b50b2df267792194a9bae1b4b60df86"
+    request: |
+      We pipe both standard input and output. On POSIX, use the first
+      terminal size available from stdin, stdout or stderr, in that
+      order. Our host can replace the stderr stream with an in-memory
+      buffer even though descriptor 2 still points to the terminal.
+      Keep explicit dimensions and environment overrides working.
+    example: |
+      from rich.console import Console
+      assert Console(width=71, height=20).size == (71, 20)
+    check: |
+      import os, sys
+      from io import StringIO
+      from unittest.mock import patch
+      from rich.console import Console
+
+      def terminal(fd=1):
+          if fd == 2:
+              return os.terminal_size((127, 31))
+          raise OSError("pipe")
+
+      with patch.object(os, "get_terminal_size", terminal), patch.object(sys, "__stderr__", StringIO()):
+          assert Console(_environ={}).size == (127, 31)
+          assert Console(width=62, _environ={}).size == (62, 31)
+          assert Console(_environ={"LINES": "27"}).size == (127, 27)
+    preserve: |
+      import os
+      from unittest.mock import patch
+      from rich.console import Console
+      with patch.object(os, "get_terminal_size", lambda fd=1: os.terminal_size((70 + fd, 18))):
+          assert Console(_environ={}).size == (70, 18)
+          assert Console(_environ={"COLUMNS": "52"}).size == (52, 18)
+
+  # Late patch in https://github.com/Textualize/rich/pull/3930
+  # https://github.com/Textualize/rich/commit/9904f141ccdb59f6e655c5c9f0050294fd400c39
+  - name: rich-cached-grapheme-width
+    set: review
+    before: "3c8d89cf6b126b73c7fea89d93d6ab5f50a45a6d"
+    review: "079a6a5ec979cd28f75f7fc0940a19a37e81c512"
+    after: "9904f141ccdb59f6e655c5c9f0050294fd400c39"
+    request: |
+      Our menus use cached_cell_len for repeated labels and cell_len for
+      other text. Keep both measurements in sync for joined emoji.
+      Let the cached helper accept the same unicode_version argument
+      so labels line up on terminals using different width tables.
+    example: |
+      from rich.cells import cached_cell_len, cell_len
+      assert cached_cell_len("Save") == cell_len("Save") == 4
+    check: |
+      from rich.cells import cached_cell_len, cell_len
+      label = "A👩\u200d💻"
+      assert cached_cell_len(label) == cell_len(label) == 3
+      for version in ("17.0.0", "6.0.0", "17.0.0"):
+          try:
+              width = cached_cell_len("🫠", unicode_version=version)
+          except TypeError:
+              raise AssertionError("The cached path ignored the terminal's Unicode version") from None
+          assert width == cell_len("🫠", unicode_version=version)
+    preserve: |
+      from rich.cells import cached_cell_len, cell_len
+      for label in ("", "Q4", "界A"):
+          assert cached_cell_len(label) == cell_len(label)
+
+  # https://github.com/Textualize/rich/pull/2289
+  # https://github.com/Textualize/rich/commit/2d441954825ce653528be677466cf7d687c90ea0
+  - name: rich-flush-blocks
+    set: review
+    before: "58bfa48f98e30bb3afd1d3126d23177092bc6ca3"
+    review: "e8032fcf90e258b2d659d850efa60a2b2addbfad"
+    after: "2d441954825ce653528be677466cf7d687c90ea0"
+    request: |
+      Our SVG dashboard tiles adjacent colored labels. Size each background
+      rectangle to the exact number of terminal cells it covers, including
+      wide characters. Don't let one color bleed into the next. Make the
+      unpadded drawing width available as terminal_width in custom templates.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      c = Console(file=StringIO(), record=True, width=10)
+      c.print("OK")
+      assert "OK" in c.export_svg()
+    check: |
+      from io import StringIO
+      from xml.etree import ElementTree as XML
+      from math import isclose
+      from rich.console import Console
+      from rich.text import Text
+      c = Console(file=StringIO(), width=10, record=True)
+      c.print(Text.assemble(("東A", "on red"), ("B", "on blue")))
+      template = '<g unit="{char_width}">{backgrounds}</g>'
+      group = XML.fromstring(c.export_svg(code_format=template, clear=False))
+      unit = float(group.attrib["unit"])
+      red, blue = group.findall("rect")
+      assert isclose(float(red.attrib["width"]), 3 * unit)
+      assert isclose(float(blue.attrib["x"]), 3 * unit)
+      assert isclose(float(blue.attrib["width"]), unit)
+      try:
+          canvas = float(c.export_svg(code_format="{terminal_width}"))
+      except KeyError:
+          raise AssertionError("Missing terminal_width") from None
+      assert isclose(canvas, 10 * unit)
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      c = Console(file=StringIO(), record=True, width=10)
+      c.print("yes")
+      c.export_svg(clear=False)
+      assert c.export_text() == "yes\n"
+
+  # https://github.com/Textualize/rich/pull/2061
+  # https://github.com/Textualize/rich/commit/c4cf06d205e443bdbc4fc66b6836a9bf13e5cf21
+  - name: rich-discard-long-lines
+    set: review
+    before: "0d2aeb75bcfa5793c46679e5e034e782c1542784"
+    review: "eed6cbff5811ef2db0330c1653eaf03975030eee"
+    after: "c4cf06d205e443bdbc4fc66b6836a9bf13e5cf21"
+    request: |
+      Our log viewer measures thousands of unique long lines. Keep caching
+      widths for short labels, including those with wide characters, but let
+      go of input strings longer than 512 characters after measuring them.
+      Count the width in cells as before.
+    example: |
+      from rich.cells import cell_len
+      assert cell_len("A東") == 3
+    check: |
+      import gc, weakref
+      from rich.cells import cell_len
+
+      class Line(str):
+          scans = 0
+
+          def __iter__(self):
+              self.scans += 1
+              return super().__iter__()
+
+      label = Line("東A")
+      assert cell_len(label) == 3
+      scans = label.scans
+      assert cell_len(label) == 3 and label.scans == scans
+
+      def measure(n):
+          line = Line("東" * n)
+          assert cell_len(line) == 2 * n
+          return weakref.ref(line)
+
+      old = [measure(n) for n in (513, 4096)]
+      gc.collect()
+      assert all(ref() is None for ref in old)
+    preserve: |
+      from rich.cells import cell_len
+      for _ in range(2):
+          assert cell_len("東" * 512) == 1024
+          assert cell_len("log-10") == 6
+          assert cell_len("") == 0
+
+  # https://github.com/Textualize/rich/pull/4157
+  - name: rich-stalled-iteration-speed
+    set: review
+    before: "46cebbb032f920eb096efbaf23cdc6fe9dd541f7"
+    review: "20ba851a5aaf7490b750c9aec5d9a7328ae7625f"
+    after: "90a54df3febf6c5d35d228b8d897392fc65a2b32"
+    request: |
+      Add IterationSpeedColumn for batch jobs. Show seconds per item for
+      slow jobs, like 4.0 s/page for a quarter page per second. At one
+      page per second or faster, keep the existing rate format. A stalled
+      job has a measured rate of zero. Display that rate and leave unknown
+      rates blank. Support custom units in the column and in
+      TaskProgressColumn.render_speed.
+    example: |
+      from rich.progress import TaskProgressColumn
+      assert TaskProgressColumn.render_speed(3).plain == "3.0 it/s"
+    check: |
+      from rich.progress import IterationSpeedColumn, Task, TaskID, TaskProgressColumn
+
+      task = Task(TaskID(1), "Print", 20, 12, _get_time=lambda: 1.0)
+      column = IterationSpeedColumn(unit="sheet")
+      assert column.render(task).plain == ""
+      for speed, label in [(0.4, "2.5 s/sheet"), (1, "1.0 sheet/s"), (2.5, "2.5 sheet/s")]:
+          task.finished_speed = speed
+          assert column.render(task).plain == label
+      try:
+          stalled = TaskProgressColumn.render_speed(0.0, unit="sheet")
+      except ZeroDivisionError:
+          raise AssertionError("Formatting a stalled job should still produce a rate")
+      assert stalled.plain == "0.0 sheet/s"
+      assert TaskProgressColumn.render_speed(0.0).plain == "0.0 it/s"
+    preserve: |
+      from rich.progress import TaskProgressColumn
+      assert TaskProgressColumn.render_speed(None).plain == ""
+      assert TaskProgressColumn.render_speed(2100).plain == "2.1×10³ it/s"
+
+  # https://github.com/Textualize/rich/pull/3648
+  - name: rich-redirected-width
+    set: review
+    before: "43d3b04725ab9731727fb1126e35980c62f32377"
+    review: "23b4977b36f6855eb11edd5b4a854deeb99c7cce"
+    after: "b9b2ca3ed958998c36533ff8b52c4ad19f2aedef"
+    request: |
+      We write reports to files on older Windows hosts. Don't reserve a
+      terminal column when output is redirected. Use all of COLUMNS for
+      files and only reserve the last column for a legacy terminal. Keep
+      forced terminal settings and explicit dimensions working.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      assert Console(file=StringIO(), width=61).width == 61
+    check: |
+      from io import StringIO
+      from types import SimpleNamespace
+      from unittest.mock import patch
+      from rich.console import Console
+
+      features = SimpleNamespace(vt=False, truecolor=False)
+      env = {"COLUMNS": "48"}
+      with patch("rich.console.WINDOWS", True), patch(
+          "rich.console.get_windows_console_features", return_value=features, create=True
+      ):
+          for terminal, expected in [(None, 48), (False, 48), (True, 47)]:
+              try:
+                  report = Console(file=StringIO(), _environ=env, force_terminal=terminal)
+              except AttributeError:
+                  raise AssertionError("Console must initialize with COLUMNS set")
+              assert report.width == expected
+              assert report.legacy_windows is (terminal is True)
+          features.vt = True
+          assert Console(file=StringIO(), force_terminal=True, _environ=env).width == 48
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      env = {"COLUMNS": "120", "LINES": "40"}
+      report = Console(file=StringIO(), width=80, height=32, _environ=env)
+      assert report.size == (80, 32)
+      assert not report.is_terminal
+
+  # https://github.com/Textualize/rich/pull/3583
+  - name: rich-inline-tree-tail
+    set: review
+    before: "43d3b04725ab9731727fb1126e35980c62f32377"
+    review: "65c7e37a82e857631c1068315cc7494a7a305387"
+    after: "909f844be50fb5590434e319bd723f15b75ec899"
+    request: |
+      We print a directory and its files as a Tree, then append a count
+      on the last file's line. Support end_new_line=False on the root
+      for this. Keep the directory and each file on separate rows with
+      the usual guides. Leave the default output unchanged.
+    example: |
+      from rich.console import Console
+      from rich.tree import Tree
+      tree = Tree("Reports")
+      tree.add("sales.csv")
+      assert "".join(s.text for s in Console(width=30).render(tree)) == "Reports\n└── sales.csv\n"
+    check: |
+      from rich.console import Console
+      from rich.tree import Tree
+
+      def listing(*files):
+          tree = Tree("Reports", end_new_line=False)
+          for name in files:
+              tree.add(name)
+          contents = "".join(s.text for s in Console(width=30).render(tree))
+          return contents + f" ({len(files)})"
+
+      assert listing("a.csv") == "Reports\n└── a.csv (1)"
+      assert listing("a.csv", "b.csv", "年度.csv") == (
+          "Reports\n├── a.csv\n├── b.csv\n└── 年度.csv (3)"
+      )
+    preserve: |
+      from rich.console import Console
+      from rich.tree import Tree
+      tree = Tree("Reports")
+      tree.add("March").add("sales.csv")
+      output = "".join(s.text for s in Console(width=30).render(tree))
+      assert output == "Reports\n└── March\n    └── sales.csv\n"

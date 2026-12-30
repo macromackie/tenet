@@ -1,0 +1,64 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+# https://github.com/more-itertools/more-itertools/blob/9d134e58814fa6a47e509b1339fe6fa8d06e6604/more_itertools/more.py#L1221-L1250
+# https://github.com/more-itertools/more-itertools/pull/1048#discussion_r2259413915
+contract: |
+  ---
+  applies: more_itertools/**/*.py
+  ---
+  # Keep every item when interleaving whole streams
+
+  For helpers that promise to exhaust all inputs, each input contributes
+  all its items in order. An empty stream contributes nothing. Helpers
+  like `interleave` that stop at the shortest input have a different rule.
+
+  ## Bad
+
+  `interleave_longest("AC", "B")` yields only A and B.
+
+  ## Good
+
+  It yields A, B and C.
+
+cases:
+  - name: itertools-random-interleave
+    set: review
+    before: "9d134e58814fa6a47e509b1339fe6fa8d06e6604"
+    review: "e0e96bca850f366c83e7bec458680f9f18f326ac"
+    after: "7f21fb14112e8f30a32db772f6c04ff7bd085503"
+    request: |
+      Add interleave_randomly(*iterables). Pick a random stream for
+      each item, keeping the order within each stream. Yield items
+      lazily until every input runs out.
+    example: |
+      from more_itertools import interleave_longest
+      assert list(interleave_longest("ac", "b")) == list("abc")
+    check: |
+      import random
+      from collections.abc import Iterator
+      from dataclasses import dataclass, field
+      import more_itertools as tools
+
+      @dataclass
+      class Feed(Iterator):
+          channel: str
+          events: Iterator = field(compare=False)
+
+          def __next__(self):
+              return next(self.events)
+
+      assert hasattr(tools, "interleave_randomly")
+      first = set()
+      for seed in range(12):
+          random.seed(seed)
+          east = Feed("news", iter(["dawn", "noon"]))
+          west = Feed("news", iter(["dusk"]))
+          events = list(tools.interleave_randomly(east, west))
+          assert sorted(events) == ["dawn", "dusk", "noon"], events
+          assert events.index("dawn") < events.index("noon")
+          first.add(events[0])
+      assert first == {"dawn", "dusk"}
+    preserve: |
+      from more_itertools import interleave, interleave_longest
+      assert list(interleave("ABC", "x")) == ["A", "x"]
+      assert list(interleave_longest([], [None, None], [1])) == [None, 1, None]

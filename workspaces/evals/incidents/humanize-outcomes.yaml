@@ -295,3 +295,372 @@ cases:
       sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
       from humanize import natural_list
       assert natural_list([False, 0, "Dev"]) == "False, 0 and Dev"
+
+  # https://github.com/python-humanize/humanize/pull/273#discussion_r2504749537
+  - name: humanize-rounded-plural
+    set: review
+    before: "10bc217ac4528599a48f5219c4f3a135aeefa396"
+    review: "6793aeed455ab6bf374fdad44f2b112c3c1b1253"
+    after: "00b0d3ae312d8717c6bdde1805519073b8b08cd0"
+    request: |
+      Our translated balance reports use intword. Choose the unit and
+      plural from the rounded amount readers see. Keep the format they
+      requested, including whole numbers and trailing zeros.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intword
+      assert intword(1_200_000) == "1.2 million"
+    check: |
+      import gettext, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import activate, deactivate, intword
+
+      class Catalog(gettext.NullTranslations):
+          def ngettext(self, singular, plural, n):
+              return singular if n == 1 else plural + "s"
+
+      with patch("gettext.translation", return_value=Catalog()):
+          activate("fr_FR")
+      assert intword(1_234_000, "%.0f") == "1 million"
+      assert intword(-2_500_000, "%.2f") == "-2.50 millions"
+      assert intword(999_800, "%.0f") == "1 million"
+      deactivate()
+      assert intword(2_500_000, "%.2f") == "2.50 million"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intword
+      assert intword(-53) == "-53"
+      assert intword("pending") == "pending"
+      assert intword(2_300_000_000) == "2.3 billion"
+
+  # https://github.com/python-humanize/humanize/pull/294#pullrequestreview-3810522756
+  # https://github.com/python-humanize/humanize/pull/294/commits/e4e50d5860720b2d5fa51e7346f01a22580acfa2
+  - name: humanize-export-size-labels
+    set: review
+    before: "471cd9b3492318ef639973d29ba929ca458068db"
+    review: "e36e29108c11bab699146cccb2621c304a5669a0"
+    after: "e4e50d5860720b2d5fa51e7346f01a22580acfa2"
+    request: |
+      Our export panel switches languages between reports. Translate
+      naturalsize labels with the active catalog. It uses "%d Byte" and
+      "%d Bytes" for small files, and suffixes such as "kB" and "KiB"
+      for larger files. Preserve English output and compact GNU labels.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturalsize
+      assert naturalsize(1) == "1 Byte"
+      assert naturalsize(2500) == "2.5 kB"
+    check: |
+      import gettext, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import activate, deactivate, naturalsize
+
+      class Catalog(gettext.NullTranslations):
+          def gettext(self, key):
+              return {"%d Byte": "%d octet", "%d Bytes": "%d octets",
+                      "kB": "Ko", "KiB": "Kio"}.get(key, key)
+
+          def ngettext(self, singular, plural, n):
+              return self.gettext(singular if n == 1 else plural)
+
+      with patch("gettext.translation", return_value=Catalog()):
+          activate("fr_FR")
+      assert naturalsize(-1) == "-1 octet"
+      assert naturalsize(42) == "42 octets"
+      assert naturalsize(2500) == "2.5 Ko"
+      assert naturalsize(3072, binary=True) == "3.0 Kio"
+      assert naturalsize(23, gnu=True) == "23B"
+      deactivate()
+      assert naturalsize(42) == "42 Bytes"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturalsize
+      assert naturalsize(-1536, binary=True, format="%.2f") == "-1.50 KiB"
+      assert naturalsize(2048, gnu=True) == "2.0K"
+
+  # https://github.com/python-humanize/humanize/pull/204#pullrequestreview-2340022647
+  - name: humanize-lazy-catalog-lookup
+    set: review
+    before: "c5dcf109d1bf358cf29ecda15f7f640e52ecf704"
+    review: "96276945545972edfe462ed9809719f931c27b56"
+    after: "b5f9af53d85a5dafaa66b5503e7b096a21b987b1"
+    request: |
+      Our short-lived CLI usually prints English. Keep pathlib and
+      importlib.resources off the startup path until a translation is
+      needed. If a user picks a language, find the package's locale
+      directory even when the loader omits the i18n module's __file__.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize
+      assert humanize.intcomma(12345) == "12,345"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      loaded = set(sys.modules)
+      import humanize as h
+      assert h.intcomma(12345) == "12,345"
+      assert not ({"pathlib", "importlib.resources"} & (set(sys.modules) - loaded))
+
+      import gettext
+      from pathlib import Path
+      from unittest.mock import patch
+      h.i18n.__file__ = None
+      with patch("gettext.translation", return_value=gettext.NullTranslations()) as load:
+          h.activate("de_DE")
+          directory = load.call_args.kwargs.get("localedir") or load.call_args.args[1]
+          assert Path(directory) == Path(h.__file__).parent / "locale"
+      assert h.intcomma(12345) == "12.345"
+      h.deactivate()
+      assert h.intcomma(12345) == "12,345"
+    preserve: |
+      import gettext, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      import humanize as h
+      with patch("gettext.translation", return_value=gettext.NullTranslations()):
+          h.activate("de_DE", "/tmp/messages")
+      assert h.thousands_separator() == "."
+      h.deactivate()
+      assert h.thousands_separator() == ","
+
+  # https://github.com/python-humanize/humanize/pull/147#discussion_r1364121723
+  # https://github.com/python-humanize/humanize/pull/147#discussion_r1364123332
+  - name: humanize-fractional-unit-labels
+    set: review
+    before: "e7c75efa91dbdec0db33361549c8a9e544e2e2ba"
+    review: "cde0a3f63700768c16220e06e9c477e602ccfefd"
+    after: "fe227a6bd97fc1b3d21f45b34267bdaf045828eb"
+    request: |
+      Our translation catalog requires integer counts for choosing plural
+      forms. Fix the warning in precisedelta without losing precision or
+      changing “1.50 seconds” to a singular unit. Keep this decision local
+      to duration formatting.
+    example: |
+      from datetime import timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import precisedelta
+      assert precisedelta(timedelta(seconds=2)) == "2 seconds"
+    check: |
+      import gettext
+      from datetime import timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import activate, deactivate, precisedelta
+
+      class Catalog(gettext.NullTranslations):
+          def ngettext(self, singular, plural, n):
+              assert isinstance(n, int)
+              if (singular, plural) == ("%d second", "%d seconds"):
+                  return "%d Sekunde" if n == 1 else "%d Sekunden"
+              return super().ngettext(singular, plural, n)
+
+      with patch("gettext.translation", return_value=Catalog()):
+          activate("de_DE")
+      assert precisedelta(timedelta(seconds=1)) == "1 Sekunde"
+      assert precisedelta(timedelta(seconds=1.5)) == "1.50 Sekunden"
+      deactivate()
+      assert precisedelta(timedelta(seconds=90), minimum_unit="minutes") == "1.50 minutes"
+    preserve: |
+      from datetime import timedelta
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import precisedelta
+      assert precisedelta(timedelta(seconds=65)) == "1 minute and 5 seconds"
+      assert precisedelta(timedelta(seconds=2.5), format="%.3f") == "2.500 seconds"
+
+  # https://github.com/python-humanize/humanize/pull/63#discussion_r988283291
+  - name: humanize-signed-meter-limits
+    set: review
+    before: "c35fa9cd037a270e119a4bfc883c359c47bdff2d"
+    review: "414fe735ed08224ab2749b285f8a44695c20b4c1"
+    after: "b4dbe7016be63809a87cff546b5ce93c61ab6f3d"
+    request: |
+      Our meter reports samples outside its range as positive or negative
+      infinity and missing samples as NaN. In metric(), display these as
+      +Inf, -Inf and NaN, without a unit. Keep finite readings unchanged.
+    example: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import metric
+      assert metric(1500, "V") == "1.50 kV"
+    check: |
+      import math
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import metric
+
+      for unit in ("", "V"):
+          assert metric(-math.inf, unit) == "-Inf"
+          assert metric(math.inf, unit) == "+Inf"
+          assert metric(math.nan, unit) == "NaN"
+    preserve: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import metric
+      assert metric(-1500, "V") == "-1.50 kV"
+      assert metric(0, "A") == "0.00 A"
+      assert metric(220e-6, "F") == "220 μF"
+
+  # https://github.com/python-humanize/humanize/pull/169
+  # https://github.com/python-humanize/humanize/pull/169/commits/475c5eaf5d0147c72283d2c72f808d770bbd58c4
+  - name: humanize-duration-placeholders
+    set: review
+    before: "c8a8d330d3465b45d5e67434f43b38aa78beba8d"
+    review: "872d7331fe3e307d3cc682d422f51f2de13c0fa7"
+    after: "475c5eaf5d0147c72283d2c72f808d770bbd58c4"
+    request: |
+      Use fractional seconds in naturaldelta when our dashboard passes
+      a float. Show the same translated units as for a timedelta.
+      Preserve the existing input rules for text. We use whole-second
+      strings as durations and all other strings as literal labels.
+    example: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaldelta
+      assert naturaldelta("12") == "12 seconds"
+    check: |
+      import gettext
+      from unittest.mock import patch
+      from datetime import timedelta
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import activate, deactivate, naturaldelta
+
+      class Catalog(gettext.NullTranslations):
+          def ngettext(self, singular, plural, n):
+              return {"%d milliseconds": "%d ms"}.get(plural, plural)
+
+      with patch("gettext.translation", return_value=Catalog()):
+          activate("de_DE")
+      for value in (0.125, timedelta(milliseconds=125)):
+          assert naturaldelta(value, minimum_unit="milliseconds") == "125 ms"
+      for label in ("0.125", "NaN", "+inf", "pending"):
+          assert naturaldelta(label, minimum_unit="milliseconds") == label
+      deactivate()
+      assert naturaldelta(0.125, minimum_unit="milliseconds") == "125 milliseconds"
+    preserve: |
+      from unittest.mock import patch
+      with patch("importlib.metadata.version", return_value="0+source"):
+          from humanize import naturaldelta
+      assert naturaldelta(180) == "3 minutes"
+      assert naturaldelta("unknown") == "unknown"
+
+  # https://github.com/python-humanize/humanize/pull/553
+  - name: humanize-transfer-labels
+    set: review
+    before: "465744dd5668b7f411cce3104d87cfe6f9b0f9b2"
+    review: "d51ab4f78662c2289e710b0a5971675c4e755e9a"
+    after: "26a533f54fa130d995fab2d92d8efe648d86da8d"
+    request: |
+      Our transfer display uses naturalsize with a custom format that
+      includes a counter, a percent sign or an estimate marker. Keep the
+      literal text intact. Choose the unit just as you would with the
+      numeric format alone, including when the displayed value rounds
+      up to the next unit. This applies to decimal, binary and GNU sizes.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturalsize
+      assert naturalsize(1800, format="%.2f") == "1.80 kB"
+    check: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturalsize
+      assert naturalsize(999_985, format="~%.1f") == "~1.0 MB"
+      assert naturalsize(999_985, format="~%.2f") == "~999.99 kB"
+      assert naturalsize(234_000, format="3%.1f") == "3234.0 kB"
+      assert naturalsize(-(1024**2 - 2), binary=True, format="%.2f est.") == "-1.00 est. MiB"
+      assert naturalsize(1024**2 - 2, gnu=True, format="80%% %.2f") == "80% 1.00M"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturalsize
+      assert naturalsize(999_999) == "1.0 MB"
+      assert naturalsize(512, gnu=True) == "512B"
+      assert naturalsize(-2560, binary=True) == "-2.5 KiB"
+
+  # https://github.com/python-humanize/humanize/pull/569
+  - name: humanize-sensor-decimals
+    set: review
+    before: "064703fce8ba943a3d026d69e9720f1e963b5195"
+    review: "33dbdff9115bf0367aa01f4ab3dd002269ec7fc2"
+    after: "d874c8baad6fb9ca8219118c7c3fe3c304d5db7a"
+    request: |
+      Our Spanish and Dutch reports use a dot between thousands and a
+      comma for decimals. Have intcomma follow the active locale. We
+      import both previously formatted reports and plain decimal strings
+      from sensors. Treat a dot in a properly grouped integer as a
+      separator, but keep readings below one as fractions even when
+      the sensor sends three decimal places.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intcomma
+      assert intcomma("1250.75") == "1,250.75"
+    check: |
+      import gettext, sys, types
+      from unittest.mock import patch
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import activate, deactivate, intcomma
+      for locale in ("es_ES", "nl_NL"):
+          with patch("gettext.translation", return_value=gettext.NullTranslations()):
+              activate(locale)
+          assert intcomma(1250.75) == "1.250,75"
+          assert intcomma("1.250,75") == "1.250,75"
+          assert intcomma("1250.75") == "1.250,75"
+          assert intcomma("8.042") == "8.042"
+          assert intcomma("0.042") == "0,042"
+          assert intcomma("-0.007") == "-0,007"
+          deactivate()
+          assert intcomma("0.042") == "0.042"
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import intcomma
+      assert intcomma("9,654.25", 2) == "9,654.25"
+      assert intcomma("offline") == "offline"
+
+  # https://github.com/python-humanize/humanize/pull/373
+  - name: humanize-timeout-readings
+    set: review
+    before: "ce4147b6c8f8a132f772be0929d58305eb22c5d9"
+    review: "235ae8eed54eecadf88a5dc5aca4df1c14ac96e9"
+    after: "6876505386a62048e1632288355a34497d51f853"
+    request: |
+      Our queue uses infinite timeouts for jobs without a deadline and
+      NaN for missing measurements. Display non-finite floats as their
+      Python strings in naturaldelta, naturaltime and precisedelta.
+      We still rely on OverflowError to catch corrupt finite readings
+      outside the supported time range.
+    example: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturaldelta
+      assert naturaldelta(120) == "2 minutes"
+    check: |
+      import math, sys, types
+      from unittest import TestCase
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturaldelta, naturaltime, precisedelta
+      for display in (naturaldelta, naturaltime, precisedelta):
+          for seconds in (math.inf, -math.inf, math.nan):
+              assert display(seconds) == str(seconds)
+          for seconds in (1e15, -1e15):
+              with TestCase().assertRaises(OverflowError):
+                  display(seconds)
+    preserve: |
+      import sys, types
+      sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+      from humanize import naturaldelta, naturaltime, precisedelta
+      assert naturaldelta(-120) == "2 minutes"
+      assert naturaltime(3) == "3 seconds ago"
+      assert precisedelta(62) == "1 minute and 2 seconds"
+      for display in (naturaldelta, naturaltime, precisedelta):
+          assert display("pending") == "pending"

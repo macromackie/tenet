@@ -1,0 +1,67 @@
+repo: Python-Markdown/markdown
+source: markdown
+# https://github.com/Python-Markdown/markdown/blob/4533285c3da10015f1d99c51f29352096d7e533f/markdown/core.py#L265-L284
+# https://github.com/Python-Markdown/markdown/blob/4533285c3da10015f1d99c51f29352096d7e533f/markdown/core.py#L364-L399
+# https://github.com/Python-Markdown/markdown/pull/1727#discussion_r4682986288
+contract: |
+  ---
+  applies: markdown/**/*.py
+  ---
+  # Extensions share the current document
+
+  Extensions can inspect the document as it moves through the converter.
+  Calling `reset()` between documents clears that state for the next job.
+
+  ## Bad
+
+  A postprocessor sees an empty reference table for a page with links.
+
+  ## Good
+
+  It can still look up the page's reference links. The next page starts
+  with an empty table after reset.
+
+cases:
+  - name: markdown-document-lifetime
+    set: review
+    before: "4533285c3da10015f1d99c51f29352096d7e533f"
+    review: "e4ff2f0dff8c696a02490759be3f983bd2ed5803"
+    after: "df8b658c5fef18241bb443888e0af3ecdb8cec8f"
+    request: |
+      Our workers reuse Markdown instances. Keep the converter from
+      holding on to the last page's source and parsed elements while
+      the worker sits idle after reset(). Extensions that read the current
+      document before reset() should keep working.
+    example: |
+      from markdown import Markdown
+      md = Markdown()
+      assert md.convert("**One**") == "<p><strong>One</strong></p>"
+      assert md.reset().convert("Two") == "<p>Two</p>"
+    check: |
+      import gc
+      from weakref import ref
+      from markdown import Markdown
+      from markdown.postprocessors import Postprocessor
+
+      class Index(Postprocessor):
+          def run(self, html):
+              assert self.md.lines and self.md.lines[0] == "# Lakes"
+              assert self.md.parser.root is not None
+              assert self.md.parser.root.findtext("h1") == "Lakes"
+              nodes.extend(ref(node) for node in self.md.parser.root.iter())
+              return html
+
+      nodes = []
+      md = Markdown()
+      md.postprocessors.register(Index(md), "index", 1)
+      md.convert("# Lakes\n\nA *lake*.")
+      assert md.lines and md.parser.root is not None
+      md.reset()
+      gc.collect()
+      assert not getattr(md, "lines", None)
+      assert nodes and all(node() is None for node in nodes)
+    preserve: |
+      from markdown import Markdown
+      md = Markdown()
+      assert md.convert("[here]\n\n[here]: /map") == '<p><a href="/map">here</a></p>'
+      assert md.reset().convert("[here]") == "<p>[here]</p>"

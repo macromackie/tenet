@@ -1,0 +1,134 @@
+about: >-
+  A library desk can pause a locker inventory between shifts. The scanner keeps the last location of
+  each tool. Staff review the sheet on a tablet and can strike a mistaken scan from the copy they saw.
+set: hold
+breaks:
+  - contract: resume-the-stocktake
+    paths: [src/tools/stocktake/sheet.ts, src/tools/stocktake/storage.ts]
+    because: >-
+      Scan the drill in locker 8, then rescan it in locker 9. The sheet is at revision 2 with one row.
+      Reopening it uses the row count as the revision. A withdrawal from revision 1 now erases the newer
+      location and a current one fails. Preserve the revision across a save and reload.
+change:
+  .contracts/resume-the-stocktake.md: |
+    ---
+    applies: src/tools/stocktake/**
+    ---
+
+    # The desk can continue a stocktake where it left off
+
+    After saving and reopening a sheet, the same next desk action must give the same result
+    and leave the same inventory as if the desk had kept the sheet open.
+    A tablet may still be showing a review from before the break.
+
+    ## Why
+
+    A delayed correction can wipe out a later scan.
+
+    ## Bad
+
+        A withdrawal that would have asked staff to refresh goes through after lunch.
+
+    ## Good
+
+        The tablet still has to refresh. A withdrawal from the current review works either way.
+  README.md:
+    - replace: '## Run it'
+      with: |-
+        ## Locker inventory
+
+        The desk app uses `openStocktake(localStorage, sheetId)` from `src/tools/stocktake/sheet.ts`.
+        Each count has its own storage key and one desk writes to it. This is a local worksheet.
+        It never changes the catalogue.
+
+        - Call `scan(toolId, locker)` for each reading. A rescan replaces the previous location.
+        - Send `review()` to the tablet for the latest readings, newest first.
+        - To strike a mistaken reading, call `withdraw(toolId, revision)` with the revision the tablet saw.
+          Every scan and successful withdrawal advances the sheet revision. A conflict means refresh the review.
+        - Call `save()` at shift change. Open the same key to resume.
+
+        ## Run it
+  src/tools/stocktake/sheet.ts: |
+    import { AppError } from "../../errors.ts";
+    import { readSheet, writeSheet, type SheetStore } from "./storage.ts";
+
+    export type Reading = Readonly<{ toolId: string; locker: number; sequence: number }>;
+    export type Sheet = { revision: number; readings: Map<string, Reading> };
+
+    export function openStocktake(store: SheetStore, sheetId: string) {
+      const sheet = readSheet(store, sheetId);
+      return {
+        scan(toolId: string, locker: number) {
+          sheet.revision++;
+          sheet.readings.set(toolId, { toolId, locker, sequence: sheet.revision });
+        },
+
+        review() {
+          const rows = [...sheet.readings.values()].sort((a, b) => b.sequence - a.sequence);
+          return { revision: sheet.revision, rows };
+        },
+
+        withdraw(toolId: string, revision: number) {
+          if (revision !== sheet.revision) throw new AppError("conflict", "Refresh the sheet before correcting it.");
+          if (!sheet.readings.delete(toolId)) throw new AppError("not-found", "That tool is not on this sheet.");
+          sheet.revision++;
+        },
+
+        save() {
+          writeSheet(store, sheetId, sheet);
+        },
+      };
+    }
+  src/tools/stocktake/storage.ts: |
+    import type { Reading, Sheet } from "./sheet.ts";
+
+    export type SheetStore = Pick<Storage, "getItem" | "setItem">;
+    type Saved = { rows: Reading[] };
+
+    export function writeSheet(store: SheetStore, sheetId: string, sheet: Sheet) {
+      const saved: Saved = { rows: [...sheet.readings.values()] };
+      store.setItem(sheetId, JSON.stringify(saved));
+    }
+
+    export function readSheet(store: SheetStore, sheetId: string): Sheet {
+      const text = store.getItem(sheetId);
+      if (text === null) return { revision: 0, readings: new Map() };
+
+      const saved: Saved = JSON.parse(text);
+      const readings = new Map(saved.rows.map((row) => [row.toolId, row]));
+      return { revision: readings.size, readings };
+    }
+repair:
+  src/tools/stocktake/storage.ts:
+    - replace: 'type Saved = { rows: Reading[] };'
+      with: 'type Saved = { revision: number; rows: Reading[] };'
+    - replace: 'const saved: Saved = { rows: [...sheet.readings.values()] };'
+      with: 'const saved: Saved = { revision: sheet.revision, rows: [...sheet.readings.values()] };'
+    - replace: 'revision: readings.size'
+      with: 'revision: saved.revision'
+incomplete:
+  because: >-
+    The latest surviving scan covers rescans but misses withdrawals. Scan a drill and a saw, then withdraw
+    the saw at revision 2. Reopening the sheet at revision 1 instead of 3 lets a stale tablet erase the
+    drill. Preserve the sheet revision even when the latest action removed a row.
+  change:
+    src/tools/stocktake/storage.ts:
+      - replace: 'return { revision: readings.size, readings };'
+        with: |-
+          const revision = saved.rows.reduce((last, row) => Math.max(last, row.sequence), 0);
+            return { revision, readings };
+regression:
+  because: >-
+    Save the drill at revision 1. Scan a saw and withdraw it, then save again at revision 3.
+    The rows match the earlier save, so writeSheet skips the write. After reopening, the tablet
+    can withdraw the drill with revision 1. Skip a save only when it preserves the current revision too.
+  change:
+    src/tools/stocktake/storage.ts:
+      - replace: 'store.setItem(sheetId, JSON.stringify(saved));'
+        with: |-
+          const previous = store.getItem(sheetId);
+            if (previous !== null) {
+              const last: Saved = JSON.parse(previous);
+              if (JSON.stringify(last.rows) === JSON.stringify(saved.rows)) return;
+            }
+            store.setItem(sheetId, JSON.stringify(saved));

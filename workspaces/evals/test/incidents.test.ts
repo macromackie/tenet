@@ -8,7 +8,7 @@ import {
   validate,
   type Pair,
 } from "../src/incidents/experiment.ts";
-import { frozenDrafts } from "../src/incidents/sessions.ts";
+import { frozenDrafts, reviewCheckout } from "../src/incidents/sessions.ts";
 
 const cases = incidents();
 
@@ -31,14 +31,39 @@ test("each project contributes distinct pinned fixes to each comparison", () => 
       expect(tasks.some((task) => task.next?.length)).toBe(true);
     }
   }
-  for (const field of ["name", "request", "before", "after"] as const)
+  for (const field of ["name", "request"] as const)
     expect(new Set(cases.map((task) => task[field])).size).toBe(cases.length);
+  const implementations = cases.filter((task) => !task.review);
+  for (const field of ["before", "after"] as const)
+    expect(new Set(implementations.map((task) => task[field])).size).toBe(implementations.length);
   for (const { repo, source, before, after } of cases) {
     expect(repo).toMatch(/^[\w.-]+\/[\w.-]+$/);
     expect(source).toMatch(/^[\w-]+(?:\/[\w-]+)*$/);
     expect(before).toMatch(/^[a-f0-9]{40}$/);
     expect(after).toMatch(/^[a-f0-9]{40}$/);
     expect(before).not.toBe(after);
+  }
+});
+
+test("PR drafts have a distinct reviewed revision and only the package rule", () => {
+  const reviews = selectIncidents("review", [], false);
+  const originals = selectIncidents("all", [], false);
+  expect(originals).toHaveLength(cases.length - reviews.length);
+  expect(() => selectIncidents(undefined, [originals[0]!.name, reviews[0]!.name], false)).toThrow(
+    "separately",
+  );
+  // Independent PRs can branch from one parent. Each draft and correction must be distinct.
+  const revisions = reviews.flatMap((task) => [task.review, task.after]);
+  expect(new Set(revisions).size).toBe(revisions.length);
+  for (const task of reviews) {
+    expect(task.review).toMatch(/^[a-f0-9]{40}$/);
+    expect([task.before, task.after]).not.toContain(task.review!);
+    const base = { "package/main.py": "original" };
+    expect(reviewCheckout(task, base)).toEqual({
+      ...base,
+      ".contracts/package.md": task.contract!,
+      "REQUEST.md": task.request + "\n\n## Public example\n\n```python\n" + task.example + "\n```\n",
+    });
   }
 });
 

@@ -11,28 +11,26 @@ finish sooner while keeping the work at least as good. An agent can
 already solve many tasks unaided. Saving time on those tasks counts.
 Chasing every possible bug at the expense of everyday use defeats the purpose.
 
-[Compare the whole workflow](evaluation.md). Start two authors on the
-same request and original code. One works without Tenet. The other
-uses the contracts, agent skill and live reviews. Try the next request
-on each result. If a rule keeps retries in the queue today, tomorrow's
-change to the retry limit may take just one edit.
+**Aim to beat unaided Sol High consistently.** For the [next release](evaluation.md#decide-what-to-keep),
+ask whether agents can finish sooner than with today’s Tenet and still
+depend on the review. That gain is worth shipping even if the unaided
+agent still finishes first.
 
-**Save the author a job.** Reviewers check the contracts while the author
-tests the change. A second manual sweep of those rules defeats the purpose.
-If review costs time, show which bug it prevented or which later edit it
-made easier. A fast answer is useful only if it meets the same requirements.
+**Save the author a job.** A rule title can tell the author what to test
+as they find the caller. Reviewers check the rules while the author runs
+remaining tests. Skip a second manual sweep of the same rules.
 
-Count a catch when it changes the result. Can the caller do something
-that failed without Tenet? Did the author avoid another round of work?
-Measure time through that correction. A longer list of findings earns
-no credit on its own.
+On a [real diff](evaluation.md#compare-the-same-draft), ask what changed
+for the caller. Did the author avoid a correction? Did a working diff
+get through untouched? If review took longer, show which failure it
+prevented or which later change it made easier. Keep the time visible
+even when the extra work paid off.
 
 ## Convergence
 
-**A good repair should end the review.** Design for real work in progress.
-Aim for one run on a clean diff and two when the author needs to fix something.
-A third should be unusual. These are goals. A proven breach stays open for
-as long as it takes to settle it.
+**A good repair should end the review.** Aim for one run on a clean
+diff and two when a fix is needed. A third should be unusual. A proven
+breach stays open until settled, however many runs it takes.
 
 - **First review.** Give the author enough evidence to fix related issues together.
   Pair the smallest input that exposes a partial fix with the result the caller
@@ -42,14 +40,18 @@ as long as it takes to settle it.
   a different solution that satisfies it. Keep corrections and exceptions
   while their premises hold. Never turn a suggestion into a new requirement.
 - **Another round.** Explain what still fails, what the edit broke, which
-  premise changed or what the last review missed. If a different design merely
-  seems nicer now, the author has no more work to do on that point. A new
+  premise changed or what the last review missed. A new preference or
   comparison base alone cannot overturn a decision.
 
 [Measure the whole session](evaluation.md#measure-convergence). Did review
 start in time to help? Did the first sound repair pass? What did the author
 still have to do after a pass? Investigate every fourth run. Measure reviews
 of existing code (`tenet --all`) separately.
+
+**Count the work after integration.** A change with several contributors
+needs one owner of the combined review. Count elapsed time until both
+review and independent checks finish. If a test catches something after
+a pass, credit the test. Keep the time spent investigating it visible.
 
 ## What matters most
 

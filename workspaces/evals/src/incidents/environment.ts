@@ -11,17 +11,30 @@ function checkPath(path: string) {
   if (!validPath(path)) throw new Error(`Invalid package path ${path}`);
 }
 
+export const pythonFile = (path: string) => /^(?:[\w-]+\/)+[\w-]+\.pyi?$/.test(path);
+
+export function sourceFile(path: string) {
+  return pythonFile(path) && !/(?:^|\/)(?:tests?\/|test_|conftest\.py)|_test\.pyi?$/.test(path);
+}
+
 const sources = new Map<string, ReturnType<typeof download>>();
 
-function revision({ repo, source, tests, before }: Case, sha: string) {
+function revision({ repo, source, tests, before, review }: Case, sha: string) {
   if (repo.split("/").length !== 2 || !/^[0-9a-f]{40}$/.test(sha))
     throw new Error("Use a GitHub owner/repository and a full commit SHA.");
   checkPath(repo);
   checkPath(source);
-  const includeContext = !!tests && sha === before;
-  const key = `${repo}@${sha}/${source}:${includeContext}`;
-  if (!sources.has(key)) sources.set(key, download(repo, source, sha, includeContext));
+  const pythonOnly = !!review;
+  const includeContext = sha === before && !!(tests || review);
+  const key = `${repo}@${sha}/${source}:${pythonOnly}:${includeContext}`;
+  if (!sources.has(key)) sources.set(key, download(repo, source, sha, pythonOnly, includeContext));
   return sources.get(key)!;
+}
+
+// Keep parent references out of the executable package and the diff under review.
+export async function references(task: Case) {
+  if (!task.review) return;
+  return (await revision(task, task.before)).context;
 }
 
 // An accepted fix must face the same tests. Never expose the maintainer's new tests or docs.
@@ -33,7 +46,13 @@ export async function loadSource(task: Case, sha = task.before): Promise<Files> 
 }
 
 // Read package files as text in memory. No checkout, extraction or project setup runs on the host.
-async function download(repo: string, source: string, sha: string, includeContext: boolean) {
+async function download(
+  repo: string,
+  source: string,
+  sha: string,
+  pythonOnly: boolean,
+  includeContext: boolean,
+) {
   const url = `https://codeload.github.com/${repo}/tar.gz/${sha}`;
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`Could not load ${url} (HTTP ${response.status})`);
@@ -45,9 +64,15 @@ async function download(repo: string, source: string, sha: string, includeContex
     const name = path.slice(path.indexOf("/") + 1);
     if (name.startsWith(source + "/")) {
       const relative = name.slice(source.lastIndexOf("/") + 1);
+      // A reviewed PR can add tests inside the package that reveal the missing behavior.
+      if (pythonOnly && !sourceFile(relative)) {
+        if (includeContext && validPath(relative) && /\.(pyi?|md|rst)$/.test(relative))
+          context[relative] = await file.text();
+        continue;
+      }
       checkPath(relative);
       files[relative] = decoder.decode(await file.arrayBuffer());
-    } else if (/^(tests\/.*\.py|docs?\/.*\.(md|rst)|README\.(md|rst)|pyproject\.toml)$/.test(name)) {
+    } else if (/^(tests?\/.*\.py|docs?\/.*\.(md|rst)|README\.(md|rst)|pyproject\.toml)$/.test(name)) {
       if (!validPath(name)) continue;
       context[name] = await file.text();
     }

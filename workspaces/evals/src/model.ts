@@ -100,11 +100,13 @@ export function modelRequest(prompt: Instructions, input: unknown, parameters: o
   const content = JSON.stringify(input);
   const messages = [{ role: "user" as const, content, timestamp: Date.now() }];
   const tools = [{ name: "submit", description: "Return your answer once.", parameters }];
-  const { contracts, files, excerpts, review } = input as {
+  const { contracts, files, excerpts, review, paths, changes } = input as {
     contracts?: Record<string, string>;
     files?: Record<string, string>;
     excerpts?: { path: string; text: string }[];
     review?: string;
+    paths?: string[];
+    changes?: unknown;
   };
   const embedded = Object.entries(files ?? {}).filter(([path]) => isContractPath(path));
   const opened = excerpts?.filter(({ path }) => isContractPath(path)) ?? [];
@@ -121,6 +123,8 @@ export function modelRequest(prompt: Instructions, input: unknown, parameters: o
     contracts: size(contracts),
     feedback: size(review),
     excerpts: size(excerpts),
+    paths: size(paths),
+    changes: size(changes),
   };
   if (embedded.length) chars.contracts += size(Object.fromEntries(embedded));
   if (opened.length) chars.contracts += size(opened);

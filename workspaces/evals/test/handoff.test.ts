@@ -55,7 +55,7 @@ test("the Python author gets a short list of relevant rules and can open a full 
   expect(result.steps).toHaveLength(3);
 });
 
-test("a fresh edit can start review while its author writes a test", async () => {
+test.each(["fresh", "inherited"])("test the %s diff during review", async (kind) => {
   for (const assisted of [false, true]) {
     const reviewState = assisted ? "pending" : "alone";
     expect(sessionOptions({ reviewState, turnsLeft: 3 }).actions.next).toBeDefined();
@@ -66,10 +66,11 @@ test("a fresh edit can start review while its author writes a test", async () =>
       return { cost: 0.01, clear: true, feedback: "Pass" };
     }
     const session = assisted ? { review } : {};
-    const result = await author({ ...source, session }, deadline(), 0, {
+    const files = kind === "fresh" ? base : { [path]: "count = 2" };
+    const result = await author({ ...source, files, session }, deadline(), 0, {
       async submit(input) {
         if (!input.last) {
-          const edits = [{ path, replace: "1", with: "2" }];
+          const edits = kind === "fresh" ? [{ path, replace: "1", with: "2" }] : [];
           return { cost: 0, answer: { edits, next: "test", verify: assisted } };
         }
         if (input.independent) {

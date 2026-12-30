@@ -37,31 +37,27 @@
   </div>
   <div class="steps">
     <ui-tabs-panel value="review">
-      <strong data-loading="Reviewing the diff">$ <kbd>tenet</kbd></strong>
+      <strong>$ <kbd>tenet</kbd></strong>
       <div class="no">1 open issue</div>
-      <div class="issue">1. send retries instead of leaving retries to deliver</div>
+      <div class="issue">1. send retries failures that deliver owns</div>
       <div class="place">src/mail/send.ts:2</div>
       <div class="code">&gt; for (let attempt = 1; ; attempt++) {</div>
       <div>
-        If every response is HTTP 503, a direct send makes three POSTs, and deliver calls send three times for
-        a total of nine POSTs instead of three.
+        On HTTP 503, send retries the POST before reporting failure to deliver, so three queue attempts can
+        make nine POSTs instead of three.
       </div>
     </ui-tabs-panel>
     <ui-tabs-panel value="reply">
-      <strong data-loading="Checking the fix"
-        >$ <kbd>tenet reply "I removed the loop. Where do failed jobs retry now?"</kbd></strong
-      >
+      <strong>$ <kbd>tenet reply "I removed the loop. Where do failed jobs retry now?"</kbd></strong>
       <div>
-        Failed jobs retry in <span class="code">`deliver()`</span> (<span class="place"
-          >`src/queue/worker.ts:3–9`</span
-        >), as required by the queue-only retry rule.
+        Failed jobs retry in <span class="code">`deliver()`</span> in
+        <span class="place">`src/queue/worker.ts:3–11`</span>: it catches errors from
+        <span class="code">`send()`</span> and rethrows on the third failed attempt.
       </div>
       <div class="ok">Issue 1 fixed · ✓ All 6 contracts passed</div>
     </ui-tabs-panel>
     <ui-tabs-panel value="eval">
-      <strong data-loading="Testing the contract"
-        >$ <kbd>tenet eval only-the-queue-retries --on ce1173b</kbd></strong
-      >
+      <strong>$ <kbd>tenet eval only-the-queue-retries --on ce1173b</kbd></strong>
       <div class="ok">Its examples show what they are meant to show.</div>
       <div class="issue">ce1173b, read 3 times: 1 finding.</div>
       <div class="place">src/mail/send.ts:2</div>

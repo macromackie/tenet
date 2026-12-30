@@ -10,6 +10,8 @@ sources:
     resource: https://arxiv.org/html/2611.02566v2
   - id: framing
     resource: https://arxiv.org/html/2612.36207v1
+  - id: grading-audit
+    resource: https://openai.com/index/separating-signal-from-noise-coding-evaluations/
 ---
 
 # Can we trust the grades?
@@ -30,7 +32,19 @@ If a finding seems to be missing, check the other open issues in the trace first
 4. If the author got useful advice, look at the [actual edit](repair.md). A failed repair
    alone cannot tell us whether the advice was wrong.
 
+**Test a disputed expectation in both directions.** In an OpenAI audit, a visible
+example showed one leading space while a hidden check required two.[^grading-audit]
+For Tenet's [Markdown case](../../workspaces/evals/studies/agent-time.md#checking-the-requests),
+try the same formatting with and without the final letter. The test should accept
+the version that preserves the text and reject the one that drops a letter.
+Replay saved submissions before spending another model call. Keep the original score.
+
 ## Check unexpected issues
+
+Try the exact input in the report on the original code, the reviewed
+draft, the upstream fix and both submissions. In [SQLGlot](../../workspaces/evals/studies/review.md#what-the-checks-missed),
+the upstream fix passed the benchmark but still swallowed a syntax error.
+Keep the original result and report the additional check separately.
 
 Have a reader inspect the issue and the change without knowing which version of
 Tenet raised it. Is there a real defect, an optional improvement or a mistake?
@@ -81,3 +95,4 @@ a reply to a specific finding, so this is a question to test here.[^framing]
 [^lego]: [LegoReview, Table 2](https://arxiv.org/html/2612.00862v1), December 1, 2026.
 [^cr-bench]: [CR-Bench-v2, §5.5](https://arxiv.org/html/2611.02566v2), November 3, 2026.
 [^framing]: [When the Story Changes the Review, Figure 3](https://arxiv.org/html/2612.36207v1), December 22, 2026.
+[^grading-audit]: [Separating signal from noise in coding evaluations](https://openai.com/index/separating-signal-from-noise-coding-evaluations/), July 8, 2026.

@@ -1,0 +1,64 @@
+repo: Textualize/rich
+source: rich
+# https://github.com/Textualize/rich/blob/aa4546ac465c36a057c0f77c0c8856497475b3ed/rich/pretty.py#L700-L724
+contract: |
+  ---
+  applies: rich/pretty.py
+  ---
+  # Respect the fields a record author chooses to show
+
+  Pretty printing can change the layout of a record. It must keep hidden
+  fields out of logs, even when the record sits inside a collection.
+
+  ## Bad
+
+  Printing a list of accounts shows the password of a dataclass that
+  marks that field with `repr=False`.
+
+  ## Good
+
+  The list shows each account's public fields and omits its password.
+
+cases:
+  # https://github.com/Textualize/rich/pull/2031#discussion_r820776944
+  - name: rich-namedtuple-layout
+    set: review
+    before: "aa4546ac465c36a057c0f77c0c8856497475b3ed"
+    review: "06a3edb6b4fa2c811eca9323c78876768ad7a5c4"
+    after: "5d64431242cfb9529ca36302c91302dd9f22b9b4"
+    request: |
+      Long named tuples run off the edge of the console. Let Rich wrap
+      them like dataclasses, keeping the class name and field labels.
+    example: |
+      from collections import namedtuple
+      from rich.pretty import pretty_repr
+      Point = namedtuple("Point", "x y")
+      assert pretty_repr(Point(4, 9)) == "Point(x=4, y=9)"
+    check: |
+      from typing import NamedTuple
+      from rich.pretty import pretty_repr
+
+      class Route(NamedTuple):
+          origin: str
+          destination: str
+
+      route = Route("Bristol", "Glasgow")
+      lines = pretty_repr(route, max_width=28).splitlines()
+      assert all(len(line) <= 28 for line in lines)
+      text = " ".join(lines)
+      assert "Route(" in text and "origin='Bristol'" in text and "destination='Glasgow'" in text
+
+      class Ticket(NamedTuple):
+          seat: int
+          pin: str
+
+          def __repr__(self):
+              return f"Seat({self.seat})"
+
+      ticket = Ticket(14, "8251")
+      assert pretty_repr([ticket]) == "[Seat(14)]"
+    preserve: |
+      from collections import namedtuple
+      from rich.pretty import pretty_repr
+      Idle = namedtuple("Idle", [])
+      assert pretty_repr([Idle(), (3,), ()]) == "[Idle(), (3,), ()]"

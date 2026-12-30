@@ -40,6 +40,8 @@ const originals = source ? await load(source) : [];
 const names = positionals.length ? positionals : originals.map((p) => p.name);
 if (source && (values.set || !originals.length)) throw new Error("Choose a set or a nonempty saved run.");
 const selected = selectIncidents(values.set, names, !!values.partial);
+if (!values.certify && selected.some((task) => task.review))
+  throw new Error("Run review drafts with incidents/sessions.ts.");
 function prior(task: Case) {
   const pair = originals.find((p) => p.name === task.name);
   if (!pair) throw new Error(`No saved draft for ${task.name}`);

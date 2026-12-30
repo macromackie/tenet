@@ -15,16 +15,18 @@ and a connection to OpenRouter.
 diff passes and your checks agree, finish. A reply that clears the whole
 diff counts. Skip a second manual review of the same rules.
 
-1. **Start with the rule titles.** If you have none, run `tenet rules src/mail src/queue`
-   with your paths. Looking up either side of a rename includes both.
-   Tenet reads the full contracts. Open a listed file for a specific example or exception.
-   Pick a caller and the result the request promises. Use an existing test
-   if it covers that case. Make the change and fix known failures.
-2. **Start `tenet` when the diff is ready.** It reviews the diff from the
-   merge base with the main branch, including uncommitted work. Leave the
-   diff unchanged while you run the remaining checks. Keep temporary tests
-   outside the checkout. Reuse passing results while the inputs match.
-3. **Read the whole report**, including `.tenet/issues.txt` if named. Check
+1. **Start with the rule titles.** If you have none, run `tenet rules <path>`.
+   Looking up either side of a rename includes both. Tenet reads the full
+   contracts. Open one for a specific example or exception.
+2. **Test what the caller gets.** Reuse an existing test if it covers the case.
+   In the [mail example](../workspaces/web/site/start.html#review),
+   `send` should reject on HTTP 503 and resolve on 200, each after one POST.
+   Fix known failures. Leave a working diff alone.
+3. **Run `tenet` as soon as the diff is ready.** It reviews the diff from the
+   merge base with the main branch, including uncommitted work. Keep the
+   diff unchanged while you run remaining checks. Reuse passing results while
+   inputs match. If a question remains, write a temporary test outside the checkout.
+4. **Read the whole report**, including `.tenet/issues.txt` if named. Check
    the comparison, paths and accepted reasons. Verify uncovered files yourself.
    Use `tenet rules <path>` to check one file's coverage. Bare `tenet rules` lists all contracts.
    If the review stopped early, fix the cause and resume with the printed
@@ -36,10 +38,9 @@ diff counts. Skip a second manual review of the same rules.
 | --- | --- |
 | 0 | Finish required checks. If you reviewed only part of the diff, run `tenet` on the whole change. |
 | 1 | Fix related issues together or [reply](#reply-and-recheck). |
-| 2 | No verdict. Follow the message to restore access, check coverage or resume the review. |
+| 2 | No verdict. Resume an interruption as directed. If no rule applies, check coverage and tell the owner. Retrying the same diff cannot add a rule. |
 
-Before editing again, identify a failure or an unmet requirement. Isolate
-the failed assertion. The original code may stop earlier in the same test.
+Isolate a failed assertion. The original code may stop earlier in the same test.
 Use the request for behavior that should change and the original result for
 behavior that should stay the same. Change the assertion only when evidence
 disproves it. Ask the owner about disputed expectations. Fix real failures
@@ -50,22 +51,31 @@ with the start of `git rev-parse HEAD^{tree}`. If they differ, review the
 committed change. Include the summary and accepted reasons in the pull request,
 especially those Tenet could not verify.
 
+### When several agents contribute
+
+Have one agent assemble the edits and run `tenet` on the result. Others
+can test a caller, try a failure partway through a write or reopen saved
+data. A pass on each part tells you little about what happens together.
+
+Share the summary, accepted reasons and checks. In `since main@1b96c24`,
+`1b96c24` identifies the merge base. A rebase can change that commit even if
+`main` and the resulting tree look the same. Recheck if the base, scope or tree changed.
+Keep test results while their inputs match. Combine related fixes before
+the next run. Reserve `--all` for an audit of existing code.
+
 ## Reply and recheck
 
-Compare “Done when” with the request and contract. Reproduce the failure or
-locate the design rule the change breaks. Who makes the decision? Would a fix
-there reach every caller that must agree? Keep the examples, results and owner
-decisions for the next review.
+Compare “Done when” with the request and contract. Reproduce the failure
+and check the closest case that should still work. For a design rule,
+locate the decision. Would a fix there reach every caller that must agree?
 
-In the [mail example](../workspaces/web/site/start.html#review), both the sender
-and queue retry. Removing the sender’s loop stops the extra requests. Swallowing
-the error would lose the job. Check what the queue sees. Does a failed request
-reach it? Does success stop retries?
+In the mail example, removing the sender’s retry loop stops the extra requests.
+Swallowing the error would lose the job. Test the queue too. It should report
+failure after three 503s and stop after two requests if the second succeeds.
 
-After edits, check the diff and run `tenet` once for the batch. For a question,
-correction or exception, use `tenet reply` instead. It checks edits too. Rerun
-the case that motivated the change alongside the one that failed review.
-A repair that handles the second case can still break the first.
+Fix related failures together. Run `tenet` once alongside the original test
+and the cases you just checked. For a question, correction or exception, use
+`tenet reply` instead. It checks edits too.
 
     tenet reply "I removed the loop. Where do failed jobs retry now?"
 
@@ -100,9 +110,10 @@ the evidence, what you tried and the decision you need. Continue independent wor
 
 ## Change a rule
 
-Start with a decision the owner wants applied to future changes. Name the rule,
-its consequence and an example that breaks it. Limit `applies` to files that can
-break the rule. Check the scope with `tenet rules <path>`.
+Start with a decision the owner wants applied to future changes. Put the
+[promise in the title](principles.md#what-belongs-in-tenet). Show a violation
+and the nearest safe case. Limit `applies` to files that can break the rule.
+Check the scope with `tenet rules <path>`.
 
 A contract can refer to a local spec or public test. For example, require old
 download links to follow the current `[membership policy](../docs/access.md)`.

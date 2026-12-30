@@ -15,6 +15,7 @@ wrong before changing a contract, a prompt or a model.
 | A true finding disappeared or the checker accepted a weak reason | [Replay the checker's decision](grading.md#check-the-checker-separately) |
 | The author got good advice and still made a bad edit | [Compare the actual repairs](repair.md) |
 | The next change broke working behavior | [Compare the starting code and earlier checks](repair.md#compare-the-next-change) |
+| The reviewer missed an unchanged caller or reread the diff | [Test what to show first](selection.md) |
 | A review took too long | [Trace the wait](evidence.md#find-the-wait) |
 | A working diff took longer or got worse | [Compare the rule, reply and waiting time](interruptions.md) |
 | A repair handles one example and breaks a similar case | [Vary what happens between two calls](next-case.md) |

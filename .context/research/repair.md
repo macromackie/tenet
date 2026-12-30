@@ -14,13 +14,15 @@ sources:
     resource: https://arxiv.org/html/2612.01019v1
   - id: deletion
     resource: https://arxiv.org/html/2611.29162v2
+  - id: c-crab
+    resource: https://arxiv.org/html/2603.23448v3
 ---
 
 # Did the advice lead to a repair?
 
-The [single-file comparison](../../workspaces/evals/README.md#repairs) gave two fresh agents
+The [single-file comparison](../../workspaces/evals/studies/early.md#repairs) gave two fresh agents
 one attempt. [Five of six tasks](../evidence.md#did-tenet-help-the-author) left no room
-for the unaided agent to improve. The [workflows](../../workspaces/evals/README.md#workflows)
+for the unaided agent to improve. The [workflows](../../workspaces/evals/studies/early.md#workflows)
 let both agents choose where to edit, run code and try again.
 
 ## Choose the starting point
@@ -41,6 +43,17 @@ SWE-Residual compared a clean start with a previous agent's unfinished work on
 the same task. All five agents did worse when continuing the work.[^residual]
 The selected failures tell us how hard it is to recover. Only the ordinary
 sample tells us how often an author needs that help.
+
+**Real review drafts.** The [c-CRAB data](https://github.com/c-CRAB-Benchmark/dataset#benchmark-data)
+includes 42 behavioral tests and 192 structural tests.[^c-crab] The
+[review set](../../workspaces/evals/README.md#review-a-pull-request)
+uses upstream commits and independent behavioral checks. Also check
+whether the author had already fixed the fault by the time Tenet ran.
+Check that the test fails at review time and passes on the merged change. Give both
+authors the same pre-review diff and visible request. Hide the comment, test and
+merged patch. Pair each defect with a safe change that should draw no complaint.
+These cases were selected for repair with human feedback. Keep them separate from
+ordinary work when measuring speed or the frequency of defects.
 
 ## Trace a pair
 
@@ -109,13 +122,13 @@ cannot help that author. Count failed attempts against the budget and judge the 
 by the final result.
 
 A missing test dependency leaves the result unknown. Fix the check and
-[run it on both saved versions](../../workspaces/evals/README.md#workflows)
+[run it on both saved versions](../../workspaces/evals/studies/early.md#workflows)
 without calling either author again. Keep the original results and say which conclusions changed.
 
 For example, the [stocktake check](../../workspaces/evals/src/workflows/warehouse.ts)
 originally compared entire reservation records. Both authors added a sequence number
 to identify the newest reservation. The check now compares which holds survived and
-what each promised. [Replaying both runs](../../workspaces/evals/README.md#workflows)
+what each promised. [Replaying both runs](../../workspaces/evals/studies/early.md#workflows)
 showed three more cases where both changes passed, two unaided and one assisted.
 
 Try each check on the starting fault, a reference fix, a different valid solution and a patch
@@ -138,3 +151,4 @@ for the checker vendor. This is a reason to test feature preservation independen
 [^spaghetti]: [SpaghettiCodeBench, Figure 1](https://arxiv.org/html/2612.25624v2), December 19, 2026.
 [^finecr]: [FineCR, Tables 8 and 10–11](https://arxiv.org/html/2612.01019v1), December 1, 2026.
 [^deletion]: [Fixed or Deleted?, Table 5](https://arxiv.org/html/2611.29162v2), November 25, 2026.
+[^c-crab]: [Code Review Agent Benchmark, Tables 3 and 4](https://arxiv.org/html/2603.23448v3#S4.SS4), April 7, 2026 revision.

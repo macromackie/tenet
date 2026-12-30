@@ -270,7 +270,7 @@ ui-tabs-panel > .cursor::after {
   top: 100%;
 }
 .cursor[data-spinner]::after {
-  content: attr(data-spinner) " " attr(data-loading) / "";
+  content: attr(data-spinner) / "";
   color: var(--muted);
 }
 @media (prefers-reduced-motion: no-preference) {

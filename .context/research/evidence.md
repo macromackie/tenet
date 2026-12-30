@@ -14,6 +14,8 @@ sources:
     resource: https://arxiv.org/html/2610.36010v1
   - id: trajectories
     resource: https://arxiv.org/abs/2611.31316
+  - id: flash
+    resource: https://arxiv.org/html/2612.45092v1
 ---
 
 # Did the reviewer see the evidence?
@@ -62,7 +64,7 @@ of the rule it breaks, then check whether its heading agrees.”
 
 Across the 12 reviews per version, estimated review cost rose from $0.024 to $0.096 and median time
 from 4.2 to 5.2 seconds. We chose both cases because they failed and wrote the additions after seeing
-them. The [new comparison](../../workspaces/evals/README.md#starter-contracts) changes one rule at a time on
+them. The [new comparison](../../workspaces/evals/studies/early.md#starter-contracts) changes one rule at a time on
 five other examples. The two wordings tied overall. The reminder and example above are now
 tuning cases.
 
@@ -81,7 +83,7 @@ tuning cases.
 In RAVEN, repository navigation raised recall against historical comments from 8.02% to 17.37%.
 Precision fell from 39.13% to 30.59%. An extra verification pass cut matching reports from 78 to 68.
 Those were comparisons on one model, and historical comments can omit real problems.[^raven]
-[Tenet's own experiments](../../workspaces/evals/README.md#what-we-tried-and-dropped) also found little
+[Tenet's own experiments](../../workspaces/evals/studies/early.md#what-we-tried-and-dropped) also found little
 benefit from giving the checker more code.
 
 ## When the author has already tested the change
@@ -106,6 +108,31 @@ Use [`tenet serve`](../design.md#watching-a-run) to trace a slow review from the
 back to the calls it waited for. A slow call that finishes while another is still running
 may cost money without delaying the answer.
 
+The [session report](../../workspaces/evals/README.md#inspect-a-turn)
+shows the five longest waits after overlap. Check whether the last rule
+reported a problem and which other rules contributed to the same issue.
+A shared issue can also reflect a conflict. Read both findings before
+treating one as redundant.
+
+In the [2.9.2 package runs](../../workspaces/evals/studies/agent-time.md#helping-the-author-finish),
+the last successful call belonged to the experiment's `callers` rule in 59 of 64 reviews
+on first attempts. It was a reviewer in 55 and a checker in four. The package reviewer
+finished last in the other five. The longest author wait was 36.6 seconds on
+`boltons-multiline-trace`. One reviewer turn wrote 6,869 tokens.
+
+**How much time could one faster rule save?** In each saved review, find the latest
+`to` in `trace.agents[].calls` for each contract, skipping failed and canceled calls.
+If `callers` finished last, subtract the gap to the other contract in seconds, capped
+at the author's `reviewWaitSeconds` for that run. Sum those savings per task.
+Across 56 shared successes the median saving would be 2.5 seconds. Tenet would still
+take longer on 46, with a median paired gap of 4.7 seconds. This estimate holds all
+other timings, findings and edits fixed. It measures neither a new run nor the cost
+of a typical user's contracts.
+
+Before changing the reviewer, compare the two calls on the same diff. FlashCodeReview
+shares evidence up front across parallel reviewers.[^flash] Tenet already shares the
+change. Look for a missing fact both reviewers had to fetch before adding any text.
+
 - If a reviewer reads an assigned file again, check how much of it was in the question.
   Distinguish complete files from excerpts. A second read may supply the missing code.
 - For a repeated search, try supplying the result up front. Check whether the extra text
@@ -120,7 +147,7 @@ cases as well as typical ones. Check [time to a correct result](../evaluation.md
 before treating a faster model call as an improvement.
 
 **Count the time after the answer.** On the seven losses in the
-[first-edit comparison](../../workspaces/evals/README.md#what-got-in-the-way),
+[first-edit comparison](../../workspaces/evals/studies/2.8.md#what-got-in-the-way),
 the candidate sessions took 1,271 seconds before failure penalties.
 Just 169.5 seconds were spent waiting for review beyond concurrent work.
 The editor lost 600 seconds to 34 cut-off responses, including 30
@@ -161,3 +188,4 @@ page for diagnosis and fresh incidents for deciding whether to ship.
 [^raven]: [RAVEN, Table 7](https://arxiv.org/html/2612.34761v1), December 21, 2026.
 [^civer]: [CIVER, §5.3](https://arxiv.org/html/2610.36010v1), October 26, 2026.
 [^roblox]: [Scaling Engineering Judgment at Roblox, §§2–3](https://arxiv.org/pdf/2612.17494#page=2), December 9, 2026.
+[^flash]: [FlashCodeReview, §4](https://arxiv.org/html/2612.45092v1), December 28, 2026.

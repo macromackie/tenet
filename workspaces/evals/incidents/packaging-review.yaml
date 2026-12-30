@@ -1,0 +1,70 @@
+repo: pypa/packaging
+source: src/packaging
+# https://github.com/pypa/packaging/blob/713d0d78924ab2686c513dde058ce6aafc63e766/src/packaging/ranges.py#L1034-L1054
+contract: |
+  ---
+  applies: packaging/ranges.py
+  ---
+  # Keep the range's pre-release policy
+
+  A range inherits its specifier set's pre-release policy. A resolver
+  must get the same decision from membership checks and filtering when
+  the caller explicitly allows or excludes pre-releases.
+
+  ## Bad
+
+  A range with pre-releases disabled admits a release candidate when
+  the resolver filters a list with no final releases.
+
+  ## Good
+
+  The filter returns an empty list. The release candidate also fails
+  the membership check.
+
+cases:
+  # https://github.com/pypa/packaging/pull/1504#discussion_r4520551155
+  - name: packaging-range-copies
+    set: review
+    before: "713d0d78924ab2686c513dde058ce6aafc63e766"
+    review: "44e3a65b0757bbe19ea8fe2d4b0440e7fa2fad9e"
+    after: "500765619f4dec70449550b4a381e9493b4120e8"
+    request: |
+      Our resolver copies VersionRange objects and saves them in pickles
+      between runs. Support shallow copies, deep copies and pickle round
+      trips. Keep the same version choices and any state our subclasses add.
+    example: |
+      from packaging.specifiers import SpecifierSet
+
+      releases = SpecifierSet(">=3,<5").to_range()
+      assert "3.1" in releases and "5" not in releases
+    check: |
+      import copy
+      import pickle
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+
+      class Constraint(VersionRange):
+          __slots__ = ("origins",)
+
+      limited = Constraint.from_bounds("3", "5")
+      limited.origins = ["requirements.in"]
+      stable = SpecifierSet(">=3,<5", prereleases=False).to_range()
+      builds = ["2", "3.1", "4.0rc1", "5.1"]
+
+      for clone in (copy.copy, copy.deepcopy, lambda r: pickle.loads(pickle.dumps(r))):
+          try:
+              saved = clone(limited)
+              restored = clone(stable)
+          except TypeError as error:
+              raise AssertionError("range could not be copied") from error
+          assert type(saved) is Constraint
+          assert getattr(saved, "origins", None) == ["requirements.in"]
+          assert list(saved.filter(builds)) == list(limited.filter(builds))
+          assert list(restored.filter(builds)) == ["3.1"]
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+
+      preview = SpecifierSet(">=2,<4", prereleases=True).to_range()
+      stable = SpecifierSet(">=2,<4", prereleases=False).to_range()
+      assert "3rc2" in preview and "3rc2" not in stable
+      assert list(stable.filter(["3rc2"])) == []

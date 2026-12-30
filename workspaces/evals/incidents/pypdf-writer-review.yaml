@@ -1,0 +1,122 @@
+repo: py-pdf/pypdf
+source: PyPDF2
+# https://github.com/py-pdf/pypdf/blob/0a6676fe064837222d391a7c73c7b0f3df782ac1/PyPDF2/_reader.py#L247-L270
+# https://github.com/py-pdf/pypdf/blob/0a6676fe064837222d391a7c73c7b0f3df782ac1/PyPDF2/_merger.py#L188-L205
+# https://github.com/py-pdf/pypdf/pull/1193#discussion_r935117372
+# https://github.com/py-pdf/pypdf/pull/1193#discussion_r935118884
+contract: |
+  ---
+  applies: PyPDF2/{_writer,_merger,_reader}.py
+  ---
+  # Accept the reader's filenames and leave borrowed streams open
+
+  A script that reads, combines and writes documents should be able to
+  pass filenames in the same form at each step. Keep the distinction
+  between a filename and an open binary stream.
+
+  ## Bad
+
+  A helper closes a stream after writing. The caller can't read the PDF.
+
+  ## Good
+
+  The helper closes only files it opened. The caller can still read
+  the PDF from its own stream.
+
+cases:
+  - name: pypdf-document-exports
+    set: review
+    before: "0a6676fe064837222d391a7c73c7b0f3df782ac1"
+    review: "8ffda32dd2456f931d24274bb5c5f7b04a458bc6"
+    after: "5464bd00bdaeed7b26e723f5e58d0d84a35d05b5"
+    request: |
+      Let our export script use PdfWriter and PdfMerger in with blocks.
+      When the block succeeds, save the PDF to the supplied filename.
+      Use the same kinds of filenames we pass to PdfReader. Keep explicit
+      writes to binary streams working.
+    example: |
+      from io import BytesIO
+      from PyPDF2 import PdfReader, PdfWriter
+      doc = PdfWriter()
+      doc.add_blank_page(90, 60)
+      stream = BytesIO()
+      doc.write(stream)
+      assert len(PdfReader(stream).pages) == 1
+    check: |
+      from pathlib import Path
+      from PyPDF2 import PdfMerger, PdfReader, PdfWriter
+
+      for name in (str, Path):
+          source = name(f"{name.__name__}-sheet.pdf")
+          output = name(f"{name.__name__}-packet.pdf")
+          try:
+              with PdfWriter(source) as writer:
+                  writer.add_blank_page(120, 90)
+              with PdfMerger(fileobj=output) as merger:
+                  merger.append(source)
+                  merger.append(source)
+          except (AttributeError, TypeError) as error:
+              raise AssertionError(f"Cannot export with {name.__name__} filenames") from error
+          pages = PdfReader(output).pages
+          assert len(pages) == 2
+          assert pages[1].mediabox.width == 120
+    preserve: |
+      from io import BytesIO
+      from PyPDF2 import PdfMerger, PdfReader, PdfWriter
+      source, output = BytesIO(), BytesIO()
+      writer = PdfWriter()
+      writer.add_blank_page(50, 75)
+      writer.write(stream=source)
+      merger = PdfMerger()
+      merger.append(source)
+      merger.write(output)
+      merger.close()
+      assert PdfReader(output).pages[0].mediabox.height == 75
+    next:
+      - request: |
+          While saving a PDF to disk, we also write a preview to an open
+          binary stream. Let us read the preview after the writer exits.
+        check: |
+          from io import BytesIO
+          from PyPDF2 import PdfReader, PdfWriter
+
+          preview = BytesIO()
+          with PdfWriter("report.pdf") as writer:
+              writer.add_blank_page(90, 60)
+              writer.write(preview)
+          assert not preview.closed
+          assert PdfReader(preview).pages[0].mediabox.width == 90
+          assert PdfReader("report.pdf").pages[0].mediabox.width == 90
+      - request: |
+          Our export can fail after the first page. If a writer or merger
+          block raises, let that exception reach the caller and leave the
+          last published PDF untouched.
+        check: |
+          from io import BytesIO
+          from pathlib import Path
+          from PyPDF2 import PdfMerger, PdfWriter
+
+          previous = PdfWriter()
+          previous.add_blank_page(90, 60)
+          previous.add_blank_page(120, 90)
+          packet = BytesIO()
+          previous.write(packet)
+          published = packet.getvalue()
+
+          for merge in (False, True):
+              output = Path("report.pdf")
+              output.write_bytes(published)
+              export = PdfMerger(fileobj=output) if merge else PdfWriter(output)
+              failure = RuntimeError("Missing second page")
+              try:
+                  with export as doc:
+                      if merge:
+                          doc.append(BytesIO(published), pages=(0, 1))
+                      else:
+                          doc.add_blank_page(90, 60)
+                      raise failure
+              except RuntimeError as error:
+                  assert error is failure
+              else:
+                  raise AssertionError("Export failure was suppressed")
+              assert output.read_bytes() == published

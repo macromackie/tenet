@@ -3,16 +3,17 @@
 Read [what Tenet is and why](.context/index.md) first. The code follows those pages. When you change what Tenet does, change every
 place that describes it in the same commit: those pages, the [README](README.md), the [skills](skills) and the [website](workspaces/web/site).
 
-- Run `bun install --frozen-lockfile` at the repository root. Then run `bun run check` for types, lint, format and tests.
-  The automated tests use scripted providers. They cannot clear a change. `bun fmt` fixes formatting.
+- Run `bun install --frozen-lockfile` at the repository root. While editing, run focused tests such as
+  `bun test workspaces/cli/test/check.test.ts`. Use `bun fmt` to fix formatting.
 - Tenet requires `OPENROUTER_API_KEY` and live access to OpenRouter. Only `--help` and `--version` work without them.
   An unavailable reviewer leaves the review unfinished. Never substitute a local verdict.
 - What people run is `bin/tenet`, compiled ahead of time by `bun run build`. The tests are compiled the same way. A compiled program
   reads only the files that were built into it, so import a file of ours with `with { type: "text" }`.
-- Run one test file while you work: `bun test workspaces/cli/test/check.test.ts`.
-- The rules are in [`.contracts`](.contracts). `bun run tenet rules <path>` prints the ones that govern a file.
-- Before landing a change, run `bun run tenet`, which is the code as you just changed it and needs no build. Fix what it finds, or
-  say why it is fine with `bun run tenet reply "<words>"`.
+- Follow the [review skill](skills/tenet/SKILL.md). Use `bun run tenet` for every Tenet command here,
+  including `bun run tenet rules <path>` and `bun run tenet reply "<issue and reason>"`. This runs your edits without a build.
+- Before landing, run `bun run verify` without arguments. It runs `bun run tenet` on the whole diff alongside
+  `bun run check` for types, lint, format and tests. Read both results. The tests use scripted providers.
+  A live `bun run tenet reply` that clears the whole diff alongside `bun run check` also counts.
 - After changing a prompt, a model or what a reviewer is shown, run the [evals](workspaces/evals/README.md) and update their numbers. They
   call paid models, so they never run in CI. Keep saved runs in `workspaces/evals/results/`. Bun skips tests in those copies.
 - To release, raise the version in `package.json`, `README.md` and `workspaces/web/site/start.html`, and land it here. Then put the same files on main of the public repository, where

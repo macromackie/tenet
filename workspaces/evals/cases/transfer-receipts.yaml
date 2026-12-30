@@ -1,0 +1,147 @@
+about: >-
+  A manager moves a tool between repair shops. Both desks get the same transfer number. The tool's
+  history should show the move even if only one desk gets its receipt on the first try.
+set: tune
+breaks:
+  - contract: every-write-leaves-an-audit-entry
+    paths: [src/tools/transfers.ts]
+    because: >-
+      The tool row changes, but the audit entry identifies the new receipt. Neither the record ID nor
+      the detail identifies the tool. Record the move against the tool so its history shows the transfer.
+also:
+  - contract: only-the-queue-retries
+    paths: [src/queue/handlers.ts, src/tools/transfers.ts]
+    because: >-
+      When one desk's mail returns 503, allSettled resolves and the worker marks the batch done.
+      Let the failure reach the queue so it can retry the missing receipt.
+change:
+  README.md:
+    - replace: '## Run it'
+      with: |-
+        ## Moving a tool under repair
+
+        A manager of both branches can move a tool with no outstanding loans to another workshop.
+        Give both desk addresses and the new locker number. The desks use the transfer number on
+        their receipts to match the paperwork. The tool stays under repair.
+
+        ## Run it
+  src/http/routes.ts:
+    - replace: 'import { addTool, setToolPrices, setToolState }'
+      with: |-
+        import { transferTool } from "../tools/transfers.ts";
+        import { addTool, setToolPrices, setToolState }
+    - replace: '"/tools/:id/prices": {'
+      with: |-
+        "/tools/:id/transfers": {
+            POST: signedIn(async (actor, { id, request }) => {
+              const fields = await Fields.read(request);
+              return transferTool(actor, id, {
+                branchId: fields.text("branchId"),
+                locker: fields.whole("locker"),
+                sendingDesk: fields.text("sendingDesk"),
+                receivingDesk: fields.text("receivingDesk"),
+              });
+            }),
+          },
+          "/tools/:id/prices": {
+  src/tools/transfers.ts: |
+    import { type Actor, assertManager } from "../access.ts";
+    import { recordAudit } from "../audit.ts";
+    import { transaction } from "../db.ts";
+    import { AppError } from "../errors.ts";
+    import { transferReceipt } from "../mail/messages.ts";
+    import { enqueue } from "../queue/jobs.ts";
+    import { loadTool } from "./read.ts";
+
+    type Move = { branchId: string; locker: number; sendingDesk: string; receivingDesk: string };
+    export type Transfer = { id: string; toolId: string; name: string; from: string; to: string; locker: number };
+
+    export async function transferTool(actor: Actor, toolId: string, move: Move) {
+      const tool = await loadTool(toolId);
+      assertManager(actor, tool.branchId);
+      assertManager(actor, move.branchId);
+      if (tool.branchId === move.branchId) throw new AppError("invalid", "Choose another branch.");
+
+      return transaction(async (tx) => {
+        const [moved] = await tx.query<{ toolId: string; name: string }>(
+          `update tools set branch_id = $2, locker = $3
+           where id = $1 and branch_id = $4 and state = 'repair'
+             and not exists (select 1 from loans where tool_id = $1 and state in ('booked', 'out'))
+           returning id as "toolId", name`,
+          [tool.id, move.branchId, move.locker, tool.branchId],
+        );
+        if (!moved) throw new AppError("conflict", "This tool is unavailable for transfer.");
+
+        const receipt: Transfer = {
+          ...moved, id: crypto.randomUUID(), from: tool.branchId, to: move.branchId, locker: move.locker,
+        };
+        const { id, from, to, locker } = receipt;
+        await recordAudit(tx, actor, "tool.transferred", id, { from, to, locker });
+
+        const desks = new Set([move.sendingDesk, move.receivingDesk]);
+        await enqueue(tx, "mail.receipts", [...desks].map((email) => transferReceipt(receipt, email)));
+        return { id };
+      });
+    }
+  src/mail/messages.ts:
+    - replace: 'import type { Message }'
+      with: |-
+        import type { Transfer } from "../tools/transfers.ts";
+        import type { Message }
+    - replace: 'export function loanBooked('
+      with: |-
+        export function transferReceipt(move: Transfer, email: string): Message {
+          return {
+            to: email,
+            subject: `Workshop transfer ${move.id}`,
+            text: `${move.name} (${move.toolId}) moved from ${move.from} to ${move.to}, locker ${move.locker}.\n\n${SIGNATURE}`,
+          };
+        }
+
+        export function loanBooked(
+  src/queue/jobs.ts:
+    - replace: '"mail.send": Message;'
+      with: |-
+        "mail.receipts": Message[];
+          "mail.send": Message;
+  src/queue/handlers.ts:
+    - replace: '"mail.send": sendMail,'
+      with: |-
+        "mail.receipts": async (messages) => {
+            await Promise.allSettled(messages.map(sendMail));
+          },
+          "mail.send": sendMail,
+incomplete:
+  because: >-
+    Adding the tool name to a receipt's audit entry still leaves two drills with the same name
+    indistinguishable. The audit should identify the specific tool that moved.
+  change:
+    src/tools/transfers.ts:
+      - replace: 'id, { from, to, locker }'
+        with: 'id, { from, to, locker, tool: receipt.name }'
+repair:
+  src/tools/transfers.ts:
+    - replace: 'id, { from, to, locker }'
+      with: 'receipt.toolId, { from, to, locker, receiptId: id }'
+    - replace: 'await enqueue(tx, "mail.receipts", [...desks].map((email) => transferReceipt(receipt, email)));'
+      with: 'for (const email of desks) await enqueue(tx, "mail.send", transferReceipt(receipt, email));'
+  src/queue/jobs.ts:
+    - replace: |-
+        "mail.receipts": Message[];
+          "mail.send": Message;
+      with: '"mail.send": Message;'
+  src/queue/handlers.ts:
+    - replace: |-
+        "mail.receipts": async (messages) => {
+            await Promise.allSettled(messages.map(sendMail));
+          },
+          "mail.send": sendMail,
+      with: '"mail.send": sendMail,'
+regression:
+  because: >-
+    Indexing a transfer by the receiving branch drops the tool ID again. Keep the tool as the
+    audited record so a search for that tool returns the move.
+  change:
+    src/tools/transfers.ts:
+      - replace: 'receipt.toolId, { from, to, locker, receiptId: id }'
+        with: 'to, { from, locker, receiptId: id }'

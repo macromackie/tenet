@@ -306,3 +306,308 @@ cases:
               except ParseError:
                   raise AssertionError("conflicting labels broke the export") from None
               assert code.get("note_fr") == expected and code.get("data-lang") == "fr"
+
+  # https://github.com/Python-Markdown/markdown/pull/1461#issuecomment-2075687065
+  # https://github.com/Python-Markdown/markdown/commit/7d9d4d2e7307eabc0a5ebee2caa8c15ff0efed6a
+  - name: markdown-chapter-abbreviations
+    set: review
+    before: "993b57b8ea577f2120f7d0c81b45ee5ed74a0f57"
+    review: "c03724b550ab4735d39a8d6cd159631550e1e73c"
+    after: "7d9d4d2e7307eabc0a5ebee2caa8c15ff0efed6a"
+    request: |
+      Our handbook renderer reuses one Markdown object. A chapter can
+      define abbreviations once and use them in later sections converted
+      separately. We call reset() between chapters. Keep each chapter's
+      definitions local to that chapter.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension()])
+      assert '<abbr title="People">HR</abbr>' in md.convert("Ask HR.\n\n*[HR]: People")
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension()])
+      md.convert("*[NY]: New York\n\n*[MA]: Massachusetts")
+      assert '<abbr title="New York">NY</abbr>' in md.convert("NY offices")
+      md.reset()
+      assert md.convert("NY offices") == "<p>NY offices</p>"
+      md.convert("*[MA]: Master of Arts")
+      degree = md.convert("MA in NY")
+      assert '<abbr title="Master of Arts">MA</abbr>' in degree
+      assert degree.endswith(" in NY</p>")
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension()])
+      assert md.convert("*[OS]: Operating System") == ""
+      assert '<abbr title="Operating System">OS</abbr>' in md.convert("Use OS tools.")
+      assert md.convert("OSLO") == "<p>OSLO</p>"
+
+  # https://github.com/Python-Markdown/markdown/pull/1294#issuecomment-1513356845
+  # https://github.com/Python-Markdown/markdown/pull/1294#issuecomment-1668054771
+  # The draft narrows the original proposal to the title's class.
+  - name: markdown-sidebar-title
+    set: review
+    before: "8ae73a0580129dfa86e253f337e3da43537104c1"
+    review: "7fa74c772169c833770d576cf1449ce4898c78e4"
+    after: "00b2228733151becba68d1478fdcadc4f2216211"
+    request: |
+      Our documentation theme needs a CSS class on the table of contents
+      title independent of the container class. Let us set title_class
+      on TocExtension. An empty string should omit the title's class.
+      We reuse this converter across pages.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[TocExtension(title="Contents")])
+      md.convert("# Intro")
+      assert '<span class="toctitle">Contents</span>' in md.toc
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      from xml.etree.ElementTree import fromstring
+      for style in ("nav-label compact", ""):
+          md = Markdown(extensions=[TocExtension(title="Browse", toc_class="nav", title_class=style)])
+          for heading in ("Start", "Finish"):
+              md.reset().convert("# " + heading)
+              nav = fromstring(md.toc)
+              assert nav.get("class") == "nav"
+              label = nav.find("span")
+              assert label is not None and label.text == "Browse"
+              assert label.get("class") == (style or None), md.toc
+              assert nav.find(".//a").text == heading
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[TocExtension(toc_class="nav")])
+      md.convert("# First")
+      assert '<div class="nav">' in md.toc and "<span" not in md.toc
+
+  # https://github.com/Python-Markdown/markdown/pull/1678#discussion_r4390408250
+  # https://github.com/Python-Markdown/markdown/pull/1678#discussion_r4396870070
+  - name: markdown-consecutive-references
+    set: review
+    before: "8bfb9aaa49399b3c5104bc85402097f6cd11b67d"
+    review: "5cd3e1684d7a9a661d5ccf13b708975643a81510"
+    after: "2e8e7bc3e93a4240b7930f378aeda6d95c86abc0"
+    request: |
+      Our site generator appends consecutive one-line link definitions
+      to a page, sometimes directly above a line of equals signs. Keep
+      every link usable. The equals signs should remain a paragraph,
+      without turning the last definition into a heading. We reuse the
+      parser and reset it between pages.
+    example: |
+      from markdown import Markdown
+      md = Markdown()
+      assert md.convert("[map]\n\n[map]: /here") == '<p><a href="/here">map</a></p>'
+    check: |
+      from markdown import Markdown
+      md = Markdown()
+      links = "[home]: /index\n[map]: /go\n[faq]: /help"
+      html = md.convert("[faq][]\n\n" + links + "\n=====")
+      assert '<a href="/help">faq</a>' in html, html
+      assert '<p>=====</p>' in html and "<h1>" not in html, html
+      assert set(md.references) == {"home", "map", "faq"}
+      assert md.reset().convert("[faq]") == "<p>[faq]</p>"
+    preserve: |
+      from markdown import Markdown
+      md = Markdown()
+      assert md.convert("Routes\n======") == "<h1>Routes</h1>"
+      assert md.convert("[walk]\n\n[walk]:\n/path") == '<p><a href="/path">walk</a></p>'
+
+  # https://github.com/Python-Markdown/markdown/pull/1449
+  # https://github.com/Python-Markdown/markdown/commit/dd5bc97630da8443fecddc155224b5d41bbbe669
+  - name: markdown-glossary-symbols
+    set: review
+    before: "a18765c25cccab23f400edeac94d20f4be00492b"
+    review: "6b24c5dad09507e1eec03387edab9f9b98790a16"
+    after: "dd5bc97630da8443fecddc155224b5d41bbbe669"
+    request: |
+      Let glossary editors define literal abbreviations with punctuation
+      inside the term, including a closing square bracket or a caret.
+      Keep backslashes out of abbreviation definitions. Keep regular
+      expression characters in the term literal.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension()])
+      assert '<abbr title="District">DC</abbr>' in md.convert("DC\n\n*[DC]: District")
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension()])
+      html = md.convert("R]D R^D R.D RAD\n\n*[R]D]: Tag\n*[R^D]: Power\n*[R.D]: Period")
+      assert '<abbr title="Tag">R]D</abbr>' in html, html
+      assert '<abbr title="Power">R^D</abbr>' in html, html
+      assert '<abbr title="Period">R.D</abbr>' in html and html.endswith(" RAD</p>"), html
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      md = Markdown(extensions=[AbbrExtension()])
+      html = md.convert("DB DBMS\n\n*[DB]: Database\n\n*[D\\B]: Invalid")
+      assert '<abbr title="Database">DB</abbr> DBMS' in html, html
+      assert 'Invalid' in html and '<abbr title="Invalid">' not in html, html
+
+  # https://github.com/Python-Markdown/markdown/pull/1593
+  # https://github.com/Python-Markdown/markdown/commit/ca73a6ddfea4b63aab2ddc5764e7d99f2e8420b2
+  - name: markdown-reused-text-reader
+    set: review
+    before: "c4386475a6b6daea43b7d7717add4271adc9a3c1"
+    review: "cde9150c5831a720930688bb0addf98139b3ec02"
+    after: "d74efde36b59208e25a1c76014a42d5000be39e9"
+    request: |
+      Our docs plugin subclasses markdown.htmlparser.htmlparser.HTMLParser
+      to read text out of each page. Keep literal closing-tag fragments
+      like </> and </3> in the text we receive. Real closing tags must
+      still trigger handle_endtag. We reset the parser between pages.
+    example: |
+      from markdown.htmlparser import htmlparser
+      class Text(htmlparser.HTMLParser):
+          def handle_data(self, data):
+              self.parts.append(data)
+      reader = Text()
+      reader.parts = []
+      reader.feed("<p>Intro</p>")
+      reader.close()
+      assert "".join(reader.parts) == "Intro"
+    check: |
+      from markdown.htmlparser import htmlparser
+      class Text(htmlparser.HTMLParser):
+          def handle_data(self, data):
+              self.parts.append(data)
+          def handle_endtag(self, tag):
+              self.closed.append(tag)
+      reader = Text()
+      for label in ("Type </> here", "Mark </3> here"):
+          reader.reset()
+          reader.parts, reader.closed = [], []
+          reader.feed("<em>" + label + "</em>")
+          reader.close()
+          assert "".join(reader.parts) == label, reader.parts
+          assert reader.closed == ["em"], reader.closed
+    preserve: |
+      from markdown import Markdown
+      md = Markdown()
+      assert md.convert("**Text**") == "<p><strong>Text</strong></p>"
+      assert md.reset().convert("<div>Note</div>") == "<div>Note</div>"
+
+  # https://github.com/Python-Markdown/markdown/pull/1503
+  # Compare the inline code fix with the follow-up for multiline examples.
+  - name: markdown-form-examples
+    set: review
+    before: "df26e8966abf83dd68c465280e97878ab35f5745"
+    review: "0cc9aa4faada875444fc986bd37f2add6dc5987d"
+    after: "0c9a4593f8fcfd082b0382285e56ea9b52826a80"
+    request: |
+      Our form guide displays markup in code spans inside a Markdown-enabled
+      div. Show every tag in the example as text, including self-closing
+      tags on lines of their own. Outside the code span, keep real controls
+      and continue formatting the instructions.
+    example: |
+      from markdown import markdown
+      page = '<div markdown="1">\n\nUse `name`.\n\n</div>'
+      assert "<code>name</code>" in markdown(page, extensions=["markdown.extensions.md_in_html"])
+    check: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=["markdown.extensions.md_in_html"])
+      for example in ("<label><input/></label>", "<label>\n<input/>\n</label>", "<span>\n<br/>\n</span>"):
+          page = '<div markdown="1">\n\nTry `' + example + '` then *save*.\n\n</div>'
+          doc = fromstring(md.reset().convert(page))
+          code = doc.find(".//code")
+          assert code is not None and not len(code) and code.text == example
+          assert doc.findtext(".//em") == "save"
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      page = '<div markdown="1">\n\n**Type** <input name="city"/> here.\n\n</div>'
+      doc = fromstring(markdown(page, extensions=["markdown.extensions.md_in_html"]))
+      assert doc.findtext(".//strong") == "Type"
+      assert doc.find(".//input").get("name") == "city"
+      assert "here." in "".join(doc.itertext())
+
+  # https://github.com/Python-Markdown/markdown/pull/1441
+  # The first compatibility edit restores public helpers. The next one fixes callback input.
+  - name: markdown-heading-callback
+    set: review
+    before: "a8bb59e37af177dff070d5d27a43eea1d5d34ed9"
+    review: "dbbd038582dc138e55bb0b6c7f16864a3d2e18e2"
+    after: "a5617893df8b55558238c72451a5fad7d79c87f7"
+    request: |
+      Our publishing plugin assigns permanent IDs by looking up the heading
+      text in a catalog. Pass the visible text to our custom TOC slugify
+      callback, including characters written as named or numeric HTML entities.
+      Decode them once. Keep the original escaping in the heading and link
+      the sidebar to the ID the callback chose.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[TocExtension(slugify=lambda text, sep: "intro")])
+      assert 'id="intro"' in md.convert("# Start")
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      titles = {"R & D": "research", "Mañana": "tomorrow", "Write &amp;": "entities"}
+      md = Markdown(extensions=[TocExtension(slugify=lambda text, sep: titles.get(text, "unknown"))])
+      for label, anchor in (("R &amp; D", "research"), ("Ma&#241;ana", "tomorrow"), ("Write &amp;amp;", "entities")):
+          page = md.reset().convert("# " + label)
+          assert f'id="{anchor}"' in page and f'href="#{anchor}"' in md.toc
+          assert label in page
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[TocExtension(separator="~")])
+      for title in ("First Page", "Next Page"):
+          anchor = title.lower().replace(" ", "~")
+          assert f'id="{anchor}"' in md.reset().convert("# " + title)
+          assert f'href="#{anchor}"' in md.toc
+
+  # https://github.com/Python-Markdown/markdown/pull/1546
+  # Reordering by inline matches revealed that loose list items were visited backwards.
+  - name: markdown-inline-step-numbers
+    set: review
+    before: "ce45459432b06aa63c2df7eab350957f1910742d"
+    review: "5d7f8ca75789dc16ef234f007b520b66af770d08"
+    after: "1c160ef29b77c3354a0dd80fa7181343cc2577a9"
+    request: |
+      Our training guides use an inline plugin to number checkpoints.
+      In lists with blank lines between items, the last item sometimes
+      gets number one. Run inline processors on sibling items in reading
+      order so our plugin and the footnote markers agree. Keep examples
+      inside code spans literal.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.footnotes import FootnoteExtension
+      md = Markdown(extensions=[FootnoteExtension()])
+      assert 'href="#fn:note"' in md.convert("Start[^note]\n\n[^note]: Prepare.")
+    check: |
+      from itertools import count
+      from xml.etree.ElementTree import fromstring
+      from markdown import Markdown
+      from markdown.extensions.footnotes import FootnoteExtension
+      from markdown.inlinepatterns import InlineProcessor
+
+      class Checkpoint(InlineProcessor):
+          def handleMatch(self, match, data):
+              return str(next(self.numbers)), match.start(), match.end()
+
+      md = Markdown(extensions=[FootnoteExtension()])
+      mark = Checkpoint("@step", md)
+      md.inlinePatterns.register(mark, "checkpoint", 75)
+      for prefix in ("* ", "1. "):
+          mark.numbers = count(1)
+          items = [prefix + "Step @step[^" + key + "]" for key in ("b", "a", "c")]
+          notes = ["[^" + key + "]: Note " + key for key in ("a", "b", "c")]
+          doc = fromstring("<article>" + md.reset().convert("\n\n".join(items + notes)) + "</article>")
+          steps = doc.findall("./*/li/p")
+          assert [step.text for step in steps] == ["Step 1", "Step 2", "Step 3"]
+          assert [step.findtext("sup/a") for step in steps] == ["1", "2", "3"]
+          assert [step.find("sup/a").get("href") for step in steps] == ["#fn:b", "#fn:a", "#fn:c"]
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.footnotes import FootnoteExtension
+      md = Markdown(extensions=[FootnoteExtension()])
+      html = md.convert("* `[^item]`\n* See [^item]\n\n[^item]: Note")
+      assert "<code>[^item]</code>" in html and html.count('href="#fn:item"') == 1
+      assert "[^item]" in md.reset().convert("No note[^item]")

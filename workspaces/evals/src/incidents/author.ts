@@ -15,24 +15,29 @@ import {
   type SessionActions,
   sessionBudget,
 } from "../turn.ts";
-import { execute } from "./environment.ts";
+import { execute, pythonFile, sourceFile } from "./environment.ts";
 
 const probeInstructions = `Write probes in plain Python with the standard library and this package. The public example already passes on the original package.
 Adapt its imports and calls to reproduce the reported problem. Use assert and include the actual result on failure.`;
 
-const editing = `Implement the request in this Python package.
+const editing = `Check this Python package against the request. Leave a working diff alone. Edit only to close a specific gap.
 "changes" shows the diff from the original code. Lines starting with + are already applied.
 Search up to four literal strings. Read up to four excerpts per turn, e.g. "package/file.py:12" starts at line 12.
-The last twelve excerpts stay open. Consult docs and tests as needed. Listed tests run with the example.
-Once you can name the change and how to check it, apply it.
+The last twelve excerpts stay open. Listed tests run with the example.
 Replace nonempty text in existing .py and .pyi files outside tests. Read the current text before editing.`;
-const language = (firstEdit = false) => (firstEdit ? editing : editing + "\n" + probeInstructions);
+const language = (firstEdit = false) =>
+  firstEdit
+    ? editing
+    : `${editing}
+If the expected result is clear, include a small probe with your first needed read or search.
+${probeInstructions}`;
 export const instructions = (firstEdit: boolean) => editingInstructions(language(firstEdit), firstEdit);
 export const authorBudget = { turns: 7, cost: 0.18 };
 type Task = {
   files: Files;
   request: string;
   contracts?: Files;
+  references?: Files | undefined;
   example: string;
   tests?: string | undefined;
   base: Files;
@@ -52,6 +57,7 @@ type Step = Receipt & {
   turn: Turn<Action>;
   seconds: number;
   example: Execution;
+  reopenedLines?: number;
 };
 
 // A read returns a fixed window. Accept a pasted search result or a range as well as a line.
@@ -74,32 +80,49 @@ type Context = Pick<Task, "request" | "contracts" | "example" | "tests" | "revie
     turnsLeft: number;
     progress: string;
   };
+
+function trackExcerpts() {
+  const lastSeen = new Map<string, number>();
+  let turn = 0;
+  return ({ excerpts, last }: Context) => {
+    // An edit can move a line or replace the code at its old address.
+    if (last?.applied.length) lastSeen.clear();
+    turn++;
+    let reopened = 0;
+    for (const { path, from, text } of excerpts) {
+      for (const [offset, line] of text.split("\n").entries()) {
+        if (!line.trim()) continue;
+        const key = path + ":" + (from + offset);
+        const previous = lastSeen.get(key);
+        if (previous !== undefined && previous < turn - 1) reopened++;
+        lastSeen.set(key, turn);
+      }
+    }
+    return reopened;
+  };
+}
+
 async function submit(input: Context, timeout: number): Promise<Turn<Action>> {
   if (input.independent) return askProbe(probeInstructions, input, timeout);
   return askEditor(language(input.firstEdit), fields, input, timeout);
 }
 
-function search(files: Files, paths: string[], term: string) {
+function search(files: Files, paths: string[], term: string, limit: number) {
   const hits: string[] = [];
   for (const path of paths) {
+    if (!files[path]!.includes(term)) continue;
     const lines = files[path]!.split("\n");
     for (const [index, line] of lines.entries()) {
       if (!line.includes(term)) continue;
       hits.push(`${path}:${index + 1} ${line.slice(0, 160)}`);
-      if (hits.length === 24) return hits;
+      if (hits.length === limit) return hits;
     }
   }
   return hits;
 }
 
-const pythonFile = (path: string) => /^(?:[\w-]+\/)+[\w-]+\.pyi?$/.test(path);
-
 export function editable(files: Files, path: string) {
-  return (
-    Object.hasOwn(files, path) &&
-    pythonFile(path) &&
-    !/(?:^|\/)(?:tests?\/|test_|conftest\.py)|_test\.pyi?$/.test(path)
-  );
+  return Object.hasOwn(files, path) && sourceFile(path);
 }
 
 function edit(files: Files, edits: NonNullable<Action["edits"]>) {
@@ -114,7 +137,8 @@ function edit(files: Files, edits: NonNullable<Action["edits"]>) {
 
 export async function author(task: Task, stopAt: number, spent: number, tools = { submit, execute }) {
   const started = performance.now();
-  const { request, example, base, review, session, resume } = task;
+  const { request, example, base, review, session, resume, references = {} } = task;
+  const referencePaths = Object.keys(references).sort();
   const limits = session || task.firstEdit ? sessionBudget : authorBudget;
   const inherited = changed(base, task.files).length > 0;
   const sources = Object.keys(task.files)
@@ -127,6 +151,7 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
   const rulePaths = new Set(rules.map((rule) => rule.path));
   // An explicit read expands that rule for one turn without evicting source code.
   let opened = new Set<string>();
+  const countReopened = trackExcerpts();
   let pages = resume?.pages ?? [];
   let matches = resume?.matches ?? [];
   const previous = resume?.steps.at(-1)?.example;
@@ -152,7 +177,8 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
         .map(({ path, from }) => ({
           path,
           from,
-          text: files[path]!.split("\n")
+          text: (files[path] ?? references[path]!)
+            .split("\n")
             .slice(from - 1, from + 149)
             .join("\n")
             .slice(0, 9000),
@@ -164,9 +190,11 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
       if (edited.length)
         progress = last?.probe
           ? "The diff is applied. last.probe is current even if last.applied is empty. Reuse it unless a specific question remains."
-          : "These changes are already applied. Check them before editing.";
+          : "This diff may already meet the request. Check it before editing.";
       else if (inherited || last?.applied.length)
         progress = "The changes were undone. The files match the original code.";
+      if (referencePaths.length)
+        progress += " Search also covers read-only tests and docs from before the change.";
       const input: Context = {
         request,
         example,
@@ -188,7 +216,7 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
         input.progress = "Test this draft before seeing any review.";
       } else if (context) Object.assign(input, context);
       const turn = await tools.submit(input, remaining);
-      return { turn, seconds: 0, applied: [], example: exampleResult };
+      return { turn, seconds: 0, applied: [], example: exampleResult, reopenedLines: countReopened(input) };
     },
     submitError(files) {
       if (!exampleResult.ok) return "Fix the failing public check before finishing.";
@@ -201,16 +229,21 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
     },
     probe: tools.execute,
     inspect(files, answer, step) {
-      matches = (answer.search ?? []).slice(0, 4).flatMap((term) => search(files, sources, term));
+      matches = (answer.search ?? []).slice(0, 4).flatMap((term) => {
+        const related = search(references, referencePaths, term, 6);
+        return [...search(files, sources, term, 24 - related.length), ...related];
+      });
       const requested = answer.read ?? [];
       const reads = [];
+      const skipped = [];
       opened = new Set();
       for (const range of requested.slice(0, 4)) {
         const path = page(range)?.path;
         if (path && rulePaths.has(path)) opened.add(path);
-        else if (path && sources.includes(path)) reads.push(range);
-        else step.error ??= "Some reads were skipped. Use a listed path and optional :line number.";
+        else if (path && (sources.includes(path) || Object.hasOwn(references, path))) reads.push(range);
+        else skipped.push(path ?? range);
       }
+      if (skipped.length) step.error ??= `Skipped ${skipped.join(", ")}. Use a listed path or a search hit.`;
       pages = [...new Set([...reads, ...pages])].slice(0, 12);
     },
   });

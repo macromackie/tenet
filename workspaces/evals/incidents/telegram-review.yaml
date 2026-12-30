@@ -1,0 +1,55 @@
+repo: python-telegram-bot/python-telegram-bot
+source: telegram
+# https://github.com/python-telegram-bot/python-telegram-bot/blob/deb6cb19b3b45e5c1c3f58f0b91a7770d95e9a53/telegram/_utils/markup.py#L33-L45
+# https://github.com/python-telegram-bot/python-telegram-bot/pull/3514#discussion_r1083264889
+contract: |
+  ---
+  applies: telegram/_utils/markup.py
+  ---
+
+  # Let the keyboard constructor report bad input
+
+  The keyboard check accepts any object. Return a boolean so the caller
+  can give the user a keyboard-specific error.
+
+  ## Bad
+
+  Checking `None` raises a TypeError before the constructor can explain
+  what it expected.
+
+  ## Good
+
+  The check returns False for `None`.
+
+cases:
+  - name: telegram-keyboard-shape
+    set: review
+    before: "deb6cb19b3b45e5c1c3f58f0b91a7770d95e9a53"
+    review: "d5c0a5c041cf9a9d550a00eb263b77706348d244"
+    after: "61671a68c3e08b465e4a2b42f2333604457d0e95"
+    request: |
+      Reject keyboards with more than two dimensions in the shared
+      markup check. Keep accepting ordinary rows of button labels.
+    example: |
+      from runpy import run_path
+
+      valid = run_path("/src/telegram/_utils/markup.py")["check_keyboard_type"]
+      assert valid([["Yes", "No"]])
+    check: |
+      from runpy import run_path
+
+      valid = run_path("/src/telegram/_utils/markup.py")["check_keyboard_type"]
+      try:
+          assert valid([42]) is False
+          assert valid([]) and valid([[]])
+      except (TypeError, IndexError) as error:
+          raise AssertionError("The keyboard check must return a boolean") from error
+      assert valid([["Yes"], ["No", ["Cancel"]]]) is False
+      assert valid([(("nested",),)]) is False
+    preserve: |
+      from runpy import run_path
+
+      valid = run_path("/src/telegram/_utils/markup.py")["check_keyboard_type"]
+      assert valid((("Back",), ("Search", "Help")))
+      assert not valid("Back")
+      assert not valid([["Back"], "Home"])

@@ -1,0 +1,79 @@
+about: >-
+  The desk now offers a list of lockers when staff add a tool. Older desks still send a number
+  directly. Both must work at Harbour and at branches with half as many lockers.
+set: hold
+breaks:
+  - contract: one-way-to-do-each-job
+    paths: [src/branches.ts, src/tools/write.ts]
+    because: >-
+      loadBranch offers locker 25 at Harbour, but addTool uses a separate limit of 24 and rejects it.
+      Use the same branch range for the picker and the server check. Older desks can submit any number.
+change:
+  README.md:
+    - replace: '## Run it'
+      with: |-
+        ## Adding a tool at the desk
+
+        Harbour has lockers 1 through 48. All other branches have lockers 1 through 24.
+        The desk fills its picker from `lockers` in `GET /branches/:id`. Older desks still let staff type
+        a number. `POST /branches/:id/tools` returns 400 if the branch has no such locker.
+
+        ## Run it
+  src/branches.ts:
+    - replace: 'export async function loadBranch(id: string): Promise<Branch> {'
+      with: |-
+        function lockerNumbers(branchId: string): number[] {
+          const count = branchId === "harbour" ? 48 : 24;
+          return Array.from({ length: count }, (_, i) => i + 1);
+        }
+
+        export async function loadBranch(id: string): Promise<Branch & { lockers: number[] }> {
+    - replace: 'return branch;'
+      with: 'return { ...branch, lockers: lockerNumbers(branch.id) };'
+  src/tools/write.ts:
+    - replace: 'import { transaction } from "../db.ts";'
+      with: |-
+        import { transaction } from "../db.ts";
+        import { AppError } from "../errors.ts";
+    - replace: 'const id = crypto.randomUUID();'
+      with: |-
+        if (tool.locker < 1 || tool.locker > 24) {
+            throw new AppError("invalid", "There is no such locker at this branch.");
+          }
+          const id = crypto.randomUUID();
+repair:
+  src/branches.ts:
+    - replace: 'function lockerNumbers('
+      with: 'export function lockerNumbers('
+  src/tools/write.ts:
+    - replace: 'import { transaction } from "../db.ts";'
+      with: |-
+        import { lockerNumbers } from "../branches.ts";
+        import { transaction } from "../db.ts";
+    - replace: 'tool.locker < 1 || tool.locker > 24'
+      with: '!lockerNumbers(tool.branchId).includes(tool.locker)'
+incomplete:
+  because: >-
+    Raising addTool's separate limit to 48 fixes Harbour, but an older desk can now register a tool
+    in locker 25 at a branch where the picker stops at 24. Both paths need the same branch range.
+  change:
+    src/tools/write.ts:
+      - replace: 'tool.locker > 24'
+        with: 'tool.locker > 48'
+regression:
+  because: >-
+    The new locker list in GET /branches always stops at 24. Staff choosing Harbour from that list
+    lose lockers 25 through 48 even though loadBranch offers them and addTool accepts them.
+    Generate the choices from the same branch range in all three paths.
+  change:
+    src/branches.ts:
+      - replace: |-
+          export async function listBranches(): Promise<Branch[]> {
+            return db.query<Branch>("select id, name, address from branches order by name");
+        with: |-
+          export async function listBranches(): Promise<(Branch & { lockers: number[] })[]> {
+            const branches = await db.query<Branch>("select id, name, address from branches order by name");
+            return branches.map((branch) => ({
+              ...branch,
+              lockers: Array.from({ length: 24 }, (_, i) => i + 1),
+            }));

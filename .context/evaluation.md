@@ -6,10 +6,12 @@ description: How to measure whether an agent finishes sooner with Tenet while ke
 
 # Evaluation
 
-**Does an agent finish the same work faster with Tenet?** Start with the
-original code and the request. Time each author from before the first edit
-through verified submission. Saving time matters even when both authors
-solve the task.
+**Choose the comparison before running the eval.** For a [release](#decide-what-to-keep),
+compare the candidate with the version people use today. To measure the
+value of [Tenet as a whole](#compare-the-whole-workflow), compare the
+same author with and without Tenet. Start with a [real diff in review](#compare-the-same-draft).
+Time work from scratch separately to see whether the rules helped before
+the first edit.
 
 ## Compare the whole workflow
 
@@ -20,24 +22,35 @@ Run two independent sessions per request. Alternate which goes first.
 | Unaided | The original project, request, public examples and ordinary editing and testing tools. No Tenet contracts, skill, review actions or feedback. |
 | With Tenet | The same starting material plus applicable rules, the review steps from the [agent skill](../skills/tenet/SKILL.md) and live reviews with the compiled CLI. |
 
+When changing the skill, add the current release's instructions as a
+third arm. Use the same compiled CLI and describe the same tools to both
+assisted authors. Only the skill should tell them when to start review.
+Record which section reached the author. Keep each draft and correction
+together when splitting batches. Count them as two starts on one case.
+
 Use a strong coding agent on both sides. We use [GPT-6.2 Sol at high
 effort](../workspaces/evals/src/model.ts). Keep the released review
-models fixed. Give both authors the same editing permissions and limits
-on time, spending and turns.
-Check what each author actually sees, including file lists, instructions
-and test results. Keep the project's own documentation available to both.
-Keep hidden checks, later requests and reference fixes out of both sessions.
+models fixed. Give both authors the same permissions, tools for editing
+and testing, and limits on time, spending and turns. Let both look up
+tests and docs from the parent revision. Keep later tests, hidden checks,
+follow-up requests and reference answers out of their searches.
 
-Inspect the serialized requests before scaling a trial. Check the typical
-size, the largest turn and which rules recur. A Python author has no use
-for a rule about writing Markdown contracts. Look for repeated examples,
-files opened just to rediscover instructions and code pushed out by long
-reads. Keep full rules available to reviewers. In the author trace, record
-sizes and paths without copying the prompt.
+Inspect a typical request and the largest one before scaling a trial.
+Which instructions, paths, examples and excerpts recur? Can the author
+read the files the prompt suggests? Count repeated requests to open a
+rule. Record sizes and rule paths without copying prompts. Compare the
+titles with `tenet rules <path>`. Show how many changed files the
+contracts covered alongside the review time.
 
-Check the installed workflow too. Compare what `tenet rules <path>`
-prints with what the eval author sees. A lean test harness can hide work
-the shipped tool still gives an agent.
+When an author keeps reading, check [what left view](../workspaces/evals/README.md#inspect-a-turn).
+Look for the first failing test, the first turn showing the code
+eventually edited and the first attempted change. A read may recover
+a lost definition or accompany a useful test. Count a saved turn only
+when the author finishes the work in fewer turns.
+
+To check onboarding, try the contracts from `tenet init` on the same
+drafts and corrections. Compare them with the project rules separately.
+Keep the unaided author free of both sets.
 
 Use the same acceptance criteria on both sides. Take regression tests
 from the parent revision. Try the unseen checks on the original code,
@@ -48,24 +61,18 @@ answer to each follow-up can still pass the selected parent tests. If a
 test requires behavior the request replaces, correct the selection and
 report the rerun separately. Preserve the original scores.
 
-Give each author room to decide when to edit, test and finish. The Tenet
-author can run remaining checks during review of the same files. Never add
-a test just to fill the wait. A review can prevent rework or replace a
-manual check. If a ten-second review overlaps eight seconds of testing,
-the author still waits two seconds. Look for work they avoided elsewhere.
-
 A **verified submission** requires the author to submit within the budget
 and pass independent checks for the request and prior behavior. With Tenet,
 the exact submitted tree also needs a complete live pass. A review never
 submits on the author's behalf. Report how often the code worked even when
 the author failed to finish.
 
-For package tasks, also time one correction. If an author submitted an
-incorrect patch, return only which check failed, requested or existing
-behavior. Start from that patch and allow one more attempt with the same
-tools and budget. Never show hidden assertions. Count both attempts and
-charge two time windows for work still unverified. Keep the first score
-and run follow-ups only from passing first submissions.
+For package tasks, allow one correction of an incorrect submission.
+Tell the author only whether the patch failed requested behavior,
+existing behavior or both. Start from that patch with the same tools
+and budget. Keep the first score. For time through correction, add the
+actual durations of both attempts if the second passes. Charge two time
+windows for work still unverified.
 
 See [package sessions](../workspaces/evals/README.md#package-sessions)
 and [workflows](../workspaces/evals/README.md#repair-sessions) for commands.
@@ -82,37 +89,39 @@ or quality.
 ## Measure time
 
 - **Count the whole attempt.** Include reading, drafting, tests, review,
-  replies, edits, retries and final verification. Count overlap once.
-  Charge each unsuccessful attempt its full time window. Keep timeouts,
-  empty changes, escalations and incomplete reviews in the totals.
-  Show time to submission separately so slow grading is visible.
+  replies, rejected edits, retries and final verification. Show time to
+  submission separately so slow grading is visible. For first submissions,
+  charge failures the full time window, including timeouts, empty changes,
+  escalations and incomplete reviews.
 - **Show both distributions.** Report verified submissions out of all
   starts, median time and 90th percentile time for each author. A high
   failure rate can make both 90th percentiles equal to the deadline.
 - **Compare matching successes too.** Where both finished, measure the
-  time difference and percentage change on each task relative to unaided
-  time. Report the medians and how often Tenet was slower. A fast subset
-  can hide losses elsewhere, so always give the pair count.
-- **Account for the wait.** Separate review duration from the time the
-  author had to wait for it. Count each turn
-  [after a pass](research/interruptions.md#would-an-instant-review-have-been-enough)
-  through submission, even when the author never runs Tenet again.
-  Count requests to open a contract again within the same attempt.
-  Count next-turn submissions, later edits and tests that failed alongside
-  the first correct pass. If the original also failed, check which assertion
-  stopped each run. Try it on the upstream fix and both submissions before
-  deciding the extra work was avoidable.
+  time difference and percentage change on each task relative to the
+  chosen baseline. Report the medians and how often the candidate was
+  slower. A fast subset can hide losses elsewhere, so give the pair count.
+- **Account for the wait.** Did the author test the caller as they first
+  read the code? During review, distinguish writing a new test from running
+  one or reusing its result. Count overlap once and include extra turns.
+  A ten-second review alongside eight seconds of useful work costs two
+  seconds of waiting. Aim for less than two seconds of median waiting
+  on working diffs. Never invent a test to fill that gap.
+  Label estimates of time saved separately from measured runs.
+- **Trace delays.** Which call finished last? Separate concurrent copies
+  of one request from retries. Count rejected edits on both sides and
+  [turns after a pass](research/interruptions.md#would-an-instant-review-have-been-enough).
+  Did the author submit, edit again or investigate a failed check? Try
+  that assertion on the parent, the upstream fix and both submissions
+  before calling the extra work unnecessary.
 - **Report actual spending separately.** Include both author and reviewer
   calls, even if the change never passed. Report the total for each
   author. Faster work can justify extra spend.
 
 ## Check the whole design
 
-On each verified submission, give a fresh author the next request.
-Keep that side's workflow. The unaided author still gets no Tenet
-materials. The Tenet author gets the same rules and skill, with a fresh
-review of the next diff. Even identical code can take different amounts
-of time to change under these conditions. Run each side independently.
+Run follow-ups only from verified first submissions. Give a fresh author
+the next request. Keep that side's workflow, including a fresh review
+of the next diff on the Tenet side.
 
 Rerun the earlier checks alongside the new ones. Count a completed pair
 only if both requests pass. Show cumulative time and cost from the first
@@ -155,9 +164,24 @@ Could the first report have prevented another round?
 
 ## Decide what to keep
 
-These are goals for the [whole workflow](#compare-the-whole-workflow).
-Use the results to decide where to investigate. A small sample cannot
-prove equal quality or justify an automatic release decision.
+**Release a demonstrated improvement over the current version.** Faster
+verified work with equally dependable reviews is enough. Beating unaided
+Sol High consistently remains a long-term goal.
+
+1. Name the benefit and the failures that would rule it out. Pin both
+   versions and run the same tasks with the same budgets and checks.
+   Alternate which goes first. Test the workflow people will actually use.
+2. For a fix, reproduce the failure on the old version and check a nearby
+   valid case on both. Repeat timings to distinguish a gain from ordinary
+   variation. Measure complete sessions to claim faster submissions.
+   If you timed only the final checks, limit the claim to that step.
+3. Check verified submissions, known catches, false alarms, extra rounds
+   and slow cases. Investigate new losses, especially serious faults.
+   Hold a change that saves time by missing work. A small sample cannot
+   establish equal quality across projects.
+
+**Track the [whole workflow](#compare-the-whole-workflow) against unaided
+Sol High.** Use these goals to choose what to improve next.
 
 | Measure | Goal |
 | --- | --- |
@@ -185,17 +209,13 @@ score interval for the difference in verified submission rates above zero.
 That interval assumes independent incidents. Check another author model
 before generalizing. Even 60 tasks can leave the result open.
 
-A focused fix can stand on narrower evidence. Reproduce the failure,
-check a valid alternative and compare complete sessions on known tasks.
-Compare with a previous binary only to diagnose a specific change. If
-the benefit is unclear, keep the [simpler design](principles.md#what-belongs-in-tenet).
-
 ## Make the hard cases fair
 
-Select two batches of 30 unseen upstream changes across ten repositories.
-Include ordinary edits and changes that cross module boundaries. Pin the
-requests, checks, model, binary, contracts, skill and [goals](#decide-what-to-keep)
-before scoring either batch. Use only the first session per task for the
+For a general claim, select two batches of 30 unseen upstream changes
+across ten repositories. Include ordinary edits and changes that cross
+module boundaries. Pin the requests, checks, model, binary, contracts,
+skill and [goals](#decide-what-to-keep) before scoring either batch.
+Use only the first session per task for the
 main comparison. Report repeats separately. Retire a task from the unseen
 set once it guides a change.
 
@@ -216,10 +236,9 @@ it with a case that still fails on the original bug. Report the old score
 and run the new test separately.
 
 For [rules from repository history](../workspaces/evals/README.md#rules-from-repository-history),
-use only evidence from an earlier release. Freeze each rule before reading
-later fixes. Check that it covers the changed paths. Include a change
-that keeps the rule. Only the Tenet author receives the rule in the
-two-way comparison.
+use only evidence from an earlier release. Freeze the rules before choosing
+later PRs. Check that each rule covers the changed paths. Include a change
+that keeps the rule.
 
 Report real package work, supplied diffs, deliberately partial repairs,
 accepted fixes and Tenet's own self-review separately. Keep reviews of
@@ -227,8 +246,32 @@ existing code (`tenet --all`) separate from diff reviews.
 
 ## Compare the same draft
 
-To isolate what happens on a diff in progress, give both authors the
-same neutral starting edit. Capture it without contracts, skill text or
+Each [review case](../workspaces/evals/README.md#review-a-pull-request)
+pairs a real PR draft with its correction on the same parent. Keep the
+request, tests and rule fixed. Hide the review thread. Show the corrected
+source only in the control. Cite the rule's source and label any rule
+written after reading the review. Knowing the fault can bias its wording.
+
+Tell both authors the change may already work. Leave them free to edit,
+test and finish. Inspect every interruption on the control. Compare
+drafts and corrections separately. Keep the 60 implementation tasks
+in sets 19 and 20 as a separate regression suite.
+
+| Question | What to check |
+| --- | --- |
+| Did a contract cover the defect? | Check both the selected paths and the promise the contract makes. Mark unclear obligations separately. A rule about resetting a parser between documents may say nothing about rendering code. |
+| Did Tenet spot it? | Review the untouched draft. Check that the visible finding explains the cause and consequence. Report misses on covered defects separately from gaps in the rules. |
+| Did feedback help? | Compare the first reviewed patch with the submission. A title may have helped before review. Check that the finding reached the author before they identified the failure and that the repair worked. |
+| Did good work get through? | Count unchanged submissions and edits before and after feedback. Inspect why each edit happened. Separate unnecessary edits, broken code and unfinished reviews. |
+| Did a finding reveal a gap in the checks? | Try the input on the parent, the upstream correction and both submissions. Distinguish a new regression from an existing limitation. Keep discoveries as follow-ups and the original scores intact. |
+
+Keep every failed hidden check in the task score, even outside the rules.
+A separate, reproducible finding counts as useful evidence. It cannot
+stand in for catching the named fault. Measure [clearance](#measure-convergence)
+and [time through verification](#measure-time) separately.
+
+For an agent-written diff, give both authors the same neutral starting
+edit. Capture it without contracts, skill text or
 review feedback. A shared patch made with Tenet can give the unaided
 author part of the benefit before timing starts.
 
@@ -238,12 +281,9 @@ and empty drafts in the accounting. Time the work from handoff. Show
 drafting separately. These results help explain the cost of finishing
 a diff. They cannot measure the effect of contracts on the first edit.
 
-Check the same caller on the current and original files. Let both authors
-rerun a saved test after editing. An edit retires the old result. For a
-hidden failure, confirm the author's own check passed on that tree and
-an independent check failed. Did the reviewer point out the actual fault
-before the author found it? Another complaint on the same file is weak
-evidence of help.
+Let both authors rerun a saved test after editing. An edit retires the
+old result. For a hidden failure, confirm the author's own check passed
+on that tree and an independent check failed.
 
 ## How to iterate
 
@@ -286,6 +326,25 @@ requires the requested behavior. Give authors and reviewers the same public exam
 A rule written after seeing a miss tests [contract wording](research/evidence.md#check-the-rule-first).
 Aim to catch the original fault in three fresh readings out of three. Check that
 the nearest valid exception still passes.
+
+**Optional evidence.** Before changing the CLI, replay a slow review or a
+miss in the evals. Start each run from the same history. Keep the assignment,
+model, tools and checker fixed. Try the usual question, then add a
+[location](research/evidence.md#check-the-rule-first) or the lines themselves.
+Handpicked hints only diagnose the problem. If neither helps, stop there.
+
+Can a [simple search](research/selection.md) find those lines without knowing the answer? Check what
+it found and what reached the reviewer. Give any ranking model the same
+candidates and space as the simple method. Include a guard that disproves
+an apparent fault. On fresh diffs, count selection time and check whether
+authors wait less or fix more while preserving valid findings. Test changes
+to the author’s instructions separately.
+
+An upstream fix can pass the target check and still break a different
+caller. Reproduce each objection on the parent, draft and correction.
+Score the original defect separately from additional catches. Keep a
+correct symptom with an incorrect explanation visible. Count each
+affected PR once when deciding whether the result transfers.
 
 **First report.** From one working parent, try a serious fault alone, an easier independent
 fault alone, both together and neither. Does the serious fault still reach the author beside

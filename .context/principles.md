@@ -12,16 +12,30 @@ description: How to keep Tenet simple, decide when to interrupt an author and re
 reads the evidence and either fixes the problem or explains an exception.
 A better review should ask less of the author.
 
-**Give each job one owner.** Git supplies snapshots and searches.
-[Pi](https://github.com/earendil-works/pi) runs the agents. Code selects work,
-validates answers and tracks decisions. Reviewers and checkers judge the change
-against the owner's contracts. The author runs tests and chooses the repair.
+**Give each decision one home.** Git supplies snapshots and searches.
+[Pi](https://github.com/earendil-works/pi) runs the agents. Code assigns work,
+points to evidence, validates answers and tracks decisions. Reviewers and
+checkers judge the change against the owner's contracts. The author tests
+the result and chooses the repair.
 
-**Let the author delegate.** Give the author rule titles and a way to open
-the files. Give reviewers the full contracts. While they review, the author
-can test what callers see. Once the change passes, another edit needs a
-specific reason. A new feature suggested by a test can wait for a separate
-request. A regression needs a fix now.
+**Make the rule title useful before review.** State one promise the author
+can act on. “Leave caller-owned streams open” tells the author what to test
+after writing a file. Put the closest exception in the body. A writer that
+opened the file itself should close it. Give the author titles and a way to
+open the files. Give reviewers the full contracts.
+
+**Every instruction costs time.** Keep the review procedure in the
+[review skill](../skills/tenet/SKILL.md). Give each command one job and
+each failure a next step. Put repository-specific checks in `AGENTS.md`.
+Keep the common path short enough to use on every change. Measure what
+agents actually read and repeat, including after a pass. If an author
+has reproduced a failure, help them try a repair while the relevant
+code is still in view. Keep the review and the caller’s tests intact.
+
+**One agent owns the final review.** Parallelize independent checks.
+A code path that works alone can still break a caller after integration.
+Check the assembled change and [share the evidence](flows.md#when-several-agents-contribute).
+Skip a second sweep of rules that already passed on the same diff.
 
 **Fix a miss at its source.** Reproduce the problem. Read the rule and the
 [trace](design.md#watching-a-run). Was the rule unclear? Did a reviewer miss a
@@ -29,18 +43,19 @@ caller, a checker drop a fact or the report lose a condition? Did the author
 receive the evidence in time to act on it?
 
 - Use a type, test or linter for a decision it can make reliably.
-- For a mistaken judgment, try a clearer contract first. Then check the
-  evidence, the question and the model. Replace unclear wording before
-  adding instructions.
-- **Keep the core stable.** Start with the rule, the reviewer's question
-  or the author's instructions. Keep the commands, review steps, models
-  and saved state fixed while testing those changes. A change to the engine
-  needs a reproducible failure that clearer guidance cannot solve.
+- For a mistaken judgment, try a clearer contract. For wasted work,
+  simplify the author's instructions. Replace wording before adding steps.
+- **Keep the core stable.** Hold the commands, review steps, reviewer
+  prompts, models and saved state fixed while testing those changes.
+  An engine change needs a reproducible failure that clearer guidance
+  cannot solve.
 
 **Keep experiments in the [evaluation suite](../workspaces/evals/README.md).**
 Try an unfamiliar failure and a correct alternative. Check the next change too.
-Report time, quality and spend separately. If the benefit is unclear, keep
-the simpler design.
+Never cut review scope or caller checks to save time. A faster verdict
+can still cost the author another edit. [Compare time to verified work](evaluation.md#measure-time)
+and report quality and spend separately. If the benefit is unclear,
+keep the simpler design.
 
 ## What deserves a finding?
 
@@ -68,13 +83,11 @@ no callers can miss a public export.
 | The change breaks a written design rule | Name the rule and locate the decision. If the loans module owns fee policy, the queue can supply the dates. Choosing the fee in the queue breaks the rule even when every fee is correct. |
 | A policy now has two implementations | Trace an input to each independent decision and the caller that uses it. Show which caller a fix in just one place would miss. A check that repeats an earlier guarantee decides nothing. |
 
-**Show why the decisions must agree today.** A quote for our locker and
-the final charge for that locker must follow the same tariff. If each computes
-the price independently, changing only the charge leaves a customer with a
-stale quote. A partner's warehouse can have its own tariff even when the math
-is identical. Leave it alone. Two interfaces can also use different
-fields to ask the same owner for a price. Follow the value to the code
-that uses it before calling that a second pricing rule.
+**Show why callers must agree today.** A locker quote and the final charge
+must use the same tariff. If each sets the price independently, changing
+only the charge leaves a stale quote. If both call the same pricing function,
+different field names are fine. A partner's warehouse can have its own
+tariff even when the math is identical.
 
 ## What does the author need?
 
@@ -131,7 +144,7 @@ Before asking the author to undo a fix, point to the requirement that
 rules out the current result. The previous implementation shows what
 used to happen. The owner may have asked to change it.
 
-The [Rich review](../workspaces/evals/README.md#what-got-in-the-way)
+The [Rich review](../workspaces/evals/studies/2.8.md#what-got-in-the-way)
 conceded that the default should stay and still told the author to
 change it. A valid objection to a new option cannot justify that demand.
 

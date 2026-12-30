@@ -255,3 +255,253 @@ cases:
       from packaging.requirements import Requirement
       for tag in ("Preview1", "poST2", "-REV-1", ".DeV2"):
           assert "2.4" in Requirement("brush~=2.3" + tag).specifier
+
+  # https://github.com/pypa/packaging/pull/897#issuecomment-3157229006
+  - name: packaging-single-preview
+    set: review
+    before: "f567445b45c9d4a18c89c683f7ad4e516f16552e"
+    review: "a7e8ab12d6bb4833d4a13b72bf309a4d4d724cd6"
+    after: "6346dfa6a86e947ec377875f7c7346005179b2c1"
+    request: |
+      Our resolver sometimes tests one available version at a time.
+      Make contains agree with filtering that single version for both
+      Specifier and SpecifierSet. Accept an eligible pre-release when
+      there is no matching final, unless the caller disabled pre-releases.
+      Keep preferring matching finals when filtering a longer list.
+    example: |
+      from packaging.specifiers import Specifier
+      assert list(Specifier("<=3").filter(["2.9rc1"])) == ["2.9rc1"]
+    check: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      from packaging.version import Version
+      for bound in (Specifier("<=4"), SpecifierSet(">=2,<4")):
+          for item in ("3.8rc1", Version("3.9.dev2")):
+              assert bound.contains(item)
+              assert list(bound.filter(iter([item]))) == [item]
+              assert not bound.contains(item, prereleases=False)
+              assert list(bound.filter([item], prereleases=False)) == []
+          assert list(bound.filter(["3.8rc1", Version("3.7"), "3.3"])) == [Version("3.7"), "3.3"]
+    preserve: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      for kind in (Specifier, SpecifierSet):
+          stable = kind(">=3", prereleases=False)
+          assert not stable.contains("3.1a1")
+          assert stable.contains("3.1a1", prereleases=True)
+          assert not stable.contains("2.9")
+
+  # https://github.com/pypa/packaging/pull/932#issuecomment-3439777551
+  # The review commit merges main. Its second parent isolates the change.
+  - name: packaging-index-labels
+    set: review
+    before: "25b1f44e0e9e1a7ccce330c457ba64a74f973836"
+    review: "6a8721c0635fd5be9cb66e40081de0651e41517f"
+    after: "7530adf769dcc61f4e46022a111983469b670f52"
+    request: |
+      Our index sometimes returns invalid version labels. With ordinary
+      version comparisons, treat them as nonmatches in contains and
+      skip them in filter. Keep valid results in order, even on an
+      unbounded search with pre-releases switched off.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      assert list(SpecifierSet(">=2").filter(["1", "2"])) == ["2"]
+    check: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      from packaging.version import InvalidVersion, Version
+      candidates = [Version("2.0"), "bad tag", "3a1", "2.1", "???"]
+      try:
+          for query in (Specifier(">=1"), SpecifierSet(">=1"), SpecifierSet()):
+              assert not query.contains("bad tag")
+              assert list(query.filter(iter(candidates), prereleases=False)) == [candidates[0], "2.1"]
+          stable = SpecifierSet(prereleases=False)
+          assert list(stable.filter(iter(candidates))) == [candidates[0], "2.1"]
+      except (InvalidVersion, AttributeError) as error:
+          raise AssertionError("An invalid label stopped the search") from error
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+      tags = ["2rc1", Version("2.2"), "1.9"]
+      assert list(SpecifierSet().filter(tags, prereleases=True)) == tags
+
+  # https://github.com/pypa/packaging/pull/1120#issuecomment-4415641013
+  # This segment starts after the range module landed on the PR branch.
+  # It covers the contains fast path and the correction to exact pins.
+  - name: packaging-pinned-preview-policy
+    set: review
+    before: "e524f48f29b5e3b0d07c30d0fce3b250a6e30bf3"
+    review: "cea3be17b2d3df5aeda16e773b84bf263d4a7909"
+    after: "3abc7454621f9db48690eda9f02e31e85e7137d8"
+    request: |
+      Our resolver checks individual candidates and sometimes filters
+      the whole index. Keep the fast membership check consistent with
+      filtering. A stable-only policy set on a Specifier must apply
+      even to an exact pin. Let individual calls override that policy.
+    example: |
+      from packaging.specifiers import Specifier
+      stable = Specifier(">=2", prereleases=False)
+      assert not stable.contains("3rc1")
+      assert list(stable.filter(["3rc1", "3"])) == ["3"]
+    check: |
+      from packaging.specifiers import Specifier
+      from packaging.version import Version
+      pin = Specifier("===3.4rc2", prereleases=False)
+      tags = [Version("3.4rc2"), "3.4rc2", "3.4"]
+      assert list(pin.filter(iter(tags))) == []
+      assert not pin.contains(tags[0])
+      assert pin.contains(tags[1], prereleases=True)
+      assert list(pin.filter(iter(tags), prereleases=True)) == tags[:2]
+      records = [{"version": v} for v in tags]
+      assert list(pin.filter(records, key=lambda row: row["version"])) == []
+    preserve: |
+      from packaging.specifiers import Specifier
+      from packaging.version import Version
+      values = ["3.1", Version("3.2"), "3.0", "4.0"]
+      bound = Specifier("<4")
+      assert list(bound.filter(values)) == values[:3]
+      assert [v for v in values if bound.contains(v)] == values[:3]
+
+  # https://github.com/pypa/packaging/pull/1182#issuecomment-4587904697
+  # https://github.com/pypa/packaging/pull/1182/commits/e15c9ab32c9c1f1a1552d4aebc7bd83027a851f7
+  # Mid-PR segment. The author corrected this draft before splitting
+  # the proposal. The control is the correction on the branch.
+  - name: packaging-refresh-range
+    set: review
+    before: "c2d8f2b63ebe4078206b9a0f5c2f6eaf35bbb28b"
+    review: "e65bd095b8b84dc59fb5ee8ba606096f8f26a82b"
+    after: "e15c9ab32c9c1f1a1552d4aebc7bd83027a851f7"
+    request: |
+      Our resolver switches between preview and stable channels without
+      rebuilding the Specifier. Filtering through to_range() should
+      select the same builds as calling filter on the Specifier itself.
+      This needs to work even if we already used the range before
+      changing the pre-release setting.
+    example: |
+      from packaging.specifiers import Specifier
+      rule = Specifier(">=2")
+      assert list(rule.to_range().filter(["1.0", "2.1"])) == ["2.1"]
+    check: |
+      from packaging.specifiers import Specifier
+      from packaging.version import Version
+
+      builds = ["1.2", Version("3.4rc1"), "2.0", "2.3a1"]
+      rule = Specifier(">=2")
+      assert list(rule.to_range().filter(builds)) == ["2.0"]
+      for allow in (True, False, True):
+          rule.prereleases = allow
+          expected = builds[1:] if allow else ["2.0"]
+          assert list(rule.filter(iter(builds))) == expected
+          assert list(rule.to_range().filter(iter(builds))) == expected
+      rule.prereleases = False
+      assert list(rule.to_range().filter(["3.4rc1"])) == []
+    preserve: |
+      from packaging.specifiers import Specifier
+      from packaging.version import Version
+      bounds = Specifier("<4")
+      tags = [Version("3.1"), "3.5rc1", "4.1"]
+      assert list(bounds.filter(tags, prereleases=True)) == tags[:2]
+      assert list(bounds.filter(tags, prereleases=False)) == tags[:1]
+
+  # https://github.com/pypa/packaging/pull/954/commits/5c3d8c58aa1d4fb22b0b4446a1601f477c6624c4
+  - name: packaging-exclusion-only
+    set: review
+    before: "a70ead837b2599694b629721bdc2742e7c9469d3"
+    review: "1e1da041e75a21d135f144af91f53870403d50cf"
+    after: "16827d3eb205070a8ba3b08eac9d8c34c3ed740a"
+    request: |
+      Our resolver can pin a vendor build with ===. A dependency that
+      just excludes a broken release should still select only valid
+      versions. Apply this to exact and wildcard exclusions, whether
+      checking a single build or filtering an index. Keep exclusions
+      working alongside lower and upper bounds.
+    example: |
+      from packaging.specifiers import Specifier
+      assert list(Specifier("!=2").filter(["1", "2", "3"])) == ["1", "3"]
+    check: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      from packaging.version import Version
+      builds = ["snapshot", "2.0", Version("2.1"), "2.1-rerun", "3.0"]
+      for kind in (Specifier, SpecifierSet):
+          for ban, expected in (("!=2", builds[2::2]), ("!=2.*", ["3.0"])):
+              rule = kind(ban)
+              assert list(rule.filter(iter(builds))) == expected
+              assert [b for b in builds if rule.contains(b)] == expected
+          assert list(kind("===snapshot").filter(builds)) == ["snapshot"]
+      try:
+          assert list(SpecifierSet(">=2,!=2.1,<4").filter(iter(builds))) == ["2.0", "3.0"]
+      except TypeError:
+          raise AssertionError("Combining exclusions with bounds failed") from None
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      builds = ["2.1", "2.5", "3.0", "2.3"]
+      assert list(SpecifierSet("!=2.5,!=3").filter(iter(builds))) == ["2.1", "2.3"]
+
+  # https://github.com/pypa/packaging/pull/1311/commits/35b8b767950d295479788f7f7d4b0f1375aca261
+  - name: packaging-recombined-feeds
+    set: review
+    before: "f3380653e22767e3c171b49578a773c284103866"
+    review: "cbd5484a9753079dbbaf1a46a2d93d9544466d1b"
+    after: "35b8b767950d295479788f7f7d4b0f1375aca261"
+    request: |
+      Our mirror quarantines new releases by subtracting a version range
+      from an unrestricted feed. When we add back an approved range,
+      the combined feed must keep out vendor labels that neither side
+      accepts, even if it covers every numbered release. Quarantining
+      an empty range should leave the original feed alone.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      assert list(SpecifierSet(">=2").to_range().filter(["1", "2"])) == ["2"]
+    check: |
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+
+      older = VersionRange.full() - SpecifierSet(">=3").to_range()
+      builds = [Version("3.1"), "nightly", "2.0", Version("1")]
+      for rule in (">=3", ">=2.1"):
+          approved = SpecifierSet(rule).to_range()
+          assert "nightly" not in older and "nightly" not in approved
+          for merged in (older | approved, approved | older):
+              assert "nightly" not in merged
+              assert list(merged.filter(iter(builds))) == [builds[0], *builds[2:]]
+    preserve: |
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+      unchanged = VersionRange.full() - VersionRange.empty()
+      assert "nightly" in unchanged and "1" in unchanged
+      split = SpecifierSet("<2").to_range() | SpecifierSet(">=3").to_range()
+      assert list(split.filter(["1", "nightly", "2", "3"])) == ["1", "3"]
+
+  # https://github.com/pypa/packaging/pull/1119/commits/5f724265ef35ec9685eee3b3fa91235ee9c6d9c2
+  # The review merge's second parent isolates the PR before the local pin fix.
+  - name: packaging-local-wheel-ceiling
+    set: review
+    before: "69307a312b3e4a3d989fd46abc6cbc0acf70adba"
+    review: "c74f5f066b62418cbc3e7686c4b75b68952aab7e"
+    after: "5f724265ef35ec9685eee3b3fa91235ee9c6d9c2"
+    request: |
+      Our build farm combines an upstream ceiling with a pin for a
+      locally patched wheel. The new SpecifierSet.is_unsatisfiable()
+      check must not discard a wheel that satisfies both. Cover inclusive
+      ceilings and public pins, including post releases. An exclusion
+      of the pinned wheel should still make the combination impossible.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      assert "4.1+arm" in SpecifierSet("<=4.1")
+    check: |
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+
+      for public in ("4.1", "2!5.0.post3"):
+          wheel = Version(public + "+arm.2")
+          pin = SpecifierSet("==" + str(wheel))
+          for restriction in ("<=", "=="):
+              ceiling = SpecifierSet(restriction + public)
+              for rules in (pin & ceiling, ceiling & pin):
+                  assert list(rules.filter([public, wheel, public + "+arm.1"])) == [wheel]
+                  assert not rules.is_unsatisfiable()
+                  assert (rules & ("!=" + str(wheel))).is_unsatisfiable()
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+      builds = ["4.1", Version("4.1+arm"), "4.1+x86", "4.2"]
+      assert list(SpecifierSet("==4.1,!=4.1+arm").filter(builds)) == ["4.1", "4.1+x86"]
+      assert list(SpecifierSet("<4.1").filter(builds)) == []

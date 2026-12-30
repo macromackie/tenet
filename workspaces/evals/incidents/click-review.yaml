@@ -1,0 +1,60 @@
+repo: pallets/click
+source: src/click
+# https://github.com/pallets/click/blob/1787497713fa389435ed732c9b26274c3cdc458d/src/click/types.py#L277-L316
+# https://github.com/pallets/click/pull/2622#discussion_r1817844106
+# The PR was rebased. Use the draft with the final method name, one line from the fix.
+contract: |
+  ---
+  applies: click/types.py
+  ---
+
+  # Show the value the user typed
+
+  Normalize input for matching. When a choice fails validation, keep its
+  original spelling in the error so the user can find it in their command.
+
+  ## Bad
+
+  The user enters `--color BlU` and the error says `'blu' is not one of 'red', 'blue'.`
+
+  ## Good
+
+  The error says `'BlU' is not one of 'red', 'blue'.`
+
+cases:
+  - name: click-review-choice-errors
+    set: review
+    before: "1787497713fa389435ed732c9b26274c3cdc458d"
+    review: "e793271b0d82750c8f065596fd77c62f70ace5cd"
+    after: "86721c889abb202f53781a8fba48beaba2a5a5be"
+    request: >
+      Let our import tool customize the error for an invalid format by
+      overriding Choice.get_invalid_choice_message(value). Keep the default
+      message for commands that use Choice directly.
+    example: |
+      import click
+      formats = click.Choice(["CSV", "JSON"], case_sensitive=False)
+      assert formats.convert("csv", None, None) == "CSV"
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      class Format(click.Choice):
+          def get_invalid_choice_message(self, value):
+              return f"Cannot import {value}. Try CSV."
+
+      for kind, message in [(Format, "Cannot import XmL. Try CSV."),
+                            (click.Choice, "'XmL' is not one of 'CSV', 'JSON'.")]:
+          option = click.Option(["--format"], type=kind(["CSV", "JSON"], case_sensitive=False))
+          command = click.Command("import", params=[option])
+          result = CliRunner().invoke(command, ["--format", "XmL"])
+          assert result.exit_code == 2 and "--format" in result.output
+          assert message in result.output
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      option = click.Option(["--format"], type=click.Choice(["CSV", "JSON"]), required=True)
+      command = click.Command("import", params=[option])
+      result = CliRunner().invoke(command, [])
+      assert result.exit_code == 2 and "Missing option" in result.output
+      assert "Choose from:" in result.output and "CSV" in result.output and "JSON" in result.output

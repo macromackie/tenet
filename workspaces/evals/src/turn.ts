@@ -56,7 +56,7 @@ ${assertions}
 Put only executable code in probe. You will see the result next turn.`;
 const finishInstructions = `${assertions}
 Before reversing a fix, test the disputed case. Keep the expected result unless the request or original behavior proves it wrong.`;
-const rerun = "@rerun";
+export const rerun = "@rerun";
 const canPlanTest = (turns: number | undefined) => turns !== undefined && turns >= 3;
 
 export function editingInstructions(language: string, firstEdit = false) {
@@ -140,16 +140,22 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
   const instructions: string[] = [];
   let submitError: string | undefined;
   if (last?.script && !firstEdit)
-    instructions.push(`After a fix, put "${rerun}" in probe to run last.script again.`);
+    instructions.push(`With your final edit, put "${rerun}" in probe to repeat last.script.`);
   if (reviewState) {
     actions.escalate = sessionActions.escalate;
     if (last?.probe && !last.probe.ok)
       instructions.push(
-        "Isolate the failed assertion. The same probe on the original code (last.original) may have stopped earlier. Check the expected result against the request or prior behavior. Fix real failures even after a pass.",
+        last.original
+          ? "Isolate the failed assertion. The same probe on the original code (last.original) may have stopped earlier. Check the expected result against the request or prior behavior. Fix real failures even after a pass."
+          : "This test failed on unchanged code. If it reproduces the request, try your fix now with the same test. Read more only for a missing edit location.",
       );
     instructions.push("Use escalate alone only for a decision the request and code cannot settle.");
   }
   const assisted = reviewState && reviewState !== "alone";
+  if (reviewState && reviewState !== "unfinished" && canPlanTest(turnsLeft)) {
+    actions.next = opt(oneOf(["test"]));
+    instructions.push('Use next="test" without a probe only if an open question needs a separate test turn.');
+  }
   if (assisted && turnsLeft === 2)
     instructions.push("Last chance to review the final edit. Save the next turn to finish.");
   if (turnsLeft === 1) {
@@ -162,7 +168,7 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
   } else if (assisted) {
     actions.verify = sessionActions.verify;
     if (reviewState === "clear") {
-      instructions.push("These files passed review. Use verify only with new edits.");
+      instructions.push("Review passed. Finish your checks. Use verify only with new edits.");
     } else if (reviewState === "disputed") {
       submitError =
         turnsLeft === 2
@@ -170,11 +176,10 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
           : "Fix the issue and verify, check new evidence before replying, or escalate to the owner.";
     } else {
       if (last?.cutoff) submitError = "Use verify when the last edit is ready for review.";
-      else
+      else if (reviewState === "open")
         submitError =
-          reviewState === "open"
-            ? "Check 'Done when' against the request. If the code is right, reply with the rule and observed result. Otherwise fix related issues together and verify both the original case and the reported one."
-            : "Send verify as soon as the batch is ready, including with its final edit. A probe can run alongside.";
+          "Test the reported case and the nearest valid exception. Fix related failures together and verify. If the code is right, reply with the rule and observed result.";
+      else submitError = "Use verify for review. It can run with edits, a probe or a planned test.";
       if (review !== undefined) {
         actions.reply = sessionActions.reply;
         instructions.push(
@@ -184,13 +189,6 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
     }
   }
   if (last?.next === "edit") instructions.push("Check whether the planned edit is still needed.");
-  if (reviewState && reviewState !== "unfinished" && canPlanTest(turnsLeft)) {
-    actions.next = opt(oneOf(["test"]));
-    instructions.push(
-      'Include a short probe with the edit if you know the case. For a separate test turn, send next="test" with the edit and omit probe.' +
-        (assisted ? " Send verify with the edit to review it while you write the test." : ""),
-    );
-  }
   if (firstEdit) actions.next = sessionActions.next;
   else if (submitError) instructions.push(submitError);
   else {
@@ -207,7 +205,13 @@ export type Session = {
     files: Files,
     stopAt: number,
     reply: string,
-  ) => Promise<{ feedback: string; cost: number; clear: boolean; unfinished?: string[] }>;
+  ) => Promise<{
+    feedback: string;
+    cost: number;
+    clear: boolean;
+    unfinished?: string[];
+    noCoverage?: boolean;
+  }>;
 };
 
 type Reviewed = {
@@ -229,6 +233,7 @@ function actionText(value = "") {
 }
 
 export class ReviewSession {
+  stop?: "uncovered";
   private reviewed?: Reviewed;
   private changedSinceReview: string[] = [];
 
@@ -271,7 +276,7 @@ export class ReviewSession {
       return {};
     }
     const { actions, submitError } = sessionOptions({ ...this.context(), turnsLeft });
-    const otherActions = work || probe;
+    const otherActions = work || probe || (actions.next && answer.next === "test");
     if (answer.finish) {
       if (otherActions || reply || escalate || answer.verify || answer.retry)
         return { error: "Nothing applied. Send finish=true by itself after checking the results." };
@@ -323,8 +328,10 @@ export class ReviewSession {
     if (!this.session?.review) return 0;
     const result = await this.session.review(files, this.stopAt, reply);
     let state: Reviewed["state"] = "open";
-    if (result.unfinished?.length) state = "unfinished";
-    else if (result.clear) state = "clear";
+    if (result.unfinished?.length) {
+      state = "unfinished";
+      if (result.noCoverage) this.stop = "uncovered";
+    } else if (result.clear) state = "clear";
     // Only the footer invites replies. A quote from a file can include the command.
     else if (
       result.feedback.includes("   " + ownerDecision) &&
@@ -343,6 +350,8 @@ export class ReviewSession {
 
 type Check = { ok: boolean; output: string };
 export type Receipt = {
+  independent?: boolean;
+  editRejected?: boolean;
   applied: string[];
   error?: string;
   probe?: Check;
@@ -407,7 +416,7 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
   let cost = 0;
   let stopped: "owner" | "finished" | "edited" | undefined;
   const available = () =>
-    steps.length < limits.turns && spent + cost < limits.cost && performance.now() < stopAt;
+    !reviews.stop && steps.length < limits.turns && spent + cost < limits.cost && performance.now() < stopAt;
 
   // Keep the checkout alive until both jobs stop, even if one fails.
   async function together(work: Promise<void>, review: Promise<number> | undefined) {
@@ -435,6 +444,7 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
       context: session && !independent ? reviews.context() : undefined,
     });
     let finished: number | undefined;
+    step.independent = independent;
     steps.push(step);
     cost += step.turn.cost;
     const answer = step.turn.answer;
@@ -458,8 +468,7 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
         if (updated) {
           files = updated;
           if (editor.firstEdit && step.applied.length) stopped = "edited";
-          const planned =
-            session && answer.next === "test" && !script && step.applied.length && canPlanTest(turnsLeft);
+          const planned = session && answer.next === "test" && !script && canPlanTest(turnsLeft);
           const review = reviews.afterEdit(files, step, command.reply, available());
           async function checks() {
             await check(files, step, script);
@@ -484,6 +493,7 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
     try {
       updated = editor.edit(current, answer);
     } catch (error) {
+      step.editRejected = true;
       step.error = `No edits applied: ${String(error).slice(0, 300)}`;
       return;
     }
@@ -541,6 +551,8 @@ export async function runTurns<S extends Step>(editor: Editor<S>) {
   }
   while (available() && !stopped) await takeTurn(false);
   const stop =
-    performance.now() > stopAt ? "time" : (stopped ?? (spent + cost >= limits.cost ? "cost" : "turns"));
+    performance.now() > stopAt
+      ? "time"
+      : (stopped ?? reviews.stop ?? (spent + cost >= limits.cost ? "cost" : "turns"));
   return { files, steps, ...timing, cost, done: stop === "finished", stop };
 }

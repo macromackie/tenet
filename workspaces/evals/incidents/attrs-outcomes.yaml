@@ -429,3 +429,609 @@ cases:
       assert Job().mode == "local" and calls == ["start"]
       with TestCase().assertRaises(TypeError):
           Job("remote")
+
+  # https://github.com/python-attrs/attrs/pull/1310#discussion_r1685285965
+  - name: attrs-short-circuit-equality
+    set: review
+    before: "feb7a4d892ebcb443736aa431c273fd1cd8ec1d8"
+    review: "af94789b6b0581327f88535f117a8f35a7df8bdb"
+    after: "abd2ed4856dd756a11822d2441a4d1938e3173e9"
+    request: |
+      Stop comparing records at the first field that differs. Some of our
+      later fields are expensive to normalize. Keep custom equality keys
+      and field exclusions working on records that inherit fields.
+    example: |
+      import attr
+
+      @attr.define
+      class Job:
+          queue: str
+          ticket: int
+
+      assert Job("mail", 3) != Job("mail", 7)
+    check: |
+      import attr
+
+      for slots in (False, True):
+          calls = []
+
+          def normalize(text):
+              calls.append(text)
+              return text.casefold()
+
+          @attr.define(slots=slots)
+          class Photo:
+              camera: str = attr.field(eq=str.casefold)
+
+          @attr.define(slots=slots)
+          class Shot(Photo):
+              name: str = attr.field(eq=normalize)
+              rating: int = attr.field(eq=False)
+
+          a = Shot("CAM", "Park", 1)
+          assert a != Shot("lens", "Park", 1)
+          assert not calls
+          assert a == Shot("cam", "park", 2)
+          assert a != Shot("cam", "lake", 1)
+    preserve: |
+      import attr
+
+      @attr.define
+      class State:
+          lines: int
+          cached: bool = attr.field(eq=False)
+
+      assert State(4, True) == State(4, False)
+      assert State(4, False) != (4, False)
+
+  # The PR merged main at d55a093. Use that main parent to isolate the validators diff.
+  # https://github.com/python-attrs/attrs/pull/925#discussion_r827665676
+  - name: attrs-inherited-member-checks
+    set: review
+    before: "b75436630fafde95ba2954052c5c4d7d4f506b28"
+    review: "18d1e58c6565613f345e0b84ab41b7904e4f9bfe"
+    after: "62e2e6a779b1c822b565e3c06e5ee377b6d7ab9a"
+    request: |
+      Let deep_iterable accept the same lists and tuples of member
+      validators as a field. Combine them in order when the validator
+      is built. We reuse the list for other records, so changing it
+      later must leave the first record's checks intact.
+    example: |
+      import attr
+      from attr import validators as v
+
+      @attr.define
+      class Route:
+          stops: list = attr.field(validator=v.deep_iterable(v.instance_of(str)))
+
+      assert Route(["Bath"]).stops == ["Bath"]
+    check: |
+      import attr
+      from attr import validators as v
+
+      for group in (list, tuple):
+          members = group([v.instance_of(int), v.in_([1, 2])])
+          try:
+              check = v.deep_iterable(members)
+          except TypeError as exc:
+              raise AssertionError("member checks must accept both group formats") from exc
+
+          @attr.define
+          class Record:
+              flags: list = attr.field(validator=check)
+
+          @attr.define
+          class Delivery(Record):
+              host: str
+
+          if group is list:
+              members.clear()
+          assert Delivery([1, 2], "main").flags == [1, 2]
+          for invalid, error in [([1, 3], ValueError), (["3"], TypeError)]:
+              try:
+                  Delivery(invalid, "main")
+              except error:
+                  continue
+              raise AssertionError("inherited member checks disappeared")
+    preserve: |
+      import attr
+      from attr import validators as v
+
+      @attr.define
+      class Row:
+          codes: list = attr.field(validator=v.deep_iterable(v.instance_of(int), v.instance_of(list)))
+
+      try:
+          Row((1, 2))
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("container validator skipped")
+
+  # https://github.com/python-attrs/attrs/pull/1117#discussion_r1156243898
+  - name: attrs-evolve-arguments
+    set: review
+    before: "5596c4f11d7b8758feda3513177a28fe7d725de9"
+    review: "0e52d9ad888d5425257261cb288007801eaca028"
+    after: "09f526f714f94a62c6fa57a8e4b2324159218be9"
+    request: |
+      Let us evolve records with a field named inst. Keep the old keyword
+      form for passing the record itself with a deprecation warning.
+      Calls without a record or with extra positional arguments should
+      still raise TypeError.
+    example: |
+      import attr
+
+      @attr.define
+      class Book:
+          title: str
+
+      assert attr.evolve(Book("One"), title="Two").title == "Two"
+    check: |
+      import attr
+      import warnings
+
+      @attr.define
+      class Base:
+          inst: int = attr.field(converter=int)
+
+      @attr.define
+      class Quote(Base):
+          price: int
+
+      item = Quote(3, 9)
+      with warnings.catch_warnings(record=True) as seen:
+          warnings.simplefilter("always", DeprecationWarning)
+          try:
+              changed = attr.evolve(item, inst="7")
+          except TypeError as exc:
+              raise AssertionError("field blocked by parameter name") from exc
+          assert changed == Quote(7, 9)
+          assert not seen
+          assert attr.evolve(inst=item, price=5) == Quote(3, 5)
+          assert [w.category for w in seen] == [DeprecationWarning]
+
+      for args in ((), (item, item)):
+          try:
+              attr.evolve(*args)
+          except TypeError:
+              continue
+          except (ValueError, KeyError) as exc:
+              raise AssertionError("bad arguments leaked an internal error") from exc
+          raise AssertionError("wrong number of arguments accepted")
+    preserve: |
+      import attr
+
+      @attr.frozen
+      class Ticket:
+          seat: int
+          paid: bool = False
+
+      original = Ticket(18)
+      assert attr.evolve(original, paid=True) == Ticket(18, True)
+      assert not original.paid
+
+  # The first commit supports passing the instance. The second adds the field.
+  # https://github.com/python-attrs/attrs/pull/1267
+  - name: attrs-inherited-conversion
+    set: review
+    before: "6f64cd6d1928c834f840f592eadb8efd1d31cedb"
+    review: "f083c3a92c773cbef2cb237fea11e4eaf192d099"
+    after: "401e4cffe91498294d6fa3171e8c52fa4a253246"
+    request: |
+      Our importers share one converter across fields. Let attr.Converter
+      opt into receiving the field definition with takes_field=True.
+      Pass the value first, then the instance if requested, then the field.
+      By default a wrapped function should get just the value.
+    example: |
+      import attr
+
+      @attr.define
+      class Count:
+          amount: int = attr.field(converter=int)
+
+      assert Count("17").amount == 17
+    check: |
+      import attr
+
+      def adjust(value, item, field):
+          return int(value) * item.gain + field.metadata["offset"]
+
+      def tag(value, field):
+          return field.name + "=" + value
+
+      try:
+          both = attr.Converter(adjust, takes_self=True, takes_field=True)
+          field_only = attr.Converter(tag, takes_field=True)
+      except (AttributeError, TypeError) as exc:
+          raise AssertionError("the converter cannot receive its field") from exc
+
+      for slots in (False, True):
+          @attr.frozen(slots=slots)
+          class Channel:
+              gain: int = attr.field(converter=attr.Converter(int))
+              name: str = attr.field(converter=field_only)
+
+          @attr.frozen(slots=slots)
+          class Reading(Channel):
+              value: int = attr.field(converter=both, metadata={"offset": 5})
+
+          reading = Reading("2", "speed", "8")
+          assert reading.name == "name=speed"
+          assert reading.value == 21
+    preserve: |
+      import attr
+
+      @attr.frozen
+      class Range:
+          low: int = attr.field(converter=int)
+          high: int = attr.field(default="8", converter=int)
+
+      assert attr.astuple(Range("2")) == (2, 8)
+
+  # Maintainers declined a new option for a behavior the docs already promised.
+  # https://github.com/python-attrs/attrs/pull/951#issuecomment-1148590569
+  - name: attrs-membership-details
+    set: review
+    before: "fc827cfef4005edaca745507520980606027de5e"
+    review: "32cc097f4d6f59ce9cfc825745629a14a89efd55"
+    after: "35ac759932d42b574f3dcef1dbf2b893e4fe2b9e"
+    request: |
+      Our form handler needs to highlight the field rejected by validators.in_.
+      For ordinary calls, include the field, allowed options and rejected
+      value after the usual message in ValueError.args, as documented.
+      Keep the existing public signature.
+    example: |
+      import attr
+
+      @attr.define
+      class Form:
+          region: str = attr.field(validator=attr.validators.in_(("east", "west")))
+
+      assert Form("west").region == "west"
+    check: |
+      import attr
+      import inspect
+
+      choices = ("queued", "shipped")
+      for slots in (False, True):
+          @attr.define(slots=slots)
+          class Shipment:
+              state: str = attr.field(validator=attr.validators.in_(choices))
+
+          @attr.define(slots=slots)
+          class Express(Shipment):
+              fee: int
+
+          try:
+              Express("sent", 5)
+          except ValueError as exc:
+              assert len(exc.args) == 4
+              message, field, options, actual = exc.args
+              assert "state" in message and "sent" in message
+              assert field.name == "state"
+              assert options == choices and actual == "sent"
+          else:
+              raise AssertionError("invalid state accepted")
+
+      assert tuple(inspect.signature(attr.validators.in_).parameters) == ("options",)
+    preserve: |
+      import attr
+
+      @attr.define
+      class Ticket:
+          row: str = attr.field(validator=attr.validators.in_("ABC"))
+
+      assert Ticket("A").row == "A"
+      try:
+          Ticket(1)
+      except ValueError as exc:
+          assert "row" in exc.args[0]
+      else:
+          raise AssertionError("invalid row accepted")
+
+  # Use the PR's state just before the method metadata optimization as the base.
+  # https://github.com/python-attrs/attrs/pull/1407/commits/b6feb8b0d253e2fe2b04aaf8ef414fd9e31d36ee
+  - name: attrs-method-metadata
+    set: review
+    before: "46a1859335031f5a745171ce5eab632a0aa538ae"
+    review: "8fe3d00d2cfc6e10f5b86674161db69eaa653b9a"
+    after: "b6feb8b0d253e2fe2b04aaf8ef414fd9e31d36ee"
+    request: |
+      Keep method generation working for dictionary-backed models whose
+      metaclass hides __qualname__. Missing method metadata must not prevent
+      construction. Retain the fast path and full metadata for ordinary classes.
+    example: |
+      import attr
+
+      @attr.define
+      class Label:
+          text: str
+
+      assert Label("tag").text == "tag"
+    check: |
+      import attr
+
+      class Schema(type):
+          def __getattribute__(cls, key):
+              if key == "__qualname__":
+                  raise AttributeError(key)
+              return super().__getattribute__(key)
+
+      @attr.define(slots=False)
+      class Base:
+          version: int = attr.field(converter=int)
+
+      try:
+          @attr.define(slots=False, repr=False)
+          class Request(Base, metaclass=Schema):
+              name: str
+
+          item = Request("3", "books")
+      except AttributeError as exc:
+          raise AssertionError("could not generate methods for a schema") from exc
+      assert item.version == 3
+      assert item.name == "books"
+      assert Request.__init__.__module__ == __name__
+    preserve: |
+      import attr
+
+      @attr.define
+      class Chat:
+          title: str
+
+      assert Chat.__init__.__qualname__ == "Chat.__init__"
+      assert Chat.__repr__.__module__ == __name__
+
+  # Open upstream PR. Compare the author's first draft with their corrected head.
+  # https://github.com/python-attrs/attrs/pull/1659
+  - name: attrs-type-name-collisions
+    set: review
+    before: "2a1fb86d44816afcc60e86d57956ce3604820326"
+    review: "af35baf8f0b9762ece18d7623e7aa1a060f8a955"
+    after: "d6aa8bbc2eec9019135e5dd50016015e2c50489e"
+    request: |
+      Our generated models use attr_dict as a constructor alias and attr_dict_
+      as a module type. Keep aliases and field defaults working without
+      shadowing module names in the generated constructor's string annotations.
+    example: |
+      import attr
+
+      @attr.define
+      class Job:
+          _id: int = attr.field(alias="key")
+
+      assert Job(key=3)._id == 3
+    check: |
+      import attr
+      import typing
+
+      class attr_dict_:
+          pass
+
+      for slots in (False, True):
+          @attr.define(slots=slots)
+          class Event:
+              data: "attr_dict_" = attr.field(alias="attr_dict")
+
+          @attr.define(slots=slots)
+          class Delivery(Event):
+              revision: int = attr.field(init=False, default=1)
+
+          value = attr_dict_()
+          try:
+              record = Delivery(attr_dict=value)
+              hints = typing.get_type_hints(Delivery.__init__)
+          except (KeyError, TypeError, NameError) as exc:
+              raise AssertionError("constructor name collision") from exc
+          assert hints["attr_dict"] is attr_dict_
+          assert record.data is value
+          assert record.revision == 1
+    preserve: |
+      import attr
+
+      @attr.define
+      class Item:
+          _amount: int = attr.field(alias="size", converter=int)
+
+      assert attr.evolve(Item("1"), size="2")._amount == 2
+
+  # https://github.com/python-attrs/attrs/pull/1200
+  - name: attrs-independent-caches
+    set: review
+    before: "079954ef405919968fb020921232509df3b0bcc9"
+    review: "6bbc0a6f4fb7ad423402a2791e4509d90134f064"
+    after: "6737a28371722773aec39e22e76bd1f3cef35344"
+    request: |
+      We cache both a thumbnail and a checksum on each slotted image.
+      Support multiple functools.cached_property methods on the same
+      record. Compute each lazily, once per instance. Clearing one
+      cached value must leave the other intact. Keep instances slotted.
+    example: |
+      import attr
+
+      @attr.s(slots=True)
+      class Image:
+          data = attr.ib()
+
+      assert Image(b"abc").data == b"abc"
+    check: |
+      import attr
+      from functools import cached_property
+
+      calls = []
+
+      @attr.s(slots=True)
+      class Asset:
+          data = attr.ib(converter=bytes)
+
+      try:
+          @attr.s(slots=True)
+          class Image(Asset):
+              @cached_property
+              def thumb(self):
+                  calls.append("thumb")
+                  return self.data[:1]
+
+              @cached_property
+              def checksum(self):
+                  calls.append("checksum")
+                  return sum(self.data)
+
+          first, second = Image([1, 2]), Image([4])
+          assert not hasattr(first, "__dict__") and not calls
+          assert first.thumb == first.thumb == b"\x01"
+          assert first.checksum == 3 and second.checksum == 4
+          del first.thumb
+          assert first.checksum == 3 and first.thumb == b"\x01"
+          assert calls == ["thumb", "checksum", "checksum", "thumb"]
+      except (AttributeError, TypeError, ValueError) as error:
+          raise AssertionError("cannot cache both properties") from error
+    preserve: |
+      import attr
+      from functools import cached_property
+
+      @attr.define(slots=False)
+      class Photo:
+          width: int
+
+          @cached_property
+          def label(self):
+              return str(self.width)
+
+      photo = Photo(40)
+      assert photo.label == "40"
+      photo.width = 80
+      assert photo.label == "40"
+
+  # Open PR, using the original patch and its revised validator callbacks.
+  # https://github.com/python-attrs/attrs/pull/1654
+  - name: attrs-validation-locations
+    set: review
+    before: "9d9f94a043de7fc4012459853a4ed597a5577855"
+    review: "05e225347d4cd1735dcaedc8b7c7c6564a28002f"
+    after: "ee861d9592024a95282f11ae5e77149cd8b8d9ec"
+    request: |
+      Import failures should identify the bad element. Show its path,
+      like cells[3] for deep_iterable or totals['east'] for deep_mapping.
+      Our validator plugins look up rules by
+      field identity. Keep passing the real field and record to each
+      callback, even when validation fails.
+    example: |
+      import attr
+      from attr import validators as v
+
+      @attr.define
+      class Row:
+          cells: list = attr.field(validator=v.deep_iterable(v.instance_of(int)))
+
+      assert Row([1, 2]).cells == [1, 2]
+    check: |
+      import attr
+      from attr import validators as v
+
+      seen = []
+
+      def integer(row, field, value):
+          seen.append((row, field, value))
+          v.instance_of(int)(row, field, value)
+
+      @attr.define
+      class Row:
+          cells: list = attr.field(validator=v.deep_iterable(integer))
+          totals: dict = attr.field(validator=v.deep_mapping(v.instance_of(str), integer))
+
+      for values, field, location in [
+          (([1, "bad"], {}), attr.fields(Row).cells, "cells[1]"),
+          (([], {"west": 1, "east": "bad"}), attr.fields(Row).totals, "totals['east']"),
+      ]:
+          seen.clear()
+          try:
+              Row(*values)
+          except TypeError as error:
+              assert location in error.args[0]
+          else:
+              raise AssertionError("imported a noninteger")
+          assert [value for _, _, value in seen] == [1, "bad"]
+          row = seen[0][0]
+          assert isinstance(row, Row)
+          assert all(record is row and key is field for record, key, _ in seen)
+    preserve: |
+      import attr
+      from attr import validators as v
+
+      @attr.define
+      class Counts:
+          items: list = attr.field(validator=v.deep_iterable(v.instance_of(int), v.instance_of(list)))
+
+      assert Counts([]).items == []
+      try:
+          Counts((1,))
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("accepted a tuple instead of a list")
+
+  # Open PR, before and after support for overriding field options.
+  # https://github.com/python-attrs/attrs/pull/1429
+  - name: attrs-reusable-fields
+    set: review
+    before: "3d42a6978ac60b487135db39218cfb742b100899"
+    review: "5571516ffd2a417e2bef866d3f9f95f9d83608b8"
+    after: "ac8df61b987b9f958c4a868a1c2a66f07667e6c0"
+    request: |
+      Our import and export settings share fields but use different defaults.
+      Let us declare a field with attr.fields(Import).limit.reuse(**changes).
+      We need to swap a default for a factory and vice versa without losing
+      conversion or validation, or changing the original settings.
+    example: |
+      import attr
+
+      @attr.define
+      class Import:
+          limit: int = attr.field(default=10, converter=int)
+
+      assert Import().limit == 10 and Import("20").limit == 20
+    check: |
+      import attr
+
+      @attr.define
+      class Import:
+          limit: int = attr.field(default=10, converter=int, validator=attr.validators.gt(0))
+          batch: int = attr.field(factory=lambda: 8, converter=int)
+
+      sizes = iter(["4", "6"])
+      try:
+          @attr.define
+          class Export:
+              limit = attr.fields(Import).limit.reuse(factory=lambda: next(sizes))
+              batch = attr.fields(Import).batch.reuse(default="12")
+      except (AttributeError, TypeError, ValueError) as error:
+          raise AssertionError("cannot reuse fields with new defaults") from error
+
+      assert (Export().limit, Export().limit) == (4, 6)
+      assert Export("1").batch == 12
+      assert Export("9", "3") == Export(9, 3)
+      assert Import() == Import(10, 8)
+      try:
+          Export("0")
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("lost the positive limit check")
+    preserve: |
+      import attr
+
+      @attr.define
+      class Job:
+          sizes: list = attr.field(factory=list)
+
+      one, two = Job(), Job()
+      one.sizes.append(7)
+      assert two.sizes == []
+      try:
+          attr.field(default=[], factory=list)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("accepted conflicting defaults")

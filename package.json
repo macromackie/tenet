@@ -1,6 +1,6 @@
 {
   "name": "tenet",
-  "version": "2.9.2",
+  "version": "2.10.0",
   "private": true,
   "description": "Checks a change against the contracts of its codebase, the way a test runner checks code.",
   "license": "MIT",
@@ -10,6 +10,7 @@
   "type": "module",
   "scripts": {
     "check": "bun run site && bun check --no-script && bun lint --no-script && bun fmt --check && bun test --aot --parallel",
+    "verify": "bun run --parallel --no-exit-on-error check tenet",
     "build": "bun workspaces/cli/build.ts",
     "tenet": "bun workspaces/cli/src/cli.ts",
     "evals": "bun workspaces/evals/src/run.ts",

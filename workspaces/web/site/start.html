@@ -8,17 +8,21 @@
 </p>
 <pre><code><span class="command">export</span> <span class="value">OPENROUTER_API_KEY=your-key</span></code></pre>
 <p>
-  In your Git repository, add starter rules to <code>.contracts/</code> or
-  <a href="/contracts">write your own</a>.
+  In your Git repository, <a href="/contracts">write one rule</a> in <code>.contracts/</code>
+  or add starter rules.
 </p>
 <pre><code><span class="command">tenet</span> init</code></pre>
 <p>Add this to <code>AGENTS.md</code> or the instructions your agent reads.</p>
-<pre><code>Use the supplied rules or run `tenet rules &lt;path&gt;`. Tenet reads the full contracts.
-Pick a test that shows the result the caller needs.
-Start `tenet` when the diff is ready. Run remaining tests alongside it.
-Fix related issues together. Check the original case and the reported one.
-Rerun once, or use `tenet reply "&lt;issue and reason&gt;"` for questions or exceptions.
-Finish when the whole diff passes and your tests agree.</code></pre>
+<pre><code>Use the supplied rule titles or run `tenet rules &lt;path&gt;`. Tenet reads the contracts.
+Check what the caller gets. Reuse existing tests. Leave a working diff alone.
+Have one agent run `tenet` on the ready diff while you finish testing it.
+Keep the diff unchanged. Reuse a pass only if the merge base, scope and tree match.
+Read the report, including accepted reasons. Verify uncovered files yourself.
+Exit 2 means no verdict.
+For an issue, check the reported case and the closest case that should still work.
+Fix related issues together and rerun once. To explain or ask, use
+`tenet reply "&lt;issue and reason&gt;"` instead. It checks edits too.
+Finish when the whole diff passes and your tests agree. A reply can clear it.</code></pre>
 <p>
   Install or update the skills separately for
   <a href="https://github.com/macromackie/tenet/blob/main/skills/tenet/SKILL.md">reviewing a diff</a>,
@@ -34,18 +38,18 @@ Finish when the whole diff passes and your tests agree.</code></pre>
   <a href="/contracts#example">mail contract</a>.
 </p>
 <pre class="out"><strong>$ tenet
-</strong><span class="meta"><b class="no">1 open issue</b> · 6 contracts · whole change since main · 1 file · 15s · $0.04 · tree ee5718f
+</strong><span class="meta"><b class="no">1 open issue</b> · 6 contracts · whole change since main@1b96c24 · 1 file · 13s · $0.02 · tree ee5718f
 </span><span>
-</span><span class="no">1. send retries instead of leaving retries to deliver
+</span><span class="no">1. send retries failures that deliver owns
 </span><span class="place">   src/mail/send.ts:2
 </span><span class="code">   &gt; for (let attempt = 1; ; attempt++) {
-</span><span class="prose">   send retries non-OK responses before reporting failure, even though deliver owns retries. If
-   every response is HTTP 503, a direct send makes three POSTs, and deliver calls send three times
-   for a total of nine POSTs instead of three.
-</span><span class="prose">   <b class="ok">Done when:</b> Each call to send makes one POST, resolves on an OK response, and rejects on a non-OK
-   response or a fetch rejection. On every job, deliver stops at the first success or reports
-   persistent failure after three POSTs.
-</span><span class="meta">   only-the-queue-retries · every-file-has-a-home · one-way-to-do-each-job · no-option-without-a-caller
+</span><span class="prose">   On HTTP 503, send retries the POST before reporting failure to deliver, so three queue attempts
+   can make nine POSTs instead of three. Changing deliver’s retry limit alone would leave direct
+   send calls retrying; rejected fetches already propagate without a sender retry.
+</span><span class="prose">   <b class="ok">Done when:</b> Each send call makes one POST, returns on success, and rejects on a non-OK response
+   or a rejected fetch. Persistent failure through deliver makes exactly three POSTs. A failure
+   followed by success makes exactly two POSTs, and the next job starts with its own retry budget.
+</span><span class="meta">   only-the-queue-retries · one-way-to-do-each-job
 </span><span>
 </span><span>After editing, run tenet.
 </span><span>For a question or exception, <b class="code">tenet reply "1 ..."</b> also checks your edits.
@@ -58,15 +62,15 @@ Finish when the whole diff passes and your tests agree.</code></pre>
 </p>
 <pre class="out"><strong>$ tenet reply "I removed the loop. Where do failed jobs retry now?"
 </strong><span>
-</span><span class="answer">Failed jobs retry in <b class="code">`deliver()`</b> (<b class="place">`src/queue/worker.ts:3–9`</b>), as required by the queue-only
-retry rule. <b class="code">`send()`</b> makes one POST per call and rejects on a non-OK response or fetch error;
-<b class="code">`deliver()`</b> stops on success or rethrows the third failure.
-</span><span class="meta"><b class="ok">Issue 1 fixed · ✓ All 6 contracts passed</b> · whole change since main · 1 file · 8s · $0.01 · tree f7426c0
+</span><span class="answer">Failed jobs retry in <b class="code">`deliver()`</b> in <b class="place">`src/queue/worker.ts:3–11`</b>: it catches errors from <b class="code">`send()`</b>
+and rethrows on the third failed attempt. The contracts require the queue alone to own retries;
+<b class="code">`send()`</b> now makes one POST and lets failures propagate.
+</span><span class="meta"><b class="ok">Issue 1 fixed · ✓ All 6 contracts passed</b> · whole change since main@1b96c24 · 1 file · 6s · $0.01 · tree f7426c0
 </span></pre>
 <h2 id="other">Other install options</h2>
 <p>Install the latest release in <code>~/.local/bin</code> with curl.</p>
 <pre><code><span class="command">curl</span> <span class="option">-fsSL</span> https://tenet-contracts.com/install.sh | sh</code></pre>
 <p>
-  To pin a release, use <code>mise use -g github:macromackie/tenet@2.9.2</code>. Omit <code>-g</code>
+  To pin a release, use <code>mise use -g github:macromackie/tenet@2.10.0</code>. Omit <code>-g</code>
   to pin it for this repository. By default, mise skips releases less than a day old.
 </p>

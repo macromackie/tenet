@@ -12,7 +12,8 @@ owns the simulated authors, tasks, answer keys and scoring. None ship in the CLI
 
 ## A contract
 
-Write one rule per Markdown file in `.contracts/`. The title states the rule.
+Write each rule in a Markdown file directly inside the repository or package's
+`.contracts/` directory. The title states the rule.
 For example, `jobs/.contracts/attempts.md` has the ID `jobs/attempts`.
 `tenet rules <path>` lists titles and file paths relative to the current
 directory. Open the file for the full rule. `tenet eval` accepts its ID or path.
@@ -85,7 +86,8 @@ demonstrate how Tenet handles a failure. It cannot approve an author's change.
    The author sees the summary in place of the individual reports. Keep each
    distinct input, actual result and required outcome, including differences
    between callers that the fix must preserve.
-7. **Report.** Start with the result, scope and tree. Show the current problem and “Done when”
+7. **Report.** Start with the result, scope and tree. For diffs, show the resolved comparison commit
+   beside the base name. Show the current problem and “Done when”
    together. List exceptions so the person merging can see what was accepted. Rerun Tenet
    after editing. Each time it prints a report it saves the full list in `.tenet/issues.txt`
    if space runs out, or removes the file if the list fits. If a run stops before reporting,
@@ -175,8 +177,8 @@ review. [Measured review times](evidence.md#where-did-the-time-go) include these
   with `:` matched. Lines marked with `=` give context. Git uses extended regular expressions
   for ordinary patterns. For shorthand like `\b`, it uses Perl-compatible expressions. If Git
   lacks that support, the search reports a failure and suggests a plain name.
-- The models are chosen for speed. Haiku reviews small changes. Above about 40,000 tokens Haiku slows down and misses more, so Ember
-  takes over. The [evals](../workspaces/evals/README.md) have the numbers. Ember runs at Google, which starts to answer in half the time that Meta
+- Haiku reviews changes until the shared part of a question exceeds 150,000 characters. Then Ember
+  takes over. Actual token counts vary with the text and include the individual assignment. Ember runs at Google, which starts to answer in half the time that Meta
   needs. OpenRouter passes over a host that cannot write as much as a question allows, and does not say so, so every question allows
   32,000 tokens and not the most that the model can write.
 - Reuse a review only for the same comparison tree, working tree, selected changes, contract, assignment,

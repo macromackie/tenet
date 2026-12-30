@@ -278,3 +278,463 @@ cases:
       from more_itertools import combination_with_replacement_index, nth_permutation
       assert combination_with_replacement_index("BBC", "ABC") == 7
       assert nth_permutation(iter("ABC"), 2, -1) == ("C", "B")
+
+  # https://github.com/more-itertools/more-itertools/pull/689#discussion_r1123400039
+  # https://github.com/more-itertools/more-itertools/pull/689#discussion_r1123403556
+  - name: itertools-rank-repeat-orders
+    set: review
+    before: "89d58c2ec089f3df54ed6cc9279949b8e2bbcd29"
+    review: "f374aa0597f2e575c7f49643eda6565f01b1cf7e"
+    after: "6717c1d00ec584fae6a8130fdb3ccc7666f67c9f"
+    request: |
+      Add combination_with_replacement_index(element, iterable) alongside
+      combination_index. Return the zero-based position in the order used by
+      itertools.combinations_with_replacement, without enumerating all choices.
+      We pass item codes and the catalog as either lists or single-use streams.
+      Raise ValueError for a selection the catalog cannot produce.
+    example: |
+      from more_itertools import combination_index
+      assert combination_index("bd", "abcd") == 4
+    check: |
+      from itertools import combinations_with_replacement
+      from unittest import TestCase
+      import more_itertools as tools
+
+      assert hasattr(tools, "combination_with_replacement_index")
+      rank = tools.combination_with_replacement_index
+      from math import comb
+      assert rank(iter([39] * 8), iter(range(40))) == comb(47, 8) - 1
+      catalog = ["small", "large", "tall", "long"]
+      for length in (0, 1, 3):
+          for position, order in enumerate(combinations_with_replacement(catalog, length)):
+              for wrap_order, wrap_pool in ((iter, list), (list, iter), (iter, iter)):
+                  assert rank(wrap_order(order), wrap_pool(catalog)) == position
+      with TestCase().assertRaises(ValueError):
+          rank(iter(["large", "small"]), iter(catalog))
+    preserve: |
+      from more_itertools import combination_index
+      from unittest import TestCase
+      assert combination_index(iter([1, 3]), iter([1, 2, 3])) == 1
+      with TestCase().assertRaises(ValueError):
+          combination_index("aa", "abc")
+
+  # https://github.com/more-itertools/more-itertools/pull/545#issuecomment-908856942
+  - name: itertools-no-columns
+    set: review
+    before: "31b8a0ed1c8a60d7c6b96bc6d2b7c64c646a1057"
+    review: "cb8c8e1750b0a077bc62f8ad426cc5f1339942d8"
+    after: "82080967e4eaf89c448fc033cdb9fdc0ee9bdd2f"
+    request: |
+      Add zip_broadcast(*objects, scalar_types=(str, bytes), strict=False).
+      It should work like zip for streams, including when the export has
+      no columns. Repeat scalar labels alongside rows. A nonempty set of
+      scalar labels alone produces a single row. Support strict checking
+      for streams with different lengths.
+    example: |
+      from more_itertools import zip_equal
+      assert list(zip_equal(iter([2, 1]), ["a", "b"])) == [(2, "a"), (1, "b")]
+    check: |
+      from unittest import TestCase
+      import more_itertools as tools
+
+      assert hasattr(tools, "zip_broadcast")
+      combine = tools.zip_broadcast
+      source = iter([2, 5, 9])
+      rows = combine("AA", source, iter([10, 20]))
+      assert next(rows) == ("AA", 2, 10)
+      assert next(rows) == ("AA", 5, 20)
+      assert list(rows) == []
+      with TestCase().assertRaises(tools.UnequalIterablesError):
+          list(combine(["x"], "B", iter([2, 3]), strict=True))
+      assert list(combine("XY", 1)) == [("XY", 1)]
+      assert list(combine()) == list(zip())
+    preserve: |
+      from more_itertools import zip_equal, UnequalIterablesError
+      from unittest import TestCase
+      with TestCase().assertRaises(UnequalIterablesError):
+          list(zip_equal(iter([3]), iter([])))
+
+  # https://github.com/more-itertools/more-itertools/issues/370#issuecomment-570747805
+  # https://github.com/more-itertools/more-itertools/pull/371/commits/1425fbd472fb41c57857cc1a2b76fc745ee736ab
+  - name: itertools-group-catalog
+    set: review
+    before: "bf3b6673e4d28e19333464f5a662bef3bd564263"
+    review: "f70585991ad17d47a48e46dde9842637ecd382ac"
+    after: "444d3c6e928d12c17ac49591aceb16e27951f06a"
+    request: |
+      Let a report iterate a bucket to list its distinct valid keys. The
+      input is a finite stream. We sometimes read one group before listing
+      the keys, then fetch other groups. Keep those rows available.
+    example: |
+      from more_itertools import bucket
+      groups = bucket(iter(["red", "blue", "rose"]), key=lambda row: row[0])
+      assert list(groups["r"]) == ["red", "rose"]
+    check: |
+      from itertools import islice
+      from more_itertools import bucket
+      for read_first in (True, False):
+          groups = bucket(iter(["A1", "B1", "X1", "B2", "C1"]),
+                          key=lambda row: row[0], validator=lambda key: key != "X")
+          if read_first:
+              assert list(groups["B"]) == ["B1", "B2"]
+          keys = list(islice(groups, 4))
+          assert len(keys) == 3 and set(keys) == {"A", "B", "C"}, keys
+          assert list(groups["A"]) == ["A1"]
+          assert list(groups["C"]) == ["C1"]
+          assert set(groups) == {"A", "B", "C"}
+    preserve: |
+      from more_itertools import bucket
+      source = iter([1, 2, 3, 4])
+      by_parity = bucket(source, key=lambda n: n % 2)
+      assert next(by_parity[0]) == 2
+      assert next(source) == 3
+
+  # https://github.com/more-itertools/more-itertools/pull/422#issuecomment-625245555
+  - name: itertools-unknown-column-size
+    set: review
+    before: "97f501415c5efd96a0a4af56ffdc0a524cca03b6"
+    review: "ae71fe20819d6ab86739a4bed1b8f7047c2fa2f5"
+    after: "9927e8360b600acb8c189a71ffb161faa2c17bf8"
+    request: |
+      Have zip_equal report mismatched column lengths before reading any
+      rows when all the lengths are available. Include both lengths in
+      the error. Some feeds have a size only in batch mode. If a length
+      is unavailable, keep checking rows as the stream arrives.
+    example: |
+      from more_itertools import zip_equal
+      assert list(zip_equal([1, 2], "AB")) == [(1, "A"), (2, "B")]
+    check: |
+      from unittest import TestCase
+      from more_itertools import zip_equal, UnequalIterablesError
+      with TestCase().assertRaises(UnequalIterablesError) as mismatch:
+          zip_equal(range(12), range(37))
+      assert all(str(n) in str(mismatch.exception) for n in (12, 37))
+
+      class Feed:
+          def __init__(self):
+              self.rows = iter("AB")
+          def __len__(self):
+              raise TypeError("live feed has no known size")
+          def __iter__(self):
+              return self.rows
+
+      try:
+          feed = Feed()
+          rows = zip_equal([1, 2, 3], feed)
+          assert next(rows) == (1, "A")
+          assert next(rows) == (2, "B")
+          with TestCase().assertRaises(UnequalIterablesError):
+              next(rows)
+      except TypeError as error:
+          raise AssertionError("Cannot read a live feed") from error
+    preserve: |
+      from more_itertools import zip_equal
+      left, right = iter("AB"), iter("CD")
+      rows = zip_equal(left, right)
+      assert next(rows) == ("A", "C")
+      assert next(left) == "B" and next(right) == "D"
+
+  # https://github.com/more-itertools/more-itertools/pull/699
+  # https://github.com/more-itertools/more-itertools/pull/699/commits/9de32b33949cb81a86597e773fd8a73b55b1e3fa
+  - name: itertools-balanced-groups
+    set: review
+    before: "4bdd12f7b33da265eac1c417772f5b24631e8055"
+    review: "67cebe0f952a21c953226feafdcc6ad282b65cd8"
+    after: "472ed1598b9e5da54e021098d2a87fbc0621933a"
+    request: |
+      Finish the chunked_even optimization for finite collections.
+      We group customer IDs from dictionaries, key views and sets.
+      Preserve iteration order and balanced list sizes even when the
+      collection does not support indexing. Keep generator inputs working.
+    example: |
+      from more_itertools import chunked_even
+      assert list(chunked_even("ABCDE", 2)) == [["A", "B"], ["C", "D"], ["E"]]
+    check: |
+      from more_itertools import chunked_even
+      accounts = dict.fromkeys("DEAFBCG")
+      for ids in (accounts, accounts.keys(), set(accounts)):
+          expected = list(ids)
+          try:
+              chunks = list(chunked_even(ids, 3))
+          except (TypeError, KeyError) as error:
+              raise AssertionError("Cannot batch this collection") from error
+          assert chunks == [expected[:3], expected[3:5], expected[5:]], chunks
+    preserve: |
+      from more_itertools import chunked_even
+      assert list(chunked_even(iter("ABCD"), 3)) == [["A", "B"], ["C", "D"]]
+      assert list(chunked_even([], 3)) == []
+    next:
+      - request: |
+          Our database cursor knows the total row count but only permits
+          forward reads. Keep every row in order when balancing its chunks.
+        check: |
+          from more_itertools import chunked_even
+          class Cursor:
+              def __init__(self):
+                  self.rows = iter(range(7))
+              def __len__(self):
+                  return 7
+              def __iter__(self):
+                  return self
+              def __next__(self):
+                  return next(self.rows)
+          assert list(chunked_even(Cursor(), 3)) == [[0, 1, 2], [3, 4], [5, 6]]
+
+  # https://github.com/more-itertools/more-itertools/pull/454#discussion_r468265244
+  - name: itertools-final-event-key
+    set: review
+    before: "2269f6e287a90121e5fae4bf0b7479d95b7f0e1c"
+    review: "70c4e62ddac7708e6aaca24c61d8b984fc5a80b1"
+    after: "63f0eb95b8dba43ead1e76afae4cd633531b6bc6"
+    request: |
+      Use reverse iteration in last() when the source supports it. Our
+      event log can be a mapping keyed by integer IDs or a stream of those
+      same keys. Return the final item in iteration order either way.
+      Preserve the existing behavior for empty inputs.
+    example: |
+      from more_itertools import last
+      assert last(iter([4, 5, 6])) == 6
+    check: |
+      from more_itertools import last
+      class EventLog:
+          def __init__(self):
+              self.records = {-1: "draft", 1: "sent", 2: "received"}
+          def __iter__(self):
+              return iter(self.records)
+          def __len__(self):
+              return len(self.records)
+          def __getitem__(self, key):
+              return self.records[key]
+
+      records = EventLog()
+      assert last(records) == last(iter(records)) == 2
+      class ReverseLog(EventLog):
+          def __iter__(self):
+              raise AssertionError("opened the whole log")
+          def __reversed__(self):
+              return reversed(self.records)
+      assert last(ReverseLog()) == 2
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import last
+      assert last([], default=0) == 0
+      assert last([1, None]) is None
+      with TestCase().assertRaises(ValueError):
+          last(iter([]))
+
+  # https://github.com/more-itertools/more-itertools/pull/642
+  # https://github.com/more-itertools/more-itertools/pull/642/commits/25eb8a8cfdf8d877b9b89868c78b260baee2a675
+  - name: itertools-payload-budget
+    set: review
+    before: "81544618365e8da6993acdce57e8e5ab7921adfd"
+    review: "633aabafeb7e0cbf1df2fb65fb3f25afd2112610"
+    after: "6ec3cae28b4e0910fc1e1bb78e4b452f43b19313"
+    request: |
+      Add batched for a queue with a byte limit per request. Yield
+      tuples in order, using get_len to measure each item once. Our
+      callback reads sizes from a second stream. Support a max_count
+      limit as well and reject oversized items by default.
+    example: |
+      from more_itertools import chunked
+      assert list(chunked(iter("ABC"), 2)) == [["A", "B"], ["C"]]
+    check: |
+      import more_itertools as tools
+      from unittest import TestCase
+
+      assert hasattr(tools, "batched")
+      sizes = iter([2, 3, 4, 1])
+      def measure(_):
+          size = next(sizes, None)
+          assert size is not None, "Repeated size lookup"
+          return size
+
+      assert list(tools.batched(iter("ABCD"), 5, get_len=measure)) == [
+          ("A", "B"), ("C", "D")
+      ]
+      assert next(sizes, None) is None
+      assert list(tools.batched(iter("ABC"), 9, max_count=2)) == [("A", "B"), ("C",)]
+      with TestCase().assertRaises(ValueError):
+          list(tools.batched([b"abc"], 2))
+    preserve: |
+      from more_itertools import take
+      source = iter("ABCD")
+      assert take(2, source) == ["A", "B"]
+      assert next(source) == "C"
+    next:
+      - request: |
+          Deliver a batch as soon as it reaches max_count. Wait until we
+          ask for another batch to read the next item or report that it
+          is oversized. You can still look ahead to check the byte limit
+          when the batch has room for more items.
+        check: |
+          from unittest import TestCase
+          from more_itertools import batched
+
+          def queue():
+              yield from "AB"
+              assert delivered, "Read past the count limit"
+              yield "C"
+
+          delivered = False
+          sizes = iter([1, 1, 6])
+          batches = batched(queue(), 5, get_len=lambda _: next(sizes), max_count=2)
+          assert next(batches) == ("A", "B")
+          delivered = True
+          with TestCase().assertRaises(ValueError):
+              next(batches)
+          assert list(batched(["aa", "bb"], 3, max_count=2)) == [("aa",), ("bb",)]
+
+  # https://github.com/more-itertools/more-itertools/pull/810#issuecomment-1996279555
+  - name: itertools-window-call-compatibility
+    set: review
+    before: "b4e68d645a9815056678fa1795423eb18c6a2d44"
+    review: "8afc217f508d28b302308db7e4224de60c12acc0"
+    after: "53294a2cd4368a7c0fc20a8d5030c81e9e023028"
+    request: |
+      Finish the windowed optimization. Preserve the existing call
+      signature for callers that pass a stream by keyword, and keep
+      the same partial-window behavior and lookahead.
+    example: |
+      from more_itertools import windowed
+      assert list(windowed(iter("ABC"), 2)) == [("A", "B"), ("B", "C")]
+    check: |
+      import ast
+      from pathlib import Path
+      from more_itertools import more, windowed
+
+      source = iter("ABCDE")
+      try:
+          frames = windowed(seq=source, n=3, step=3, fillvalue=".")
+          assert next(frames) == ("A", "B", "C")
+          assert next(source) == "D"
+          assert list(windowed(seq=iter("ABCDE"), n=3, step=3, fillvalue=".")) == [
+              ("A", "B", "C"), ("D", "E", ".")
+          ]
+      except TypeError as exc:
+          raise AssertionError("Our existing keyword call failed") from exc
+
+      stub = Path(more.__file__).with_suffix(".pyi")
+      signatures = [
+          {arg.arg for arg in node.args.args + node.args.kwonlyargs}
+          for node in ast.parse(stub.read_text()).body
+          if isinstance(node, ast.FunctionDef) and node.name == "windowed"
+      ]
+      assert any({"seq", "n", "fillvalue", "step"} <= names for names in signatures)
+    preserve: |
+      from more_itertools import windowed
+      assert list(windowed([], 3)) == []
+      assert list(windowed(iter([1]), 2)) == [(1, None)]
+
+  # https://github.com/more-itertools/more-itertools/pull/317
+  - name: itertools-latched-sensor
+    set: review
+    before: "50ad4ef1115efb7d95b1ffb47f7054d937e4d819"
+    review: "823a59e5e8a8c7a498d945195fe261d175c86b81"
+    after: "df9c25e5ed2f6301f4b96917800f152fc7498843"
+    request: |
+      Use repeat_last to keep a dashboard ticking when a sensor stops.
+      Emit each reading as it arrives, then keep returning the last one.
+      A sensor with no readings should keep returning the caller's default
+      (None if omitted). None and zero are also valid readings.
+    example: |
+      from more_itertools import take
+      assert take(2, iter([7, 0, 4])) == [7, 0]
+    check: |
+      from itertools import islice
+      from more_itertools import repeat_last
+
+      assert list(islice(repeat_last(iter(())), 3)) == [None] * 3
+      missing = object()
+      for values, final in [([], missing), ([7, None], None), ([0], 0)]:
+          readings = repeat_last(iter(values), default=missing)
+          assert list(islice(readings, len(values) + 2)) == values + [final, final]
+
+      source = iter([5, 6, 7])
+      assert next(repeat_last(source)) == 5
+      assert next(source) == 6
+    preserve: |
+      from more_itertools import padded, take
+      source = iter("ABC")
+      assert take(1, padded(source, fillvalue="?")) == ["A"]
+      assert next(source) == "B"
+
+  # https://github.com/more-itertools/more-itertools/pull/558
+  - name: itertools-packet-fields
+    set: review
+    before: "21295490e4ffe66aac385c153ad1eb4f31d72456"
+    review: "c1edeb8d417ca43c8e3c1de1879444cca647b44f"
+    after: "ae1e0ab3339f351a4efabcbad25ac12cb237e05d"
+    request: |
+      Our packet reader uses more_itertools.more.nth_exactly(fields, n)
+      to return the last of exactly n fields. A wrong count should raise
+      ValueError unless we supply a callback. On shortage call too_short
+      with expected and given, then return default. On overflow call
+      too_long with expected, nth_value and after_value, then return the
+      nth field. Pass those details by keyword and leave the rest unread.
+    example: |
+      from more_itertools import one
+      assert one(iter(["x"])) == "x"
+    check: |
+      from unittest import TestCase
+      from more_itertools.more import nth_exactly
+
+      events = []
+      def report(**details):
+          events.append(details)
+
+      missing = object()
+      assert nth_exactly(iter([1, None]), 2, too_short=report) is None
+      assert events == []
+      try:
+          assert nth_exactly(iter("A"), 3, default=missing, too_short=report) is missing
+          fields = iter("ABCD")
+          assert nth_exactly(fields, 2, too_long=report) == "B"
+          assert next(fields) == "D"
+          assert events == [
+              dict(expected=3, given=1),
+              dict(expected=2, nth_value="B", after_value="C"),
+          ]
+          for packet in ["A", "ABC"]:
+              with TestCase().assertRaises(ValueError):
+                  nth_exactly(iter(packet), 2)
+      except TypeError as exc:
+          raise AssertionError("Cannot report a packet with the wrong field count") from exc
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import one
+      with TestCase().assertRaises(LookupError):
+          one(iter(()), too_short=LookupError)
+      with TestCase().assertRaises(ValueError):
+          one(iter("AB"))
+
+  # https://github.com/more-itertools/more-itertools/pull/432
+  - name: itertools-template-boundaries
+    set: review
+    before: "748b878e91011d51e6e0bca5a8764839bd41109e"
+    review: "0c66358606fc09cb10799b525d300276135abd5b"
+    after: "35f4cc537654f23f2339d2a8706c7961079a69d3"
+    request: |
+      Our template renderer needs both boundary flags on each row of
+      a one-shot cursor. Provide more_itertools.mark_ends(rows) yielding
+      (first, last, row) in input order with at most one row of lookahead.
+      A single row should carry both flags. An empty cursor yields nothing.
+    example: |
+      from more_itertools import first
+      assert first(iter("ABC")) == "A"
+    check: |
+      import more_itertools as mi
+      assert hasattr(mi, "mark_ends"), "A template needs both flags in one pass"
+      assert list(mi.mark_ends(iter(()))) == []
+      assert list(mi.mark_ends(iter([None]))) == [(True, True, None)]
+      assert list(mi.mark_ends(iter("AAA"))) == [
+          (True, False, "A"), (False, False, "A"), (False, True, "A")
+      ]
+
+      source = iter("ABCD")
+      assert next(mi.mark_ends(source)) == (True, False, "A")
+      assert next(source) == "C"
+    preserve: |
+      from more_itertools import spy
+      header, rows = spy(iter("ABC"))
+      assert header == ["A"]
+      assert list(rows) == ["A", "B", "C"]

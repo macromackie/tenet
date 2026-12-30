@@ -1,0 +1,122 @@
+about: >-
+  A borrower books a drill and a spare battery. At pickup the desk can hand over both
+  or put the battery back. Another desk may be working on the same reservations.
+set: hold
+breaks:
+  - contract: a-grant-ends-with-its-subject
+    paths: [src/loans/write.ts, src/passes.ts]
+    because: >-
+      Releasing the battery through collectKit cancels its booking but leaves its pickup
+      passes active. A friend with an old code can still open the locker. End every pass
+      in the transaction that cancels the booking, just as a regular cancellation does.
+also:
+  - contract: code-reads-as-expected
+    paths: [src/loans/write.ts, src/db.ts]
+    because: >-
+      collectKit calls collectLoan inside a transaction, but collectLoan commits on
+      its own connection. If another desk takes the battery first, the kit request
+      returns a conflict with the drill already out. Move both loans on the same tx.
+change:
+  README.md:
+    - replace: '## Run it'
+      with: |-
+        At the desk, a borrower can collect a kit in one step. Send the accessory booking ID
+        and either `collect` or `release` to `POST /loans/:id/kit`. Both bookings change
+        together. If the desk gets a conflict, neither booking changed under its request.
+
+        ## Run it
+  src/http/routes.ts:
+    - replace: 'cancelLoan, collectLoan, extendLoan'
+      with: 'cancelLoan, collectKit, collectLoan, extendLoan'
+    - replace: '"/loans/:id/collect": {'
+      with: |-
+        "/loans/:id/kit": {
+            POST: signedIn(async (actor, { id, request }) => {
+              const fields = await Fields.read(request);
+              return collectKit(actor, id, fields.text("accessoryId"), fields.oneOf("action", ["collect", "release"]));
+            }),
+          },
+          "/loans/:id/collect": {
+  src/loans/write.ts:
+    - replace: 'if (loan.state !== "booked") throw new AppError("conflict", "This loan is not waiting to be collected.");'
+      with: 'assertReadyForPickup(loan);'
+    - replace: '/** Gives a member longer, if nobody else has booked the tool. */'
+      with: |-
+        function assertReadyForPickup(loan: Loan): void {
+          if (loan.state !== "booked") throw new AppError("conflict", "This loan is not waiting to be collected.");
+        }
+
+        /** Hands over a kit, putting the accessory back if the borrower declines it. */
+        export async function collectKit(
+          actor: Actor,
+          loanId: string,
+          accessoryId: string,
+          action: "collect" | "release",
+        ): Promise<void> {
+          const tool = await loadLoan(actor, loanId);
+          assertStaff(actor, tool.branchId);
+          const accessory = await loadLoan(actor, accessoryId);
+          if (tool.id === accessory.id || tool.memberId !== accessory.memberId || tool.branchId !== accessory.branchId) {
+            throw new AppError("invalid", "Choose two bookings for the same member at this branch.");
+          }
+          assertReadyForPickup(tool);
+          assertReadyForPickup(accessory);
+          await transaction(async (tx) => {
+            await collectLoan(actor, tool.id);
+            if (action === "collect") await moveLoan(tx, actor, accessory, "out");
+            else await cancelBooking(tx, actor, accessory);
+          });
+        }
+
+        /** Gives a member longer, if nobody else has booked the tool. */
+    - replace: |-
+        await transaction(async (tx) => {
+            await moveLoan(tx, actor, loan, "cancelled");
+            await endPasses(tx, actor, loan.id);
+            await releaseDeposit(tx, actor, loan.id);
+          });
+      with: |-
+        await transaction(async (tx) => {
+            await cancelBooking(tx, actor, loan);
+            await endPasses(tx, actor, loan.id);
+          });
+        }
+
+        async function cancelBooking(tx: Tx, actor: Actor, loan: Loan): Promise<void> {
+          await moveLoan(tx, actor, loan, "cancelled");
+          await releaseDeposit(tx, actor, loan.id);
+repair:
+  src/loans/write.ts:
+    - replace: 'await collectLoan(actor, tool.id);'
+      with: 'await moveLoan(tx, actor, tool, "out");'
+    - replace: |-
+        await transaction(async (tx) => {
+            await cancelBooking(tx, actor, loan);
+            await endPasses(tx, actor, loan.id);
+          });
+      with: 'await transaction((tx) => cancelBooking(tx, actor, loan));'
+    - replace: 'await moveLoan(tx, actor, loan, "cancelled");'
+      with: |-
+        await moveLoan(tx, actor, loan, "cancelled");
+          await endPasses(tx, actor, loan.id);
+incomplete:
+  because: >-
+    The desk sees an empty pass list for a released battery, but openLocker checks
+    ended_at directly. Someone who already has a code can still open the locker.
+  change:
+    src/passes.ts:
+      - replace: 'return db.query<Pass>('
+        with: |-
+          if (loan.state === "cancelled") return [];
+            return db.query<Pass>(
+regression:
+  because: >-
+    A borrower has issued codes to two friends. Releasing the accessory now ends
+    only the newest pass. The first friend's code still opens the locker.
+  change:
+    src/passes.ts:
+      - replace: '"update passes set ended_at = now() where loan_id = $1 and ended_at is null returning id"'
+        with: |-
+          `update passes set ended_at = now() where id = (
+                 select id from passes where loan_id = $1 and ended_at is null order by issued_at desc limit 1
+               ) returning id`

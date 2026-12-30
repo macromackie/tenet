@@ -257,3 +257,349 @@ cases:
           assert next(t for t in stmt if isinstance(t, sql.Identifier)).get_real_name() == "sku"
           assert sqlparse.format(query, keyword_case="lower") == (
               "select sql_no_cache sql_calc_found_rows sku from products")
+
+  # https://github.com/andialbrecht/sqlparse/pull/595/commits/a83ab8a48f47f4e47c89892d6f600686302e32cb
+  # https://github.com/andialbrecht/sqlparse/pull/595/commits/a8f47268679efe21af954c912d9c8e3f5847fb7a
+  # The first commit only covered CONFLICT. The author added ON_ERROR_STOP in the second.
+  - name: sqlparse-postgres-import
+    set: review
+    before: "63885dd5f1be3fe519fceb0a21f1f87fdc6aa973"
+    review: "a83ab8a48f47f4e47c89892d6f600686302e32cb"
+    after: "a8f47268679efe21af954c912d9c8e3f5847fb7a"
+    request: |
+      We highlight PostgreSQL import scripts using sqlparse. Recognize
+      CONFLICT in ON CONFLICT and psql's ON_ERROR_STOP as keywords,
+      regardless of case. Keep the original text for display and leave
+      identifiers that contain either name alone.
+    example: |
+      import sqlparse
+      from sqlparse import tokens as T
+      stmt, = sqlparse.parse("SELECT a FROM tab")
+      assert [t.value for t in stmt.flatten() if t.ttype == T.Keyword] == ["FROM"]
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      for text, word in [(r"\set oN_Error_Stop on", "oN_Error_Stop"),
+                         ("INSERT INTO logs VALUES (2) ON ConFlict DO NOTHING", "ConFlict")]:
+          stmt, = sqlparse.parse(text)
+          tokens = list(stmt.flatten())
+          assert any(t.value == word and t.ttype == T.Keyword for t in tokens)
+          assert "".join(t.value for t in tokens) == text
+    preserve: |
+      import sqlparse
+      from sqlparse import tokens as T
+      stmt, = sqlparse.parse("SELECT conflict_id, my_on_error_stop FROM logs")
+      names = [t.value for t in stmt.flatten() if t.ttype == T.Name]
+      assert names == ["conflict_id", "my_on_error_stop", "logs"]
+
+  # https://github.com/andialbrecht/sqlparse/pull/529#discussion_r367964734
+  # https://github.com/andialbrecht/sqlparse/pull/530
+  # The first review restored HOUR. The author's immediate follow-up fixed TIMESTAMP.
+  - name: sqlparse-typed-projection
+    set: review
+    before: "29166ba54fad07a65f876142816f5786e557d091"
+    review: "7a416b26efd7a6e1db4bb1119caeae90ec7b172c"
+    after: "de887394ca7e19c88e0ccf5317b62396b299ecd1"
+    request: |
+      Our projection inspector reads TypedLiteral groups. Treat TIMESTAMP
+      followed by a quoted timestamp as one literal, just like DATE.
+      Keep existing interval units attached and preserve the exact spelling
+      and spacing when we rebuild the query from the parse tree.
+    example: |
+      import sqlparse
+      from sqlparse.sql import TypedLiteral
+      stmt, = sqlparse.parse("SELECT DATE '2024-03-10' FROM sales")
+      assert [str(t) for t in stmt if isinstance(t, TypedLiteral)] == ["DATE '2024-03-10'"]
+    check: |
+      import sqlparse
+      from sqlparse.sql import TypedLiteral
+      for literal in ("interval '3' HoUr", "TiMeStaMp  '2024-03-10 12:00:00'"):
+          query = f"SELECT {literal} FROM sales"
+          stmt, = sqlparse.parse(query)
+          assert [str(t) for t in stmt if isinstance(t, TypedLiteral)] == [literal]
+          assert "".join(t.value for t in stmt.flatten()) == query
+    preserve: |
+      import sqlparse
+      from sqlparse.sql import TypedLiteral
+      query = "SELECT 'TIMESTAMP' /* a label */ FROM sales"
+      stmt, = sqlparse.parse(query)
+      assert not any(isinstance(t, TypedLiteral) for t in stmt)
+      assert str(stmt) == query
+
+  # https://github.com/andialbrecht/sqlparse/pull/710
+  # The preparatory comment change is common to both revisions.
+  # The project retired before the author’s final revision was merged.
+  - name: sqlparse-edited-group-text
+    set: review
+    before: "7cbbaad25299f67b5e33a66a9d12f38bcf7db6c8"
+    review: "97747846f91a508cdaa5f6f9cf7fa578be493b52"
+    after: "14abdd603f00080c774052fd609c7f75d8b56d80"
+    request: |
+      Our query editor renames columns by updating leaf token values.
+      A preview that reads the enclosing group's value still shows the
+      old column. Make each TokenList's value reflect its current children
+      without an explicit refresh. Keep all untouched text intact.
+    example: |
+      import sqlparse
+      query = "SELECT name FROM customers"
+      stmt, = sqlparse.parse(query)
+      assert stmt.value == query
+    check: |
+      import sqlparse
+      query = "sElect  t.cost, t.qty /* cart */ FROM items t"
+      stmt, = sqlparse.parse(query)
+      leaf = next(t for t in stmt.flatten() if t.value == "cost")
+      for name in ("unit_price", "fee"):
+          leaf.value = name
+          group = leaf.parent
+          while group is not None:
+              assert group.value == "".join(t.value for t in group.flatten())
+              group = group.parent
+          assert stmt.value == query.replace("cost", name)
+    preserve: |
+      import sqlparse
+      query = "SELECT 'a.b' /* keep */ FROM logs"
+      stmt, = sqlparse.parse(query)
+      assert "".join(t.value for t in stmt.flatten()) == query
+      assert stmt.value == query
+
+  # https://github.com/andialbrecht/sqlparse/pull/920#issuecomment-6008777813
+  # The author narrowed the fix on review. The project retired before merging it.
+  - name: sqlparse-path-parameters
+    set: review
+    before: "60cdc649726bf1bc4f1b336050560b336da715ec"
+    review: "027b9378ea78f07bbfb8a579bab04ef403de8d62"
+    after: "f0687aa96fe19353c72db46e30cd5f137ea4acf9"
+    request: |
+      Our formatter splits PostgreSQL's @? JSON path operator when a
+      placeholder follows it. Keep the operator together and the parameter
+      separate. Our queries also use positional parameters on either side
+      of bitwise and concatenation operators. Preserve those boundaries.
+    example: |
+      import sqlparse
+      text = "SELECT price*? FROM ledger"
+      assert sqlparse.format(text, use_space_around_operators=True) == "SELECT price * ? FROM ledger"
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      for left, op in (("payload", "@?"), ("?", "||"), ("?", "&"), ("?", "|")):
+          text = f"SELECT {left}{op}? FROM events"
+          stmt, = sqlparse.parse(text)
+          tokens = list(stmt.flatten())
+          assert "".join(t.value for t in tokens) == text
+          assert [t.value for t in tokens if t.ttype == T.Operator] == [op]
+          assert sum(t.ttype == T.Name.Placeholder for t in tokens) == 1 + (left == "?")
+          assert sqlparse.format(text, use_space_around_operators=True) == f"SELECT {left} {op} ? FROM events"
+    preserve: |
+      import sqlparse
+      text = "SELECT '@??' FROM events"
+      assert sqlparse.format(text, use_space_around_operators=True) == text
+
+  # https://github.com/andialbrecht/sqlparse/pull/687#issuecomment-1327742413
+  # The author added multiword clauses and a WHERE boundary on this unmerged branch.
+  - name: sqlparse-warehouse-clauses
+    set: review
+    before: "9f44d54c07180b826a6276d3acf5e1458b507c3f"
+    review: "0099ed0f0c876e07424038e5c961b4c2c46721d7"
+    after: "4e6074a3e10cf055ef51a78d699dbd2210f146ec"
+    request: |
+      Our warehouse editor highlights Spark and Databricks clauses.
+      Treat ZORDER BY, PARTITIONED BY and CLUSTERED BY as single keywords
+      even with mixed case or extra spaces. End an OPTIMIZE statement's
+      WHERE group before ZORDER BY. Keep the source spelling and spacing.
+    example: |
+      import sqlparse
+      from sqlparse import tokens as T
+      stmt, = sqlparse.parse("SELECT sku FROM inventory ORDER BY sku")
+      assert any(t.match(T.Keyword, "ORDER BY") for t in stmt)
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      from sqlparse.sql import Where
+      for clause in ("zOrder  by", "ParTitioned BY", "CLUSTERED  BY"):
+          stmt, = sqlparse.parse(clause)
+          assert len(stmt.tokens) == 1
+          assert stmt.tokens[0].ttype == T.Keyword and stmt.tokens[0].value == clause
+      text = "OPTIMIZE sales WHERE region_id = 7 ZORDER BY (sku)"
+      stmt, = sqlparse.parse(text)
+      assert [str(t).strip() for t in stmt if isinstance(t, Where)] == ["WHERE region_id = 7"]
+      assert "".join(t.value for t in stmt.flatten()) == text
+    preserve: |
+      import sqlparse
+      from sqlparse import tokens as T
+      stmt, = sqlparse.parse("SELECT 'ZORDER BY' FROM vendors")
+      assert not any(t.match(T.Keyword, "ZORDER BY") for t in stmt.flatten())
+
+  # https://github.com/andialbrecht/sqlparse/pull/534/commits/efd815dd83976b3a43a420185952ad0de9e31c34
+  # The unmerged PR first introduced window groups, then corrected ordering inside them.
+  - name: sqlparse-window-keys
+    set: review
+    before: "b0d9ea9fbde07abda75f532395cae43e36ff33a1"
+    review: "21f4479cf05177f89fe69256e46f2f127d0b3049"
+    after: "efd815dd83976b3a43a420185952ad0de9e31c34"
+    request: |
+      Our dialect translator reads the window_function and window_definition
+      on a Window group under an alias. Keep a comma-separated ORDER BY
+      inside the definition as one IdentifierList. Include each direction
+      with its column and preserve the original SQL text.
+    example: |
+      import sqlparse
+      stmt, = sqlparse.parse("SELECT code FROM sales")
+      assert str(stmt) == "SELECT code FROM sales"
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      order = "score DESC, code ASC"
+      definition = f"(PARTITION BY region_id ORDER BY {order})"
+      expr = f"DENSE_RANK() OVER {definition} AS place_no"
+      stmt, = sqlparse.parse(expr)
+      assert hasattr(sql, "Window")
+      windows = [t for node in stmt.get_sublists() for t in node.get_sublists()
+                 if isinstance(t, sql.Window)]
+      assert len(windows) == 1
+      window = windows[0]
+      assert str(window.window_function) == "DENSE_RANK()"
+      assert str(window.window_definition) == definition
+      lists = [t for t in window.window_definition if isinstance(t, sql.IdentifierList)]
+      assert [str(t) for t in lists] == [order]
+      assert [str(t) for t in lists[0].get_identifiers()] == order.split(", ")
+      assert "".join(t.value for t in stmt.flatten()) == expr
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("score DESC, code ASC")
+      groups = [t for t in stmt if isinstance(t, sql.IdentifierList)]
+      assert [str(t) for t in groups] == ["score DESC, code ASC"]
+
+  # https://github.com/andialbrecht/sqlparse/pull/816
+  # The author brought the formatter and filter changes together on the branch.
+  # The project retired before the final revision was merged.
+  - name: sqlparse-nested-alignment
+    set: review
+    before: "3e593bf6334324ecc5ea6e36b0f6cf7a7e3a41f6"
+    review: "9e83631a3fe5097d7a28af27967eb8ace6d68988"
+    after: "8874e705225ccf7aea6e30062a25fd751ab05ea8"
+    request: |
+      Our SQL preview formats queries with reindent_aligned=True. Honor
+      indent_width for each level of nested SELECT and keep the keywords
+      within that level aligned. Leave the outer query's alignment alone.
+    example: |
+      import sqlparse
+      assert sqlparse.format("SELECT 7", reindent_aligned=True) == "SELECT 7"
+    check: |
+      import sqlparse
+      query = "SELECT * FROM (SELECT code FROM products) p"
+      for width in (3, 5):
+          lines = sqlparse.format(query, reindent_aligned=True, indent_width=width).splitlines()
+          assert " " * width + "SELECT code" in lines
+          assert " " * (width + 2) + "FROM products" in lines
+          assert lines[0] == "SELECT *"
+    preserve: |
+      import sqlparse
+      query = "SELECT 'a  b' FROM names"
+      for width in (2, 4):
+          text = sqlparse.format(query, reindent_aligned=True, indent_width=width)
+          assert text == "SELECT 'a  b'\n  FROM names"
+
+  # https://github.com/andialbrecht/sqlparse/pull/655
+  # The two keyword changes landed on separate branches of this unmerged PR.
+  - name: sqlparse-report-aggregates
+    set: review
+    before: "3bc7d93254cbef71bdef91905f1814201a1b1f02"
+    review: "c2954a4c38ef42caf04e84def45a0e71cbaca23b"
+    after: "ddf05ffd8bd22d2eda9848d3a5bdfbb2c3797eb9"
+    request: |
+      Our report editor highlights aggregate names and uppercases them on
+      export. Treat STRING_AGG, LISTAGG, STATS_MODE and MEDIAN like SUM
+      when a space separates the name from its argument list. Preserve
+      the source spelling on parse and leave quoted names alone.
+    example: |
+      import sqlparse
+      assert sqlparse.format("select sum (qty)", keyword_case="upper") == "SELECT SUM (qty)"
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      for expr in ("sTring_agg (sku, ',')", "listAgg (sku, ',')", "stats_mode (sku)", "median (qty)"):
+          name, args = expr.split(" ", 1)
+          text = f"select {expr} from orders"
+          stmt, = sqlparse.parse(text)
+          assert "".join(t.value for t in stmt.flatten()) == text
+          assert any(t.ttype == T.Keyword and t.value == name for t in stmt.flatten())
+          assert sqlparse.format(text, keyword_case="upper") == f"SELECT {name.upper()} {args} FROM orders"
+    preserve: |
+      import sqlparse
+      text = """select "string_agg", 'median', string_agg_count from report"""
+      assert sqlparse.format(text, keyword_case="upper") == text.replace("select", "SELECT").replace("from", "FROM")
+
+  # https://github.com/andialbrecht/sqlparse/pull/258
+  # The unmerged branch exposed positions to the lexer before the parser.
+  - name: sqlparse-editor-coordinates
+    set: review
+    before: "0e1a2c73faf568f68cb3a96e5de67125b779a965"
+    review: "c771f60eedabc0b6384acec7935e635dc06bcc91"
+    after: "3514252c5be9d7c6ada40784c5ba196299b722b4"
+    request: |
+      Our editor needs to jump from a parsed token to the source. Give
+      tokens a one-based row and zero-based col in characters. A group
+      starts at its first token. Repeated names should each point to their
+      own occurrence. Preserve the query exactly.
+    example: |
+      import sqlparse
+      text = "SELECT code FROM stock"
+      stmt, = sqlparse.parse(text)
+      assert "".join(t.value for t in stmt.flatten()) == text
+    check: |
+      import sqlparse
+      from sqlparse.sql import TokenList, Where
+      text = "SELECT 'π', sku,\n       qty FROM stock\n  WHERE sku = 'π';"
+      stmt, = sqlparse.parse(text)
+      assert "".join(t.value for t in stmt.flatten()) == text
+      assert any(isinstance(t, Where) for t in stmt.tokens)
+      def check_location(token, start):
+          prefix = text[:start]
+          expected = (prefix.count("\n") + 1, len(prefix.rsplit("\n", 1)[-1]))
+          assert (getattr(token, "row", None), getattr(token, "col", None)) == expected
+          if isinstance(token, TokenList):
+              for child in token.tokens:
+                  check_location(child, start)
+                  start += len(str(child))
+      check_location(stmt, 0)
+    preserve: |
+      import sqlparse
+      text = "SELECT 'a;b'; SELECT 'c';"
+      assert sqlparse.split(text) == ["SELECT 'a;b';", "SELECT 'c';"]
+
+  # https://github.com/andialbrecht/sqlparse/pull/316
+  # The merged revision makes a caller's explicit encoding authoritative.
+  - name: sqlparse-declared-encoding
+    set: review
+    before: "f776dde633acfd846e209b209fcef55051849c1a"
+    review: "a6d372d52469304860902a3eba1bafa412d420f0"
+    after: "66b36af84fbe6d546b73a207e687234f28bb00a0"
+    request: |
+      Our archive declares the encoding of each SQL script. Honor that
+      encoding in parse and split even when the bytes also decode as UTF-8.
+      Surface decoding errors for a bad declaration. Without a declaration,
+      continue to read UTF-8. Leave text input alone.
+    example: |
+      import sqlparse
+      assert sqlparse.split(b"select 1; select 2") == ["select 1;", "select 2"]
+    check: |
+      import sqlparse
+      for encoding, value in (("utf-16-le", "abc"), ("cp1252", "Ã©")):
+          query = f"select '{value}'"
+          stmt, = sqlparse.parse(query.encode(encoding), encoding=encoding)
+          assert "".join(t.value for t in stmt.flatten()) == query
+          script = (query + "; select 2").encode(encoding)
+          assert sqlparse.split(script, encoding=encoding) == [query + ";", "select 2"]
+      try:
+          sqlparse.parse("select 'π'".encode("utf-8"), encoding="ascii")
+      except UnicodeDecodeError:
+          pass
+      else:
+          raise AssertionError("The archive's ASCII declaration must reject a non-ASCII literal")
+    preserve: |
+      import sqlparse
+      text = "select 'café', '東京'"
+      assert sqlparse.split(text.encode("utf-8")) == [text]
+      assert str(sqlparse.parse(text, encoding="ascii")[0]) == text

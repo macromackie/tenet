@@ -8,27 +8,23 @@ description: What makes a review useful, how Tenet works and how to tell whether
 
 Tenet reviews a diff against the repository owner's rules, written in plain
 English as contracts. The goal is to help agents finish sooner without
-sacrificing quality. Leave good work alone. Make a real problem quick to
-check and fix.
+sacrificing quality.
 
-**Using Tenet?** Start `tenet` as soon as the diff is ready. Run remaining
-checks alongside it. Write temporary tests outside the checkout. Read the
-whole report. Fix related problems together and run `tenet` once for the batch.
-For a question, correction or exception, use `tenet reply`. It checks edits too.
-If advice conflicts, [check the evidence](flows.md#when-to-pause) before
-undoing a fix or changing a test.
+**Using Tenet?** Start with the rule titles. Check the result the caller
+needs. Reuse existing tests and leave a working diff alone.
+Run `tenet` on the ready diff alongside remaining checks. Read
+the report and verify uncovered files. With multiple agents,
+[review the assembled diff once](flows.md#when-several-agents-contribute).
 [Finish when the whole change passes and your checks agree](flows.md#finish-a-change).
-A pass covers only the contracts and files reviewed.
+If they disagree, [check the evidence](flows.md#when-to-pause) before undoing a fix.
 
-**Changing Tenet?** [Protect the author's time](goals.md#convergence).
-Keep the [example and expected result](principles.md#what-does-the-author-need)
-intact from the first report through recheck. [Prove design objections](principles.md#what-deserves-a-finding).
-Clear a sound repair promptly. A reversal needs evidence that addresses
-the earlier decision. [Keep the core stable](principles.md#what-belongs-in-tenet).
-Test a specific fix on the [same starting diff](evaluation.md#compare-the-same-draft).
-To measure whether adopting Tenet saves time, [start before the first edit](evaluation.md).
-Compare the same strong author working unaided and with the contracts,
-skill and live reviews. Judge both submissions against the same checks.
+**Changing Tenet?** [Keep the core stable](principles.md#what-belongs-in-tenet).
+Try a clearer rule or a shorter author workflow. [Prove design objections](principles.md#what-deserves-a-finding)
+and [clear a sound repair promptly](goals.md#convergence).
+[Compare the candidate with the current release](evaluation.md#decide-what-to-keep)
+on a [real PR draft and its correction](evaluation.md#compare-the-same-draft).
+Use [unaided Sol High](evaluation.md#compare-the-whole-workflow) to measure
+long-term progress.
 
 Every command except `tenet --help` and `tenet --version` requires a valid
 `OPENROUTER_API_KEY` and a connection to OpenRouter.

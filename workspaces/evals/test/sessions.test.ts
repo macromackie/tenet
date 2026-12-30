@@ -3,10 +3,10 @@ import { mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ownerDecision } from "@tenet/cli/cli";
-import { withDraft } from "../src/cases.ts";
+import { callerContract, withDraft } from "../src/cases.ts";
 import { compare, followUp, reviewer, type Round, trials } from "../src/sessions.ts";
 import { finishAttempt, ReviewSession, sessionBudget, sessionOptions } from "../src/turn.ts";
-import { assignment, attempt, type Editor, handoff } from "../src/workflows/run.ts";
+import { assignment, attempt, correct, type Editor, handoff } from "../src/workflows/run.ts";
 import { findWorkflow } from "../src/workflows/sets.ts";
 import { sessions } from "../src/workflows/sessions.ts";
 import type { Edit } from "../src/workflows/project.ts";
@@ -337,6 +337,31 @@ test("the follow-up names the active request and keeps the original requirements
   expect(job.draft["REQUEST.md"]).toBe(job.request);
 });
 
+test("a working change with no applicable contract stops after one review without passing", async () => {
+  using folder = mkdtempDisposableSync(join(tmpdir(), "tenet-cli-"));
+  const binary = join(folder.path, "tenet");
+  const job = assignment(findWorkflow("interactive-invite"), "alone");
+  const base = { ...job.base, ".contracts/callers.md": callerContract("docs/**") };
+  const rounds: Round[] = [];
+  const { result } = await withDraft(base, job.draft, async ({ root, tree }) => {
+    writeFileSync(binary, `#!/bin/sh\necho "No verdict · tree ${tree.slice(0, 7)}"\nexit 2\n`, {
+      mode: 0o755,
+    });
+    return attempt(
+      job,
+      async ({ last }) => (last ? { cost: 0.01, answer: { retry: true } } : reviewDraft()),
+      { review: reviewer(binary, root, job.draft, rounds) },
+    );
+  });
+  expect(correct(result)).toBe(true);
+  expect(result.stop).toBe("uncovered");
+  expect(result.passed).toBe(false);
+  expect(result.steps).toHaveLength(1);
+  expect(rounds).toHaveLength(1);
+  expect(rounds[0]?.feedback).toContain("No verdict");
+  expect(rounds[0]?.unfinished.length).toBeGreaterThan(0);
+});
+
 test("only an unfinished review can be retried and it keeps the exact reply", async () => {
   const replies: string[] = [];
   const { result } = await attempt(
@@ -392,6 +417,7 @@ test("a rejected edit cancels its reply but a failed probe does not", async () =
     },
   );
   expect(replies).toEqual(["", "check the exception"]);
+  expect(result.steps.filter((step) => step.editRejected)).toEqual([result.steps[1]!]);
   expect(result.passed).toBe(true);
 });
 

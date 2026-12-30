@@ -18,8 +18,8 @@ on both pages at build time.
 Play the [review and reply](../workspaces/web/site/start.html#review), then the
 [contract evaluation](../workspaces/web/site/contracts.html#try). Label the tabs `tenet`, `reply` and `eval`.
 Wait 1.5 seconds at the empty prompt. Type the full command, then let the cursor blink for 3 seconds
-before Enter. Move the cursor to the next line. Show a spinner and a few words about what
-Tenet is doing for about two seconds. This represents the time the CLI waits silently.
+before Enter. Move the cursor to the next line. Show a spinner for about two seconds
+while the CLI would be waiting silently. The command already says what is running.
 Replace the spinner with the result, keep the cursor below it and leave it on screen for 15 seconds.
 
 Use light terminal text, a faint progress line and icons with accessible names for playback.

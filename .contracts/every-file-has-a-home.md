@@ -38,14 +38,16 @@ Re-exporting a function leaves the work in the original module.
 | `workspaces/evals/src/review.ts` | Review a draft in process and collect review traces |
 | `workspaces/evals/src/sessions.ts` | Alternate authors, run the CLI, score repairs on verified trees and decide when to start follow-ups |
 | `workspaces/evals/src/report.ts` | Compare verified results, convergence, time and cost through corrections and follow-ups |
-| `workspaces/evals/src/author-report.ts` | Show which rules reached the author, request sizes and time spent on calls and checks |
+| `workspaces/evals/src/outcomes.ts` | Place checks, edits and reviews on the author’s timeline. Compare paired submissions and flag findings on working code. |
+| `workspaces/evals/src/author-report.ts` | Summarize rules, request sizes and timing. Count reopened lines, lookup-only and review-only turns, first probes and reruns. |
 | `workspaces/evals/src/sandbox.ts` | Isolate JavaScript execution |
 | `workspaces/evals/src/incidents/cases.ts` | Select package tasks and verify expected behavior |
 | `workspaces/evals/src/incidents/environment.ts` | Load pinned packages and isolate Python checks |
-| `workspaces/evals/src/incidents/author.ts` | Provide Python editing and testing tools |
+| `workspaces/evals/src/incidents/author.ts` | Provide Python editing and testing tools and track which lines return to view |
 | `workspaces/evals/src/incidents/experiment.ts` | Prepare and grade package attempts, including single-review comparisons and follow-ups |
 | `workspaces/evals/src/incidents/sessions.ts` | Run package sessions and offer both authors the same chance to correct failed submissions |
 | `workspaces/evals/src/incidents/run.ts` | Run or replay a single-review comparison |
+| `workspaces/evals/src/incidents/catches.ts` | Replay a known failure and its repair on the original trees |
 | `workspaces/evals/src/incidents/report.ts` | Compare authors and saved runs on the same package drafts |
 | `workspaces/evals/src/workflows` | Define service examples and their behavior checks |
 | `workspaces/evals/src/workflows/sets.ts` | Register workflows and select cases by set or name |

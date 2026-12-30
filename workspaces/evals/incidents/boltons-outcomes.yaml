@@ -364,3 +364,439 @@ cases:
 
       assert submit(8) == (8, {"queue": "default"})
       assert submit(9, "bulk") == (9, {"queue": "bulk"})
+
+  # https://github.com/mahmoud/boltons/pull/338#pullrequestreview-1390722622
+  - name: boltons-pickle-headers
+    set: review
+    before: "f892a2b46e7fd31c639723d1d9bf4d9ad63752d6"
+    review: "504b9d43669608bb9d19c7cd4d023a459f3d835a"
+    after: "3ae34a7698d99a1510c13a0b2756df6519287742"
+    request: |
+      We save HTTP headers in OrderedMultiDict. Let us pickle the headers
+      and restore them on Python 3 without losing repeated values or their
+      order. Some workers use just a copy of dictutils.py.
+    example: |
+      from boltons.dictutils import OrderedMultiDict
+
+      headers = OrderedMultiDict([("Vary", "Accept"), ("Vary", "Origin")])
+      assert headers.getlist("Vary") == ["Accept", "Origin"]
+    check: |
+      import pickle
+      import shutil
+      import sys
+      shutil.copyfile("/src/boltons/dictutils.py", "dictutils.py")
+      sys.path.remove("/src")
+      import dictutils
+
+      pairs = [("Link", "prev"), ("Vary", "Accept"), ("Link", "next")]
+      headers = dictutils.OrderedMultiDict(pairs)
+      restored = pickle.loads(pickle.dumps(headers))
+      assert restored.getlist("Link") == ["prev", "next"]
+      assert list(restored.iteritems(multi=True)) == pairs
+      restored.add("Link", "last")
+      assert restored.getlist("Link") == ["prev", "next", "last"]
+    preserve: |
+      from boltons.dictutils import OrderedMultiDict
+
+      headers = OrderedMultiDict()
+      headers.add("Link", "prev")
+      headers.add("Link", "next")
+      headers["Link"] = "last"
+      assert headers.getlist("Link") == ["last"]
+
+  # https://github.com/mahmoud/boltons/pull/350#issuecomment-1785844276
+  - name: boltons-lookahead
+    set: review
+    before: "4815fc8dd1768da5f2d903846d2ab994aa57b0cf"
+    review: "52b8f5fb03701f3097ee5ba2d8de1a24ecab601a"
+    after: "ea4535b43013b99e5235a5a90d1e00363664c339"
+    request: |
+      Our importer needs to visit the last record even when it has no
+      successor. Let pairwise and pairwise_iter take an end keyword for
+      that last partner, including None. Keep the fill keyword on windowed.
+      We also use iterutils.py on its own.
+    example: |
+      from boltons.iterutils import pairwise
+
+      assert pairwise([2, 4, 9]) == [(2, 4), (4, 9)]
+    check: |
+      import runpy, sys
+      sys.path.remove("/src")
+      copied = runpy.run_path("/src/boltons/iterutils.py")
+      sys.path.insert(0, "/src")
+      from boltons import iterutils
+
+      for api in vars(iterutils), copied:
+          for name in ("pairwise", "pairwise_iter"):
+              pairs = api[name]
+              try:
+                  assert list(pairs(iter([5, 7]), end=None)) == [(5, 7), (7, None)]
+                  assert list(pairs([8], end=0)) == [(8, 0)]
+                  assert list(pairs([], end=None)) == []
+              except TypeError as error:
+                  raise AssertionError("end must work on both helpers") from error
+          assert api["windowed"]([1, 2], 2, fill=0) == [(1, 2), (2, 0)]
+    preserve: |
+      from boltons.iterutils import pairwise_iter, windowed
+
+      assert list(pairwise_iter(iter([5]))) == []
+      assert windowed(range(4), 3) == [(0, 1, 2), (1, 2, 3)]
+
+  # https://github.com/mahmoud/boltons/pull/375
+  # A regression test in 34e0662 exposed the draft's broken deep-copy hook.
+  - name: boltons-sentinel-copy
+    set: review
+    before: "d463c605877f80787a62f8d968d358cdd7d0a601"
+    review: "447e4af9c525889b2cbe5a64231fe69c67f1b8e0"
+    after: "4e32c224794a251175b32372e6ef8a156136e013"
+    request: |
+      Keep a missing-value sentinel recognizable with is when we copy
+      a settings object. That should work for both shallow and deep copies,
+      including in scripts that use typeutils.py on its own.
+    example: |
+      from boltons.typeutils import make_sentinel
+
+      missing = make_sentinel("Missing")
+      assert not missing and missing is not None
+    check: |
+      import copy
+      import runpy, sys
+      sys.path.remove("/src")
+      copied = runpy.run_path("/src/boltons/typeutils.py")
+      sys.path.insert(0, "/src")
+      from boltons import typeutils
+
+      for make in typeutils.make_sentinel, copied["make_sentinel"]:
+          missing = make("Unset")
+          assert copy.copy(missing) is missing
+          try:
+              restored = copy.deepcopy({"mode": [missing]})
+          except TypeError as error:
+              raise AssertionError("could not copy settings") from error
+          assert restored["mode"][0] is missing
+    preserve: |
+      from boltons.typeutils import make_sentinel
+
+      assert make_sentinel("Unset") is not make_sentinel("Unset")
+
+  # https://github.com/mahmoud/boltons/pull/513
+  # The second commit adds backwards seeks to the first commit's write support.
+  - name: boltons-rewind-text
+    set: review
+    before: "961dcff3f42e73b245aef65e377fe82763b257bb"
+    review: "2a17df9aea219eced0a0fb468a239b5ae6cfa230"
+    after: "fb7acc9fe56ce703f0d28872e0e6369dbaad6665"
+    request: |
+      Let our text scanner back up from its current position in
+      SpooledStringIO, counting Unicode characters in memory and on disk.
+      Reject a seek before the start without moving. Writes should return
+      the number of characters accepted. Our standalone uploader also
+      passes memoryviews to SpooledBytesIO and needs the byte count.
+    example: |
+      from boltons.ioutils import SpooledStringIO
+
+      with SpooledStringIO() as report:
+          report.write("mañana")
+          report.seek(0)
+          assert report.read(3) == "mañ"
+    check: |
+      import os
+      import runpy
+      from boltons import ioutils
+
+      copied = runpy.run_path(ioutils.__file__)
+      for api in vars(ioutils), copied:
+          with api["SpooledBytesIO"]() as target:
+              assert target.write(memoryview(b"abc")) == 3
+              assert target.getvalue() == b"abc"
+          with api["SpooledStringIO"]() as text:
+              assert text.write("a紙bc") == 4
+              for rolled in (False, True):
+                  if rolled:
+                      text.rollover()
+                  text.seek(3)
+                  assert text.seek(-2, os.SEEK_CUR) == 1
+                  assert text.read(2) == "紙b"
+                  try:
+                      text.seek(-4, os.SEEK_CUR)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError("negative destination accepted")
+                  assert text.tell() == 3 and text.read() == "c"
+    preserve: |
+      import os
+      from boltons.ioutils import SpooledBytesIO
+
+      with SpooledBytesIO() as source:
+          source.write(b"abcd")
+          source.seek(-2, os.SEEK_CUR)
+          assert source.read() == b"cd"
+
+  # https://github.com/mahmoud/boltons/pull/424
+  # The second commit addresses out-of-range access after the first fixes slicing.
+  - name: boltons-visible-positions
+    set: review
+    before: "207651ee6055aabd0d9cdeac2e00140cdc208d44"
+    review: "386ccc44b51f84cdee4f041b528f86ba01cf2fa5"
+    after: "37dcd3a80b5da62f621fc3c87201c9d5720b6278"
+    request: |
+      Once our playlist drops songs, IndexedSet should use the positions
+      we see when we iterate it. Make forward slices match the remaining
+      list. Reading or popping a position outside the list should raise
+      IndexError and leave the playlist intact.
+    example: |
+      from boltons.setutils import IndexedSet
+
+      songs = IndexedSet(["intro", "verse", "chorus", "verse"])
+      assert list(songs[1:]) == ["verse", "chorus"]
+      assert songs[-1] == "chorus"
+    check: |
+      import runpy
+      from boltons import setutils
+
+      copied = runpy.run_path(setutils.__file__)["IndexedSet"]
+      for playlist in setutils.IndexedSet, copied:
+          songs = playlist(range(32))
+          songs.remove(2)
+          songs.remove(13)
+          tracks = list(songs)
+          assert list(songs[5:16]) == tracks[5:16]
+          assert songs[-len(tracks)] == tracks[0]
+          for position in (-len(tracks) - 1, len(tracks)):
+              for read in (songs.__getitem__, songs.pop):
+                  try:
+                      read(position)
+                  except IndexError:
+                      pass
+                  else:
+                      raise AssertionError("read or removed a song outside the playlist")
+                  assert list(songs) == tracks
+    preserve: |
+      from boltons.setutils import IndexedSet
+
+      tracks = IndexedSet([1, 3, 2, 1])
+      assert tracks.pop() == 2
+      assert list(tracks) == [1, 3]
+
+  # https://github.com/mahmoud/boltons/pull/567#pullrequestreview-5499038275
+  # https://github.com/mahmoud/boltons/pull/567#issuecomment-6157832008
+  # Upstream folded the fix into #609. These are the original PR's own revisions.
+  - name: boltons-replacement-flags
+    set: review
+    before: "4e5faa3d7e4008d89e0d8bf1ea87b6d9a061a16d"
+    review: "7c8857609b5331d5c05b1fda867b8975e6d57aaf"
+    after: "9244e0a28a9c4a20281646f982ccb5f8c92d48bb"
+    request: |
+      Our status formatter mixes compiled regular expressions and literal
+      labels in MultiReplace. Keep each pattern's flags local to that rule.
+      Some verbose patterns have comments between the flag declarations.
+      Keep the formatter working in our standalone copy of strutils.py.
+    example: |
+      from boltons.strutils import MultiReplace
+
+      label = MultiReplace([("ready", "ok")])
+      assert label.sub("READY ready") == "READY ok"
+    check: |
+      import re
+      import runpy
+      from boltons import strutils
+
+      copied = runpy.run_path(strutils.__file__)
+      pending = re.compile("(?x) # workflow state\n  (?i) pending")
+      for replace in strutils.MultiReplace, copied["MultiReplace"]:
+          try:
+              label = replace([(pending, "open"), ("sent", "closed")])
+          except re.error as error:
+              raise AssertionError("a valid verbose rule failed to load") from error
+          assert label.sub("PENDING SENT sent") == "open SENT closed"
+          label = replace([(re.compile("done", re.I), "ok"), ("off", "skip")])
+          assert label.sub("DONE OFF off") == "ok OFF skip"
+    preserve: |
+      from boltons.strutils import MultiReplace
+
+      label = MultiReplace([("a.b", "x"), ("xyz", "y")])
+      assert label.sub("a.b a-b xyz") == "x a-b y"
+
+  # https://github.com/mahmoud/boltons/pull/897#discussion_r4972654443
+  # The correction is the author's response on an open PR, not a merged revision.
+  - name: boltons-sensor-mean
+    set: review
+    before: "d31d821d56c8f7756af9c30a864077f2e5855321"
+    review: "7b3355f7c0b45eb9def03a6b042be8b4befb2248"
+    after: "3f9c8c0e4be44177632decf12b0f986e0b338c47"
+    request: |
+      Identical sensor readings should have their exact mean and zero
+      standard deviation. Keep accepting the collections we already
+      pass to mean and std_dev, including dictionary values. We also
+      run these calculations from a copy of statsutils.py.
+    example: |
+      from boltons.statsutils import mean, std_dev
+
+      assert mean([2, 6]) == 4.0
+      assert std_dev([2, 6]) == 2.0
+    check: |
+      import runpy
+      from boltons import statsutils
+
+      copied = runpy.run_path(statsutils.__file__)
+      for api in vars(statsutils), copied:
+          constant = [0.1, 0.1, 0.1]
+          assert api["mean"](constant) == 0.1
+          assert api["std_dev"](constant) == 0.0
+          readings = {"left": 3, "right": 9}.values()
+          try:
+              assert api["mean"](readings) == 6.0
+              assert api["std_dev"](readings) == 3.0
+          except TypeError as error:
+              raise AssertionError("dictionary values should still work") from error
+    preserve: |
+      from boltons.statsutils import Stats
+
+      samples = Stats([5, 1, 6])
+      assert samples.mean == 4.0 and samples.median == 5
+
+  # https://github.com/mahmoud/boltons/pull/926
+  # The first draft restored the cache in eviction order, changing key iteration.
+  - name: boltons-cache-checkpoints
+    set: review
+    before: "d31d821d56c8f7756af9c30a864077f2e5855321"
+    review: "6e3d903a22177efa583057161efff8ff78e45057"
+    after: "cdaa1654d8795c731436ee9725afd34fbee69900"
+    request: |
+      Our worker copies a live LRU cache for previews and saves it with
+      pickle for restarts. Both copies must keep the same iteration order
+      and evict the same key on the next insert. Preserve the region tag
+      our subclass stores in a slot. A preview must leave the live cache alone.
+    example: |
+      from boltons.cacheutils import LRU
+
+      cache = LRU(max_size=2, values={"red": 1, "blue": 2})
+      assert cache["red"] == 1
+      cache["gold"] = 3
+      assert "blue" not in cache
+    check: |
+      import pickle
+      from copy import copy, deepcopy
+      from boltons.cacheutils import LRU
+
+      class Regional(LRU):
+          __slots__ = ("region",)
+
+      for clone in copy, deepcopy, lambda obj: pickle.loads(pickle.dumps(obj)):
+          live = Regional(max_size=3, values={"oak": 8, "fir": 3, "ash": 5})
+          live.region = "north"
+          assert live["oak"] == 8
+          preview = clone(live)
+          assert list(preview.items()) == [("oak", 8), ("fir", 3), ("ash", 5)]
+          assert isinstance(preview, Regional)
+          assert getattr(preview, "region", None) == "north"
+          preview["yew"] = 9
+          assert list(preview) == ["oak", "ash", "yew"]
+          assert list(live) == ["oak", "fir", "ash"]
+          live["elm"] = 1
+          assert list(live) == ["oak", "ash", "elm"]
+    preserve: |
+      from boltons.cacheutils import LRI
+
+      cache = LRI(max_size=2, values={"one": 1, "two": 2})
+      assert cache["one"] == 1
+      cache["three"] = 3
+      assert list(cache) == ["two", "three"]
+
+  # https://github.com/mahmoud/boltons/pull/743
+  # The second commit restores the headerless behavior of custom adapters.
+  - name: boltons-headerless-exports
+    set: review
+    before: "d31d821d56c8f7756af9c30a864077f2e5855321"
+    review: "e975870708de507ed20f53357071ea89a2154a9f"
+    after: "b6e5ee54bda305ba2f83a60bd6d16455bde6921f"
+    request: |
+      Our packing slips have preprinted headings. Passing headers=None
+      to the table factories should hide the headings but keep the same
+      values and column order as automatic headings. Our custom dictionary
+      adapter uses None to choose its own order. Preserve that option.
+    example: |
+      from boltons.tableutils import Table
+
+      table = Table.from_dict({"zone": "A", "bin": 7})
+      assert list(table) == [[7, "A"]]
+    check: |
+      from collections import namedtuple
+      from boltons.tableutils import DictInputType, Table
+
+      class Slip(DictInputType):
+          def get_entry(self, row, headers):
+              if headers is None:
+                  return [row["zone"], row["bin"]]
+              return super().get_entry(row, headers)
+
+      row = {"zone": "C", "bin": 4}
+      custom = Table.from_data(row, headers=None, _data_type=Slip())
+      assert list(custom) == [["C", 4]] and not custom.headers
+      Parcel = namedtuple("Parcel", "zone bin")
+      for data, expected in (
+          ([row, {"bin": 9}], [[4, "C"], [9, None]]),
+          (Parcel("D", 2), [["D", 2]]),
+      ):
+          table = Table.from_data(data, headers=None)
+          assert list(table) == expected and not table.headers
+          assert "<th>" not in table.to_html()
+    preserve: |
+      from boltons.tableutils import Table
+
+      table = Table.from_dict({"zone": "C", "bin": 4}, headers=["zone"])
+      assert list(table) == [["C"]]
+      assert list(table.headers) == ["zone"]
+
+  # https://github.com/mahmoud/boltons/pull/929
+  # The first optimization breaks padding when the width only supports indexing.
+  - name: boltons-short-streams
+    set: review
+    before: "d31d821d56c8f7756af9c30a864077f2e5855321"
+    review: "5ab3a714f2b471c0e82bd52b0eaf6dc46a35a4f7"
+    after: "f57b44ef335c77895db46e7bda63e3f340642eb9"
+    request: |
+      Our cursor makes a remote call on every advance, even at end of
+      input. Padded windows over an empty cursor must take at most one
+      call per column. Keep windowed and windowed_iter working on short
+      streams with widths that implement only __index__. We also ship
+      iterutils.py by itself.
+    example: |
+      from boltons.iterutils import windowed
+
+      assert windowed([4, 7], 2, fill=0) == [(4, 7), (7, 0)]
+    check: |
+      import runpy, sys
+      sys.path.remove("/src")
+      copied = runpy.run_path("/src/boltons/iterutils.py")
+      sys.path.insert(0, "/src")
+      from boltons import iterutils
+
+      class Width:
+          def __index__(self):
+              return 4
+
+      class Empty:
+          calls = 0
+          def __iter__(self):
+              return self
+          def __next__(self):
+              self.calls += 1
+              raise StopIteration
+
+      for api in vars(iterutils), copied:
+          for windows in api["windowed"], api["windowed_iter"]:
+              cursor = Empty()
+              assert list(windows(cursor, 64, fill=None)) == []
+              assert cursor.calls <= 64
+              try:
+                  rows = list(windows(iter([9, 6]), Width(), fill=None))
+              except TypeError as error:
+                  raise AssertionError("index-only width rejected") from error
+              assert rows == [(9, 6, None, None), (6, None, None, None)]
+    preserve: |
+      from boltons.iterutils import windowed, windowed_iter
+
+      assert windowed([4, 7], 3) == []
+      assert list(windowed_iter(range(4), 3)) == [(0, 1, 2), (1, 2, 3)]

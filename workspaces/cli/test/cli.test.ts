@@ -55,6 +55,22 @@ test("a change that no contract governs is not called good", async () => {
   expect(summary(report)).toContain("1 uncovered");
 });
 
+test("the summary distinguishes a new merge base when a reply reviews the same tree", async () => {
+  using repository = new Repository(FILES);
+  repository.write({ "src/a.ts": "first();\n" });
+  repository.commit("first edit");
+  repository.write({ "src/a.ts": "second();\n" });
+  const scope = { paths: ["src"] };
+  const before = await repository.check({}, scope);
+  repository.git("branch", "-f", "main", "HEAD");
+  const after = await repository.check({}, { ...scope, reply: "What changed?" });
+
+  const parent = repository.git("rev-parse", "HEAD^").slice(0, 7);
+  const head = repository.git("rev-parse", "HEAD").slice(0, 7);
+  expect(summary(before.report)).toContain(`changes under src since main@${parent}`);
+  expect(summary(after.report)).toContain(`changes under src since main@${head}`);
+});
+
 test("a contract that cannot be read stops the run and says what to write", () => {
   using repository = new Repository({ "src/a.ts": "1;\n" });
   function load(text: string) {

@@ -11,9 +11,9 @@ The Tenet commands below require `OPENROUTER_API_KEY` and a connection to OpenRo
 1. **Define the job.** Name the users, the two most common operations and what hurts today.
    Separate actual constraints, including stored data, permissions and external clients, from conventions
    that can change. Ask the owner only about consequential choices the evidence leaves open.
-2. **Trace the work.** Run `tenet rules <path>` and open the contracts that guide this design.
-   Use `tenet --all <path>` to find existing problems. Follow each operation from its caller to its
-   result. Mark each place that decides the same thing.
+2. **Trace the work.** Use the supplied rule titles or run `tenet rules <path>`. Open the contracts
+   that guide this design. Follow each operation from caller to result. Mark each place that decides
+   the same thing. Use `tenet --all <path>` only if you need to audit existing code.
 3. **Compare designs.** Trace the same operations in each plausible design, including the one you would
    build today. Try changing a shared rule, then granting one caller an exception. Where would you edit?
    Which callers should change together? Which need to stay independent? Prefer the simplest complete

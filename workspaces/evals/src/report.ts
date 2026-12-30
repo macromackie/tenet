@@ -1,7 +1,8 @@
 import { authorReport } from "./author-report.ts";
-import { arms, sessionStages, type Arm, type Outcome } from "./sessions.ts";
+import { arms, sessionStages, type Arm, type Outcome, type Round } from "./sessions.ts";
 import { type Receipt, sessionBudget } from "./turn.ts";
-import { correct, type Pair } from "./workflows/run.ts";
+import type { correct, Pair } from "./workflows/run.ts";
+import { outcomeReport, passesChecks, reviewTimeline, verifiedOnly } from "./outcomes.ts";
 
 export const diagnosticLabels = { alone: "Rules only", assisted: "Tenet" };
 
@@ -32,30 +33,27 @@ export function timing(seconds: number[]) {
   return `Median ${middle(sorted).toFixed(1)}s, p90 ${p90.toFixed(1)}s`;
 }
 
+type Review = Pick<Round, "seconds" | "clear" | "unfinished"> &
+  Partial<Pick<Round, "status" | "feedback" | "trace" | "cliSeconds">> & {
+    correct: boolean;
+    falseGreen: boolean;
+  };
+
 type ReviewedSession = {
   openingWaitSeconds?: number | undefined;
   passed: boolean;
-  reviews: { seconds: number; clear: boolean; correct: boolean; falseGreen: boolean; unfinished: string[] }[];
+  reviews: Review[];
   steps?: (Receipt & { seconds: number })[];
   clearedRepair: boolean | null;
 };
 
-// Turns include the author's checks. Only the wait beyond those checks adds time.
-function turnTimes({ steps = [], reviews, passed, openingWaitSeconds }: ReviewedSession) {
+// Turn time includes the synchronous snapshot. The wait starts when the author's own work ends.
+function turnTimes({ name, tenet }: BundleTrial) {
+  const { steps = [], reviews, passed } = tenet.first;
   const first = reviews.findIndex((r) => r.clear && r.correct);
-  const measured = [];
-  let elapsed = openingWaitSeconds ?? 0;
-  if (openingWaitSeconds !== undefined) measured.push({ wait: openingWaitSeconds, elapsed, end: 0 });
-  for (const [index, step] of steps.entries()) {
-    elapsed += step.seconds;
-    const wait = step.reviewWaitSeconds;
-    if (wait === undefined) continue;
-    elapsed += wait;
-    measured.push({ wait, elapsed, end: index + 1 });
-  }
-  // A missing measurement makes the position of the remaining waits ambiguous.
-  const runs = measured.length === reviews.length && Number.isFinite(elapsed) ? measured : [];
-  const result = { runs, cleared: first >= 0, passed };
+  const { elapsed, runs: measured } = reviewTimeline(tenet.first);
+  const runs = measured && Number.isFinite(elapsed) ? measured : [];
+  const result = { name, reviews, runs, cleared: first >= 0, passed };
   const pass = runs[first];
   if (!pass || steps.some((s) => !s.applied)) return result;
   const later = steps.slice(pass.end);
@@ -71,7 +69,112 @@ function turnTimes({ steps = [], reviews, passed, openingWaitSeconds }: Reviewed
   return { ...result, until: pass.elapsed, work };
 }
 
-function convergence(stages: ReviewedSession[]) {
+function lastAnswer({ trace }: Review) {
+  if (!trace) return;
+  // A canceled copy can finish after the answer that won.
+  const [last, prior] = trace.agents
+    .flatMap((agent) => agent.calls.map((call) => ({ agent, call })))
+    .filter(({ call }) => call.to !== undefined && call.error === undefined)
+    .sort((a, b) => b.call.to! - a.call.to!);
+  if (!last || prior?.call.to === last.call.to) return;
+  const { agent, call } = last;
+  const label = [agent.role, agent.contract].filter(Boolean).join(" ");
+  const parts = [label, `turn ${call.turn}`];
+  const size = agent.promptChars;
+  if (size) parts.push(`${size.shared + size.question} initial characters`);
+  if (call.tokens) parts.push(`${call.tokens.read} tokens in, ${call.tokens.written} out`);
+  const result = trace.contracts?.find((c) => c.id === agent.contract)?.result;
+  if (result) parts.push(`rule ${result}`);
+  return { label, details: parts.join(", ") };
+}
+
+function extraCalls(reviews: Review[]) {
+  let raced = 0;
+  let retries = 0;
+  for (const { calls } of reviews.flatMap((r) => r.trace?.agents ?? [])) {
+    for (const [index, call] of calls.entries()) {
+      if (!call.again) continue;
+      const first = calls[index - 1];
+      if (!first || first.turn !== call.turn || first.to === undefined) continue;
+      if (first.to > call.from) raced++;
+      else if (first.error) retries++;
+    }
+  }
+  return raced || retries ? [`  Concurrent copies ${raced}, retries after failure ${retries}.`] : [];
+}
+
+// The first review starts with empty history. Later traces can omit reused work.
+function coverage(rows: BundleTrial[]) {
+  const scopes = rows.flatMap(({ name, tenet }) => {
+    const { trace, unfinished } = tenet.first.reviews[0] ?? {};
+    if (!trace?.contracts || unfinished?.length || trace.contracts.some((c) => c.reused)) return [];
+    const readers = trace.agents.filter((a) => a.role === "review");
+    if (!readers.length || readers.some((a) => !a.files)) return [];
+    const covered = new Set(readers.flatMap((a) => a.files!)).size;
+    return [{ name, files: trace.files, rules: trace.contracts.length, covered }];
+  });
+  if (!scopes.length) return [];
+  const gaps = scopes.filter((s) => s.covered < s.files);
+  const lines = [`  Uncovered files on first review in ${gaps.length}/${scopes.length} measured sessions.`];
+  for (const { name, files, rules, covered } of gaps.slice(0, 3)) {
+    const label = rules === 1 ? "1 rule" : `${rules} rules`;
+    lines.push(`    ${name ?? "Unnamed task"}: ${covered}/${files} files under ${label}.`);
+  }
+  return lines;
+}
+
+// A grouped issue can combine different evidence. Only count rules the CLI credited together.
+function sharedIssues({ feedback = "", trace }: Review) {
+  const rules = new Set(trace?.contracts?.map((c) => c.id));
+  return feedback.split("\n").flatMap((line) => {
+    if (!line.startsWith("   ") || !line.includes(" · ")) return [];
+    const names = line.slice(3).split(" · ");
+    return names.every((name) => rules.has(name)) ? [names.join(" + ")] : [];
+  });
+}
+
+function verdict(reviews: Review[], index: number) {
+  const review = reviews[index]!;
+  if (review.unfinished.length) return review.falseGreen ? "incomplete (exit 0)" : "incomplete";
+  if (review.clear) return review.correct ? "clear" : "clear, checks failed";
+  if (review.status !== 1 && !review.trace?.open) return "unknown";
+  // The CLI keeps issue numbers stable across edits. Match only numbered reports with a source quote.
+  const numbers = ({ feedback = "" }: Review) =>
+    Array.from(feedback.matchAll(/^(\d+)\. .+\n {3}.+\n {3}> /gm), (m) => m[1]);
+  const previous = new Set(reviews.slice(0, index).flatMap(numbers));
+  const repeated = numbers(review).find((id) => previous.has(id));
+  const shared = sharedIssues(review);
+  const issue = [repeated ? `repeated issue ${repeated}` : "open", ...shared].join(", ");
+  if (review.correct) return `${issue}, checks passed`;
+  return `${issue}, ${reviews[index + 1]?.correct ? "next review passed checks" : "checks failed"}`;
+}
+
+function waitReport(times: ReturnType<typeof turnTimes>[]) {
+  const timed = times.flatMap(({ runs, name, reviews }) =>
+    runs.map(({ wait }, index) => ({ name, wait, index, reviews, last: lastAnswer(reviews[index]!) })),
+  );
+  if (!timed.length) return [];
+  const labels = timed.flatMap(({ last }) => last?.label ?? []);
+  const counts = [...Map.groupBy(labels, (label) => label)]
+    .sort((a, b) => b[1].length - a[1].length)
+    .map(([label, group]) => `${label} ×${group.length}`);
+  const lines = [
+    `  Last successful call in ${labels.length}/${timed.length} timed reviews${counts.length ? ": " + counts.join(", ") : ""}.`,
+    "  Longest author waits",
+  ];
+  const longest = timed.sort((a, b) => b.wait - a.wait).slice(0, 5);
+  for (const { name, wait, index, reviews, last } of longest) {
+    const { seconds, cliSeconds } = reviews[index]!;
+    const cli = cliSeconds === undefined ? "" : ` (${cliSeconds.toFixed(1)}s CLI)`;
+    const who = last ? `Last: ${last.details}` : "Last call unknown";
+    lines.push(
+      `    ${name ?? "Unnamed task"} run ${index + 1}: ${wait.toFixed(1)}s wait, ${seconds.toFixed(1)}s review${cli}. ${who}. Review: ${verdict(reviews, index)}.`,
+    );
+  }
+  return lines;
+}
+
+function runCounts(stages: Pick<ReviewedSession, "passed" | "reviews">[]) {
   const counts = stages
     .filter((s) => s.passed)
     .map((s) => s.reviews.length)
@@ -81,24 +184,43 @@ function convergence(stages: ReviewedSession[]) {
   const by = [1, 2, 3].map((n) => counts.filter((c) => c <= n).length);
   const skipped = stages.filter((s) => !s.reviews.length).length;
   const tail = stages.filter((s) => s.reviews.length > 3).length;
-  const lines = [
+  return [
     `  Verified by run 1/2/3: ${by.join("/")} of ${stages.length}. ${skipped} without review, ${tail} reached run 4.`,
     `  Runs to verified submission: median ${calls(0.5)}, p90 ${calls(0.9)}.`,
   ];
+}
+
+function convergence(rows: BundleTrial[]) {
+  const stages = rows.map((r) => r.tenet.first);
+  const lines = runCounts(stages);
   const repairs = stages.filter((s) => s.clearedRepair !== null);
   const cleared = repairs.filter((s) => s.clearedRepair).length;
   if (repairs.length) lines.push(`  ${cleared}/${repairs.length} first working repairs cleared immediately.`);
   const reviews = stages.flatMap((s) => s.reviews);
+  const shared = reviews.flatMap(sharedIssues);
+  if (shared.length) lines.push(`  Issues credited to multiple rules: ${shared.length}.`);
   const later = stages.reduce((sum, s) => {
     const working = s.reviews.findIndex((r) => r.correct);
     return working === -1 ? sum : sum + s.reviews.length - working - 1;
   }, 0);
-  const { falsePasses, incomplete } = countProblems(reviews);
   lines.push(
-    `  Reviews ${reviews.length}. False passes ${falsePasses}, incomplete reviews ${incomplete}, reviews after the first working change ${later}.`,
+    `  Reviews ${reviews.length}, ${later} after the first working change.${reviewProblems(stages)}`,
+    ...extraCalls(reviews),
+    ...coverage(rows),
   );
 
-  const times = stages.map(turnTimes);
+  const measured = stages
+    .flatMap((s) => s.steps ?? [])
+    .filter((step) => step.independent !== undefined && step.reviewWaitSeconds !== undefined);
+  if (measured.length) {
+    const waits = measured.flatMap((s) => (s.independent && s.probe ? s.reviewWaitSeconds! : []));
+    const remaining = waits.length ? ` Median remaining wait ${median(waits).toFixed(1)}s.` : "";
+    lines.push(
+      `  Scheduled test writing alongside ${waits.length}/${measured.length} measured reviews.${remaining}`,
+    );
+  }
+
+  const times = rows.map(turnTimes);
   const waits = times.flatMap(({ runs }) =>
     runs.length ? runs.reduce((sum, run) => sum + run.wait, 0) : [],
   );
@@ -111,6 +233,7 @@ function convergence(stages: ReviewedSession[]) {
       `  Run ${index + 1} duration. ${timing(durations)}. Author wait, ${waits.length}/${durations.length} measured. ${timing(waits)}.`,
     );
   }
+  lines.push(...waitReport(times));
   const correct = times.filter((t) => t.cleared);
   if (correct.length) {
     const lost = correct.filter((t) => !t.passed).length;
@@ -120,10 +243,11 @@ function convergence(stages: ReviewedSession[]) {
       `  A working change cleared in ${correct.length}/${stages.length} sessions. Of those, ${lost} ended without a verified submission.`,
       `  Turn time through the first correct pass, ${until.length}/${correct.length} timed. ${timing(until)}.`,
     );
-    if (counts.length) {
+    const verified = stages.filter((s) => s.passed).length;
+    if (verified) {
       const after = timed.filter((t) => t.passed).map((t) => t.work.seconds);
       lines.push(
-        `  Later turn time for verified submissions, ${after.length}/${counts.length} timed. ${timing(after)}.`,
+        `  Later turn time for verified submissions, ${after.length}/${verified} timed. ${timing(after)}.`,
       );
     }
     const work = timed.map((t) => t.work);
@@ -170,12 +294,6 @@ function compareTime(label: string, pairs: Record<Arm, { passed: boolean; second
   return `${label}. Tenet slower on ${slower}/${paired.length}. ${timing(deltas)} (Tenet minus unaided). Median relative time ${relative}.`;
 }
 
-function verifiedOnly(pairs: Record<Arm, { passed: boolean }>[]) {
-  const wins = pairs.filter((r) => r.tenet.passed && !r.alone.passed).length;
-  const losses = pairs.filter((r) => r.alone.passed && !r.tenet.passed).length;
-  return `Verified only with Tenet ${wins}, only unaided ${losses}.`;
-}
-
 function throughRepair({ first, repair }: Outcome<Submission>) {
   const passed = first.passed || repair?.passed === true;
   return {
@@ -186,16 +304,14 @@ function throughRepair({ first, repair }: Outcome<Submission>) {
   };
 }
 
-function countProblems(reviews: ReviewedSession["reviews"]) {
-  const falsePasses = reviews.filter((r) => r.falseGreen).length;
-  const incomplete = reviews.filter((r) => r.unfinished.length).length;
-  return { falsePasses, incomplete };
-}
-
-function reviewProblems(stages: Submission[]) {
-  const { falsePasses, incomplete } = countProblems(stages.flatMap((s) => s.reviews));
-  if (!falsePasses && !incomplete) return "";
-  return ` False passes ${falsePasses}, incomplete reviews ${incomplete}.`;
+function reviewProblems(stages: ReviewedSession[]) {
+  const reviews = stages.flatMap((s) => s.reviews);
+  const failed = reviews.filter((r) => r.clear && !r.correct).length;
+  const incomplete = reviews.filter((r) => r.unfinished.length);
+  if (!failed && !incomplete.length) return "";
+  const passed = incomplete.filter((r) => r.falseGreen).length;
+  const exits = passed ? ` (${passed} exited 0)` : "";
+  return ` ${failed} passed review but failed checks, ${incomplete.length} incomplete${exits}.`;
 }
 
 function repairReport(rows: BundleTrial[]) {
@@ -220,6 +336,13 @@ function repairReport(rows: BundleTrial[]) {
     );
   }
   lines.push(verifiedOnly(pairs), compareTime("Through repair", pairs));
+  if (rows.some((r) => r.tenet.repair)) {
+    const sessions = rows.map(({ tenet: { first, repair } }) => ({
+      passed: first.passed || !!repair?.passed,
+      reviews: first.reviews.concat(repair?.reviews ?? []),
+    }));
+    lines.push("Including reviews during correction.", ...runCounts(sessions));
+  }
   return lines;
 }
 
@@ -262,7 +385,7 @@ function trialSummary(rows: BundleTrial[]) {
     const label = arm === "alone" ? "Unaided" : "Tenet";
     const starts = rows.map((r) => r[arm].first);
     const passed = starts.filter((s) => s.passed).length;
-    const working = starts.filter((s) => ("checks" in s ? s.checks.correct : correct(s))).length;
+    const working = starts.filter(passesChecks).length;
     const timeouts = starts.filter((s) => s.stop === "time").length;
     const escalations = starts.filter((s) => s.stop === "owner").length;
     const cost = starts.reduce((sum, s) => sum + s.cost, 0);
@@ -278,9 +401,14 @@ function trialSummary(rows: BundleTrial[]) {
     }
     const stages = rows.flatMap((r) => sessionStages(r[arm]).map((stage) => ({ ...stage, name: r.name })));
     const author = authorReport(stages);
-    if (author.length) {
+    const probes = stages.flatMap((s) => reviewTimeline(s).firstProbeSeconds ?? []).filter(Number.isFinite);
+    if (author.length || probes.length) {
       const total = stages.reduce((sum, s) => sum + s.cost, 0);
-      lines.push(`  All stages including corrections and follow-ups cost $${total.toFixed(3)}.`, ...author);
+      lines.push(
+        `  All stages including corrections and follow-ups cost $${total.toFixed(3)}.`,
+        ...author,
+        `  Time to first probe result including earlier review waits, ${probes.length}/${stages.length} attempts timed. ${timing(probes)}.`,
+      );
     }
     if (pairs.length) {
       const outcomes = pairs.map((p) => p[arm]);
@@ -288,8 +416,8 @@ function trialSummary(rows: BundleTrial[]) {
     }
   }
   const firsts = rows.map(firstPair);
-  lines.push(verifiedOnly(firsts), compareTime("Both verified", firsts));
-  lines.push(...convergence(rows.map((r) => r.tenet.first)), ...repairReport(rows), ...followUps);
+  lines.push(...outcomeReport(rows), compareTime("Both verified", firsts));
+  lines.push(...convergence(rows), ...repairReport(rows), ...followUps);
   if (pairs.length) lines.push(compareTime("Through follow-up", pairs));
   return lines;
 }

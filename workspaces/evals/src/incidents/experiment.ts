@@ -4,14 +4,15 @@ import { review } from "../review.ts";
 import { authorModel } from "../model.ts";
 import { finishAttempt, sessionBudget, sessionOptions, type Session } from "../turn.ts";
 import { author, authorBudget, editable, instructions } from "./author.ts";
-import { type Case, partial, verify } from "./cases.ts";
-import { execute, loadSource } from "./environment.ts";
+import { type Case, partial, upstream, verify } from "./cases.ts";
+import { execute, loadSource, references } from "./environment.ts";
 
 const python = "**/*.{py,pyi}";
 const starters = starterFiles();
 
 export function contractsFor(task: Case, mode: "session" | "single"): Files {
   const rules = task.contract ? { ".contracts/package.md": task.contract } : starters;
+  if (task.review) return rules;
   const callers = mode === "session" ? callerContract(python) : callerContract(python, "REQUEST.md");
   return { ...rules, ".contracts/callers.md": callers };
 }
@@ -60,7 +61,15 @@ export function inputs(task: Case, handoff?: { changes: Files; capture: Capture 
 export async function captureDraft(task: Case, base: Files) {
   const { name, repo, before, request, example } = task;
   const { files, ...capture } = await author(
-    { base, files: base, request, example, tests: task.tests, firstEdit: true },
+    {
+      base,
+      files: base,
+      request,
+      example,
+      tests: task.tests,
+      references: await references(task),
+      firstEdit: true,
+    },
     startAttempt(sessionBudget.seconds * 1000).stopAt,
     0,
   );
@@ -111,6 +120,7 @@ export async function attempt(
   const clock = options.clock ?? startAttempt(session ? sessionBudget.seconds * 1000 : limit);
   const input = {
     ...assignment(task, session, next),
+    references: await references(task),
     files: draft,
     base,
     review: advice?.feedback,
@@ -137,16 +147,20 @@ export async function attempt(
   return { files, result };
 }
 
-type Supplied = "partial" | "accepted" | Files;
+type Supplied = "partial" | "accepted" | "review" | Files;
 
 async function suppliedDraft(task: Case, base: Files, source: Supplied, capture?: Capture) {
   if (source === "partial") return partial(task, base);
-  const files = source === "accepted" ? await loadSource(task, task.after) : restore(base, source);
+  if (typeof source === "string") {
+    const { files, checks } = await upstream(task, base, source);
+    if (source === "accepted" && !checks.correct)
+      throw new Error(`${task.name} needs a complete, passing upstream patch.`);
+    return { files, checks, changes: changedFiles({ from: base, to: files }) };
+  }
+  const files = restore(base, source);
   const changes = changedFiles({ from: base, to: files });
   if (!capture && !Object.keys(changes).length) throw new Error(`No changes for ${task.name}.`);
   const checks = await verify(files, task);
-  if (source === "accepted" && (!checks.correct || Object.keys(base).some((path) => !(path in files))))
-    throw new Error(`${task.name} needs a complete, passing upstream patch.`);
   return { files, checks, changes };
 }
 

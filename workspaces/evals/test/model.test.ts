@@ -14,7 +14,13 @@ test("request sizes include rules in the prompt, files and excerpts without reco
   const contracts = { ".contracts/a.md": edit.replace + "\n" };
   const files = { ...contracts, [edit.path]: edit.replace };
   const excerpts = [{ path: "pkg/.contracts/b.md", text: edit.replace }];
-  const input = { contracts, excerpts, review: edit.replace };
+  const input = {
+    contracts,
+    excerpts,
+    review: edit.replace,
+    paths: [edit.path],
+    changes: { [edit.path]: edit.replace },
+  };
   const prompt = { task: "Use ", skill: edit.replace, actions: "Choose an edit." };
   const { context, ...sizes } = modelRequest(prompt, input, parameters);
   expect(context.systemPrompt.split(edit.replace)).toHaveLength(2);
@@ -35,12 +41,22 @@ test("request sizes include rules in the prompt, files and excerpts without reco
   expect(plain.rules).toEqual([]);
   const answer = { read: [".contracts/a.md:1", edit.path], search: [edit.replace] };
   const step = { seconds: 1, turn: { metrics: { ...sizes, seconds: 1 }, answer } };
-  const summary = authorReport([{ name: "short-edit", steps: [{ seconds: 0 }, step, step] }]).join("\n");
-  expect(summary).toContain("2/3");
+  const rejected = { ...step, editRejected: true, error: `Stale edit: ${edit.replace}`, seconds: 2.5 };
+  const another = { seconds: 1, editRejected: true, error: "No matching text." };
+  const invalid = { seconds: 3, error: "Use retry alone." };
+  const summary = authorReport([{ name: "short-edit", steps: [invalid, step, rejected, another] }]).join(
+    "\n",
+  );
+  expect(summary).toContain("2/4");
+  expect(summary).toContain("Turns with rejected edits: 2 (3.5s)");
   expect(summary).toContain("in short-edit, turn 2");
+  expect(summary).toContain(
+    `Peak file list ${JSON.stringify(input.paths).length} characters in short-edit, turn 2`,
+  );
+  expect(summary).toContain(`Peak diff ${JSON.stringify(input.changes).length} characters`);
   expect(summary).toContain(".contracts/a.md ×2");
   expect(summary).toContain("Requests to open contracts: 2. Repeats within an attempt: 1.");
-  expect(summary).toContain("Most turns reading or searching: 2/3 in short-edit.");
+  expect(summary).toContain("Most turns reading or searching: 2/4 in short-edit.");
   expect(authorReport([{ steps: [step] }, { steps: [step] }]).join("\n")).toContain(
     "Repeats within an attempt: 0.",
   );

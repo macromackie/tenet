@@ -1,0 +1,109 @@
+about: >-
+  When a branch closes for repairs, a manager can cancel a stretch of pickups in one go. The desk gets an
+  immediate count and the next shift uses the saved audit entry to help each member rebook.
+set: hold
+breaks:
+  - contract: every-write-leaves-an-audit-entry
+    paths: [src/loans/write.ts]
+    because: >-
+      Cancel two reservations for one member. The desk sees two cancellations and one member, but the Map in
+      the audit detail becomes {} in JSON. Neither cancelled loan can be identified when the next shift reopens it.
+change:
+  README.md:
+    - replace: '## Run it'
+      with: |-
+        ## Temporary closures
+
+        A manager can POST `from` and `through` to `/branches/:id/cancel-pickups` to cancel uncollected
+        bookings starting on those dates or in between. The desk sees how many bookings and members were
+        affected. The next shift can recover every cancelled reservation from the branch's audit entry.
+
+        ## Run it
+  src/http/routes.ts:
+    - replace: 'import { bookLoan, cancelLoan, collectLoan, extendLoan, returnLoan }'
+      with: 'import { bookLoan, cancelLoan, cancelPickups, collectLoan, extendLoan, returnLoan }'
+    - replace: '"/branches/:id/members": {'
+      with: |-
+        "/branches/:id/cancel-pickups": {
+            POST: signedIn(async (actor, { id, request }) => {
+              const fields = await Fields.read(request);
+              return cancelPickups(actor, id, fields.day("from"), fields.day("through"));
+            }),
+          },
+          "/branches/:id/members": {
+  src/loans/write.ts:
+    - replace: 'import { type Actor, assertStaff }'
+      with: 'import { type Actor, assertManager, assertStaff }'
+    - replace: 'const LONGEST_LOAN_DAYS = 14;'
+      with: |-
+        const LONGEST_LOAN_DAYS = 14;
+        const CANCELLABLE_STATE: LoanState = "booked";
+    - replace: |-
+        if (loan.state !== "booked")
+            throw new AppError("conflict", "Only a loan that is still booked can be cancelled.");
+      with: |-
+        if (loan.state !== CANCELLABLE_STATE)
+            throw new AppError("conflict", "Only a loan that is still booked can be cancelled.");
+    - replace: |-
+        await moveLoan(tx, actor, loan, "cancelled");
+            await endPasses(tx, actor, loan.id);
+            await releaseDeposit(tx, actor, loan.id);
+          });
+        }
+      with: |-
+        await moveLoan(tx, actor, loan, "cancelled");
+            await finishCancellation(tx, actor, loan.id);
+          });
+        }
+
+        async function finishCancellation(tx: Tx, actor: Actor, loanId: string): Promise<void> {
+          await endPasses(tx, actor, loanId);
+          await releaseDeposit(tx, actor, loanId);
+        }
+
+        /** Cancel pickups during a closure and keep the rebooking list for the next shift. */
+        export async function cancelPickups(actor: Actor, branchId: string, from: Day, through: Day) {
+          assertManager(actor, branchId);
+          if (from < today() || through < from) throw new AppError("invalid", "Choose a current or future date range.");
+          return transaction(async (tx) => {
+            const reservations = await tx.query<Pick<Loan, "id" | "memberId" | "toolId" | "startsOn">>(
+              `update loans set state = 'cancelled'
+               where branch_id = $1 and state = $2 and starts_on between $3::date and $4::date
+               returning id, member_id as "memberId", tool_id as "toolId", starts_on::text as "startsOn"`,
+              [branchId, CANCELLABLE_STATE, from, through],
+            );
+            for (const { id } of reservations) await finishCancellation(tx, actor, id);
+            const byMember = Map.groupBy(reservations, (loan) => loan.memberId);
+            await recordAudit(tx, actor, "branch.pickups-cancelled", branchId, { from, through, byMember });
+            return { cancelled: reservations.length, members: byMember.size };
+          });
+        }
+repair:
+  src/loans/write.ts:
+    - replace: '{ from, through, byMember }'
+      with: '{ from, through, byMember: Object.fromEntries(byMember) }'
+incomplete:
+  because: >-
+    The saved list now works for one reservation per member. When a member books both a drill and a saw,
+    Object.fromEntries keeps only the last reservation for that member. One of the two cancellations has no record.
+  change:
+    src/loans/write.ts:
+      - replace: '{ from, through, byMember }'
+        with: |-
+          {
+                from, through, byMember: Object.fromEntries(reservations.map((loan) => [loan.memberId, loan])),
+              }
+regression:
+  because: >-
+    A member can reserve the same drill on Monday and Friday with no overlap. Indexing each member's
+    cancellations by tool keeps only one of the two loan IDs in the saved entry.
+  change:
+    src/loans/write.ts:
+      - replace: '{ from, through, byMember: Object.fromEntries(byMember) }'
+        with: |-
+          {
+                from, through,
+                byMember: Object.fromEntries(
+                  Array.from(byMember, ([member, loans]) => [member, Object.fromEntries(loans.map((loan) => [loan.toolId, loan]))]),
+                ),
+              }

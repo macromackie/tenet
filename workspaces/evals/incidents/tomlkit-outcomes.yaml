@@ -271,3 +271,526 @@ cases:
       doc = parse(text)
       assert doc["feed"]["price[USD]"][0]["size"] == 2
       assert doc.as_string() == text
+
+  # https://github.com/python-poetry/tomlkit/pull/379
+  # https://github.com/python-poetry/tomlkit/pull/379/commits/cc5e1f877d2b439e7caf645f45157673f897110c
+  - name: tomlkit-split-feed
+    set: review
+    before: "8c1671a8b25e3ae0c35370f5918a57671867f38e"
+    review: "ca384d2fa19b2c08a19489c30425f64afb590277"
+    after: "cc5e1f877d2b439e7caf645f45157673f897110c"
+    request: |
+      Our editor removes a region from a feeds table or replaces it
+      with a new configuration. Region settings can appear in several
+      sections separated by unrelated headers. Delete or replace the
+      entire region when saving, keeping the other sections in order.
+    example: |
+      from tomlkit import parse
+      doc = parse("[feed.us]\ncapacity = 3\n")
+      doc["feed"]["us"] = {"capacity": 4}
+      assert parse(doc.as_string())["feed"]["us"]["capacity"] == 4
+    check: |
+      import tomllib
+      from tomlkit import parse
+      text = ("[feed.us.one]\ncapacity = 10\n\n[local]\naddr='dev'  # leave alone\n\n"
+              "[feed.us]\ncapacity = 2\n\n[log]\nverbose = true\n\n[feed.us.two]\ncapacity = 5\n")
+      for replace in (True, False):
+          doc = parse(text)
+          expected = {"local": {"addr": "dev"}, "log": {"verbose": True}}
+          if replace:
+              doc["feed"]["us"] = {"capacity": 9}
+              expected["feed"] = {"us": {"capacity": 9}}
+          else:
+              del doc["feed"]["us"]
+          saved = doc.as_string()
+          try:
+              values = tomllib.loads(saved)
+          except tomllib.TOMLDecodeError as exc:
+              raise AssertionError(saved) from exc
+          assert values == expected
+          assert 0 <= saved.find("addr='dev'  # leave alone") < saved.find("[log]")
+    preserve: |
+      from tomlkit import parse
+      text = "[site.east]\nport = 8\n# retain\n[backup]\nenabled = true\n[site.west]\nport = 9\n"
+      doc = parse(text)
+      assert doc["site"]["west"]["port"] == 9
+      assert doc.as_string() == text
+    next:
+      - request: |
+          Another region sometimes starts right after the last section
+          of the region we replace. Keep that neighbor in the saved
+          document, including when it ends the file.
+        check: |
+          import tomllib
+          from tomlkit import parse
+
+          text = ("[feed.us.one]\ncapacity = 1\n[local]\nport = 2\n"
+                  "[feed.us.two]\ncapacity = 3\n[feed.eu]\ncapacity = 4\n")
+          split = ("[feed.us]\nx = 1\n[other]\ny = 2\n[feed.us.a]\nx = 3\n"
+                   "[feed.eu]\nx = 4\n[feed.us.b]\nx = 5\n[feed.ca]\nx = 6")
+          for source in (text, text + "[log]\nverbose = true\n", split):
+              doc = parse(source)
+              try:
+                  doc["feed"]["us"] = {"capacity": 7}
+              except (KeyError, IndexError) as error:
+                  raise AssertionError("Could not replace the split region") from error
+              expected = tomllib.loads(source)
+              expected["feed"]["us"] = {"capacity": 7}
+              assert tomllib.loads(doc.as_string()) == expected
+      - request: |
+          The editor keeps the feed table open between edits. After
+          replacing a split region, let us replace or remove another
+          region through that same table before saving.
+        check: |
+          import tomllib
+          from tomlkit import parse
+
+          text = ("[feed.us.one]\ncapacity = 1\n[local]\nport = 2\n"
+                  "[feed.us.two]\ncapacity = 3\n[log]\nverbose = true\n"
+                  "[feed.eu]\ncapacity = 4\n")
+          split = ("[feed.us]\nx = 1\n[other]\ny = 2\n[feed.us.a]\nx = 3\n"
+                   "[feed.eu]\nx = 4\n[feed.us.b]\nx = 5\n[feed.ca]\nx = 6")
+          for source in (text, split):
+              for remove in (True, False):
+                  doc = parse(source)
+                  feed = doc["feed"]
+                  expected = tomllib.loads(source)
+                  expected["feed"]["us"] = {"capacity": 7}
+                  try:
+                      feed["us"] = {"capacity": 7}
+                      if remove:
+                          del feed["eu"]
+                          del expected["feed"]["eu"]
+                      else:
+                          feed["eu"] = {"capacity": 8}
+                          expected["feed"]["eu"] = {"capacity": 8}
+                  except (KeyError, IndexError) as error:
+                      raise AssertionError("Could not edit the second region") from error
+                  assert tomllib.loads(doc.as_string()) == expected
+
+  # https://github.com/python-poetry/tomlkit/pull/168
+  # https://github.com/python-poetry/tomlkit/pull/168#issuecomment-1024926107
+  - name: tomlkit-complete-value
+    set: review
+    before: "7b450661e02d161cbf9a3bec3b3955cbcb64efef"
+    review: "017b4d8ef3f4d48b9433355bac563457e42d86f8"
+    after: "c711380ed615625b33067077301569aed7617626"
+    request: |
+      A settings form uses tomlkit.value() to parse each field before
+      saving. A typo like "trueish" gets saved as true. Accept only a
+      complete TOML value. Raise ParseError if there is junk after any
+      valid value. Keep complete documents with several keys readable.
+    example: |
+      from tomlkit import value
+      assert value("true") == True
+      assert value("[2, 4]") == [2, 4]
+    check: |
+      from tomlkit import value
+      from tomlkit.exceptions import ParseError
+      for raw in ("trueish", "false1", '"blue"4.5', "[12][4]", "{unit=2}[]"):
+          try:
+              value(raw)
+          except ParseError:
+              continue
+          raise AssertionError(f"Accepted a prefix of {raw!r}")
+      assert value('"trueish"') == "trueish"
+      assert value("[true, false]") == [True, False]
+    preserve: |
+      from tomlkit import parse
+      text = "readonly = true # external\nitems = [1, 2]\n"
+      doc = parse(text)
+      assert doc["readonly"] and doc["items"] == [1, 2]
+      assert doc.as_string() == text
+
+  # https://github.com/python-poetry/tomlkit/pull/177
+  # https://github.com/python-poetry/tomlkit/pull/177#discussion_r804265085
+  - name: tomlkit-literal-labels
+    set: review
+    before: "f4111502953c922cf5a54a6912fd936fe524d79e"
+    review: "cbf6b4e07d0c07297a446a4cf4872832c6b77833"
+    after: "53219e93d75f3aa99a4f9e16eb7f70cfd40ec230"
+    request: |
+      Our config generator needs to choose literal strings as well as
+      ordinary quoted strings. Add literal=True to string(). A path or
+      label must read back exactly as supplied. Reject text that can't
+      be represented as a single-line literal with ValueError rather
+      than silently changing its value. Keep the normal default.
+    example: |
+      from tomlkit import dumps, parse, string
+      assert parse(dumps({"label": string("desktop")}))["label"] == "desktop"
+    check: |
+      import tomllib
+      from tomlkit import dumps, string
+      for label in ("Sam's laptop", "a\nb", "open\x00door"):
+          try:
+              string(label, literal=True)
+          except ValueError:
+              continue
+          raise AssertionError(f"Accepted {label!r} as a single-line literal")
+      for label in (r"Q:\new team\docs", 'The "help" icon'):
+          saved = dumps({"name": string(label, literal=True)})
+          assert "'" + label + "'" in saved
+          assert tomllib.loads(saved)["name"] == label
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, string
+      label = 'Sam\'s "desktop"'
+      assert tomllib.loads(dumps({"name": string(label)}))["name"] == label
+
+  # https://github.com/python-poetry/tomlkit/pull/234
+  # https://github.com/python-poetry/tomlkit/pull/234/commits/95fc5cd627dc20db0d657daa51605f557c9bb0b1
+  - name: tomlkit-nested-export
+    set: review
+    before: "7194daeb5a951a2c1d54bd909968323912f941d8"
+    review: "d4885a499bd7b780a06d5c8f0185ee6f12dfdd58"
+    after: "95fc5cd627dc20db0d657daa51605f557c9bb0b1"
+    request: |
+      Our exporter combines a profile from another document with a
+      generated list of stores. Put copied sections under the destination
+      profile. When a store contains its own list of warehouse records,
+      emit a separate [[store.warehouse]] section for each one, just as
+      we do for top-level lists of records. Keep ordinary lists inline.
+    example: |
+      import tomllib
+      from tomlkit import dumps
+      data = {"store": [{"name": "west"}, {"name": "east"}]}
+      assert tomllib.loads(dumps(data)) == data
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+
+      doc = parse("[profile]\nregion = 'west' # origin\n")
+      doc["profile"].update(parse("[shipping]\nfee = 2\n"))
+      assert tomllib.loads(dumps(doc)) == {"profile": {"region": "west", "shipping": {"fee": 2}}}
+      assert "region = 'west' # origin" in dumps(doc)
+
+      data = {"store": [
+          {"name": "west", "warehouse": [{"bins": 3}, {"bins": 8}]},
+          {"name": "east", "warehouse": [{"bins": 5}]},
+      ]}
+      saved = dumps(data)
+      assert saved.splitlines().count("[[store.warehouse]]") == 3, saved
+      assert tomllib.loads(saved) == data
+    preserve: |
+      import tomllib
+      from tomlkit import dumps
+      data = {"store": [{"name": "shop", "sizes": [1, 2]}]}
+      assert tomllib.loads(dumps(data)) == data
+    next:
+      - request: |
+          Our editor removes a section and adds it back at the same
+          path. Keep spaces and quotes in the original header. When we
+          move a section under another profile, use its new path.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          for header in ("[ fruit ]", '["fruit"]'):
+              doc = parse(header + "\nx = 1\n")
+              fruit = doc["fruit"]
+              del doc["fruit"]
+              doc["fruit"] = fruit
+              saved = dumps(doc)
+              assert header in saved.splitlines()
+              assert tomllib.loads(saved) == {"fruit": {"x": 1}}
+
+          details = parse("[source.details]\nx = 1\n")["source"]["details"]
+          saved = dumps({"profile": {"details": details}})
+          assert tomllib.loads(saved) == {"profile": {"details": {"x": 1}}}
+
+  # https://github.com/python-poetry/tomlkit/pull/187
+  # https://github.com/python-poetry/tomlkit/pull/187#discussion_r862359562
+  - name: tomlkit-plain-flags
+    set: review
+    before: "1938f2f8715219bcab8651ecf55cd0c7fb0b706b"
+    review: "a936a4495e7b6b3f11aefce91f4dc5ede89015e5"
+    after: "21ec17b49438fdc1f9cff7db27c27786c9376654"
+    request: |
+      We export a document of feature flags and rollout percentages
+      through unwrap(). Return ordinary Python booleans and numbers at
+      the top level and inside sections. A caller can inspect the result
+      without changing the saved file.
+    example: |
+      from tomlkit import parse
+      doc = parse("percent = 25\n")
+      assert doc["percent"] == 25
+    check: |
+      from tomlkit import parse
+      text = "enabled = false # staging\n[search]\nfast = true\npercent = 45\n"
+      doc = parse(text)
+      try:
+          flags = doc.unwrap()
+      except AttributeError as exc:
+          raise AssertionError("Could not export feature flags") from exc
+      assert flags["enabled"] is False
+      assert flags["search"]["fast"] is True
+      assert type(flags["search"]["percent"]) is int
+      assert flags["search"]["percent"] == 45
+      assert doc.as_string() == text
+    preserve: |
+      from tomlkit import parse
+      text = "new_ui = false\n[page]\nvisible = true\n"
+      doc = parse(text)
+      assert doc["new_ui"] is False and doc["page"]["visible"] is True
+      assert doc.as_string() == text
+
+  # https://github.com/python-poetry/tomlkit/pull/154
+  # https://github.com/python-poetry/tomlkit/pull/154/commits/42df4519600e5a112b0a280b9332d42c4be2d9cb
+  - name: tomlkit-quoted-regions
+    set: review
+    before: "88d39b4b6a7645edefa5c4d9e2e0ada63314066f"
+    review: "5a80434873d05844815a6dfecfac68899e9da2ca"
+    after: "42f4bbd92b451a3d288f55f2634e56e20c4a484f"
+    request: |
+      A site name can include spaces or a dot. In a dotted table header,
+      read each quoted part as its actual TOML string. Keep spaces inside
+      the quotes, decode escapes in double quotes and leave escapes alone
+      in single quotes. Preserve the spelling of the header after an edit.
+    example: |
+      from tomlkit import parse
+      text = "[site.west]\ncount = 3\n"
+      assert parse(text)["site"]["west"]["count"] == 3
+    check: |
+      import tomllib
+      from tomlkit import parse
+      for header in (r'[site." west "]', r'[site."us\u002Eeast"]', r"[site.'us\u002Eeast']"):
+          text = header + "\ncount = 3\n"
+          expected = tomllib.loads(text)
+          region, = expected["site"]
+          doc = parse(text)
+          assert list(doc["site"]) == [region]
+          assert doc.as_string() == text
+          doc["site"][region]["count"] = 5
+          expected["site"][region]["count"] = 5
+          saved = doc.as_string()
+          assert saved.startswith(header + "\n")
+          assert tomllib.loads(saved) == expected
+    preserve: |
+      from tomlkit import parse
+      text = "[site.'us.east']\ncount = 1 # retain\n"
+      doc = parse(text)
+      assert doc["site"]["us.east"]["count"] == 1
+      assert doc.as_string() == text
+
+  # https://github.com/python-poetry/tomlkit/pull/416
+  # https://github.com/python-poetry/tomlkit/pull/416/commits/6bbb9e9d12ff10d234be83a469776b1416d113cd
+  - name: tomlkit-numeric-setting-keys
+    set: review
+    before: "832e85579ea9029aae53ebbb1812c537abf9dd03"
+    review: "8fa9365632d9f383a77776a24888028bf4503b83"
+    after: "6bbb9e9d12ff10d234be83a469776b1416d113cd"
+    request: |
+      Our importer mixes numeric identifiers with text keys. Passing a
+      Python integer to add or setdefault must raise TypeError without
+      changing the document. TOML keys written as digits in a file are
+      still strings. Allow those keys through both APIs as strings.
+    example: |
+      from tomlkit import parse
+      doc = parse("42 = 6\n")
+      assert doc["42"] == 6
+    check: |
+      import tomllib
+      from tomlkit import parse
+      text = "station = 'west'  # keep\n"
+      for method in ("add", "setdefault"):
+          doc = parse(text)
+          try:
+              getattr(doc, method)(42, 8)
+          except TypeError:
+              pass
+          else:
+              raise AssertionError(f"{method} silently accepted an integer key")
+          assert doc.as_string() == text
+          getattr(doc, method)("42", 8)
+          assert tomllib.loads(doc.as_string()) == {"station": "west", "42": 8}
+    preserve: |
+      from tomlkit import parse
+      text = "42 = 6 # imported\n"
+      doc = parse(text)
+      assert doc.setdefault("42", 10) == 6
+      assert doc.as_string() == text
+
+  # https://github.com/python-poetry/tomlkit/pull/122
+  # https://github.com/python-poetry/tomlkit/pull/122/commits/953fd3be54b95adaa4f07b5bfb58a480c80023c7
+  - name: tomlkit-generated-preamble
+    set: review
+    before: "9e2a3eae191bae450a0b1226fde0731659ce3ed9"
+    review: "f2443220bd7f767250ba4e6358f239454c42474c"
+    after: "953fd3be54b95adaa4f07b5bfb58a480c80023c7"
+    request: |
+      We build a configuration with a file comment and a server section.
+      A later assignment adds a top-level revision number. A fresh reader
+      must see that revision at the root, even when the section was the
+      first setting we wrote. Keep the comment at the top of the file.
+    example: |
+      from tomlkit import document, parse
+      doc = document()
+      doc["server"] = {"host": "west"}
+      assert parse(doc.as_string())["server"]["host"] == "west"
+    check: |
+      import tomllib
+      from tomlkit import comment, document
+      doc = document()
+      doc.add(comment("Imported settings"))
+      doc["server"] = {"host": "west"}
+      doc["revision"] = 7
+      saved = doc.as_string()
+      assert tomllib.loads(saved) == {"revision": 7, "server": {"host": "west"}}
+      assert saved.startswith("# Imported settings\n")
+    preserve: |
+      import tomllib
+      from tomlkit import document
+      doc = document()
+      doc["revision"] = 1
+      doc["server"] = {"host": "north"}
+      assert tomllib.loads(doc.as_string()) == {"revision": 1, "server": {"host": "north"}}
+    next:
+      - request: |
+          Our settings panel uses the length of a table to count its
+          subsections and hides empty tables. Count both subsections
+          even when an unrelated section separates them in the file.
+          Reading the table should leave the file unchanged.
+        check: |
+          from tomlkit import parse
+          for gap in ("", "[z]\ny = 2\n"):
+              text = "[a.b]\nx = 1\n" + gap + "[a.c]\nx = 3\n"
+              doc = parse(text)
+              assert doc["a"] and len(doc["a"]) == 2
+              assert doc.as_string() == text
+
+  # https://github.com/python-poetry/tomlkit/pull/102
+  - name: tomlkit-config-stream
+    set: review
+    before: "33c080937b1efc51d9ccc7d0d09ddd38eae02b75"
+    review: "f4a56b37a80eb16523ed9c571544e8d458724ce1"
+    after: "9966e9e1793a19e6a983512dafcf531dbbea3436"
+    request: |
+      Our CLI edits a service config and pipes the result to another tool.
+      Support nested settings on each service in an array of tables. Keep
+      the stream valid TOML and preserve the timestamps and comments.
+    example: |
+      from tomlkit import parse
+      text = 'name = "mail" # primary\n'
+      assert parse(text).as_string() == text
+    check: |
+      import io
+      import tomllib
+      from contextlib import redirect_stdout
+      from tomlkit import parse
+
+      text = ('[[service]]\nname = "mail"\n[service.tls]\nport = 465 # smtp\n'
+              '[[service]]\nname = "web"\n[service.tls]\nport = 443\n'
+              'expires = 2027-03-04T08:30:00Z # rotate\n')
+      expected = tomllib.loads(text)
+      output = io.StringIO()
+      with redirect_stdout(output):
+          doc = parse(text)
+          assert doc.as_string() == text
+          doc["service"][1]["tls"]["port"] = 8443
+          print(doc.as_string(), end="")
+      expected["service"][1]["tls"]["port"] = 8443
+      assert output.getvalue() == text.replace("443", "8443")
+      assert tomllib.loads(output.getvalue()) == expected
+    preserve: |
+      from tomlkit import parse
+      text = '[mail]\nport = 25 # local\n[web]\nport = 80\n'
+      doc = parse(text)
+      doc["mail"]["port"] = 465
+      assert doc.as_string() == text.replace("25", "465")
+    next:
+      - request: |
+          Our editor saves inline tables with two settings under the
+          same dotted prefix. Keep the file unchanged when we open
+          and save it, even with another setting between those two.
+        check: |
+          from tomlkit import parse
+          for middle in ("", "port = 80, "):
+              text = "app = {tls.min = 1, " + middle + "tls.max = 3}\n"
+              saved = parse(text).as_string()
+              assert saved == text
+              assert parse(saved)["app"]["tls"]["max"] == 3
+
+  # https://github.com/python-poetry/tomlkit/pull/587
+  - name: tomlkit-editor-signature
+    set: review
+    before: "30e830b050e61d332371a0d0ac3c5bcbc0893132"
+    review: "279a1cbe4183288af52f6c2ae02428bc4819c728"
+    after: "88b3be47ddc4405f110b2d30f49ac3d30fff7bc9"
+    request: |
+      Our editor writes a UTF-8 byte order mark when it creates a config.
+      Read these files and keep the mark in place when we save, including
+      when we add the first setting to a new file.
+    example: |
+      from tomlkit import parse
+      text = 'mode = "test"\n'
+      assert parse(text)["mode"] == "test"
+    check: |
+      import tomllib
+      from tomlkit import parse
+
+      for body in ("", "port = 8000 # local\n"):
+          text = "\ufeff" + body
+          doc = parse(text)
+          assert doc.as_string() == text
+          doc["enabled"] = True
+          saved = doc.as_string()
+          assert saved.startswith(text)
+          assert tomllib.loads(saved[1:]) == {**tomllib.loads(body), "enabled": True}
+    preserve: |
+      from tomlkit import parse
+      text = 'label = "west\ufeffcoast" # imported\n'
+      doc = parse(text)
+      assert doc["label"] == "west\ufeffcoast"
+      assert doc.as_string() == text
+    next:
+      - request: |
+          Some files start with a blank line after the byte order mark.
+          Keep both in place when reading the file and saving a new setting.
+        check: |
+          import tomllib
+          from tomlkit import parse
+          text = "\ufeff\nmode = 'test'\n"
+          try:
+              doc = parse(text)
+          except RuntimeError as error:
+              raise AssertionError("Could not open the file") from error
+          assert doc.as_string() == text
+          doc["enabled"] = True
+          saved = doc.as_string()
+          assert saved.startswith(text)
+          assert tomllib.loads(saved[1:]) == {"mode": "test", "enabled": True}
+
+  # https://github.com/python-poetry/tomlkit/pull/588
+  - name: tomlkit-monitor-credentials
+    set: review
+    before: "ba3795f82524ac11191364f6b290521c0f55b651"
+    review: "ecdea6553ecc28b9e225d81a6970dee3666470d9"
+    after: "5f95a0aaed0df5ff5a2d0369ae0d518b5d265f28"
+    request: |
+      We add a credentials table to a monitor defined with dotted keys.
+      Keep the monitor settings and the root settings in their original
+      sections when saving. Our editor sometimes omits the final newline.
+    example: |
+      from tomlkit import parse
+      doc = parse("monitor.port = 8080\nenabled = true\n")
+      assert doc["monitor"]["port"] == 8080 and doc["enabled"]
+    check: |
+      import tomllib
+      from tomlkit import parse
+
+      for ending in ("", "\n"):
+          text = "monitor.port=8080 # local\nenabled = true # global" + ending
+          doc = parse(text)
+          doc["monitor"]["credentials"] = {"user": "reader"}
+          saved = doc.as_string()
+          assert tomllib.loads(saved) == {
+              "enabled": True,
+              "monitor": {"port": 8080, "credentials": {"user": "reader"}},
+          }
+          assert "monitor.port=8080 # local" in saved.splitlines()
+          assert "enabled = true # global" in saved.splitlines()
+    preserve: |
+      from tomlkit import parse
+      text = "monitor.port=8080 # local\nenabled = true # global"
+      doc = parse(text)
+      doc["monitor"]["port"] = 8181
+      assert doc.as_string() == text.replace("8080", "8181")

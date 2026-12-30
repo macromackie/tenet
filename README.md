@@ -1,7 +1,7 @@
 # Tenet
 
-Tenet checks a code change against the rules of your repository. Write each rule in plain English in
-a Markdown file under `.contracts/`. Tenet calls these files contracts.
+Tenet checks a code change against the rules of your repository. Write each rule in plain English
+and save it as `.contracts/<name>.md` at the repository or package root. Tenet calls these files contracts.
 
 Suppose only the queue should retry a failed job. A new loop in the mail sender can turn three attempts
 into nine. Tenet shows the line, explains the consequence and says what would settle the issue under
@@ -12,46 +12,62 @@ The next review can keep the issue number and explain what still needs work.
 
 Install Tenet with [mise](https://mise.jdx.dev) on macOS or Linux with glibc. You need Git.
 Every command except `--help` and `--version` needs an [OpenRouter](https://openrouter.ai) connection
-and a valid `OPENROUTER_API_KEY`. Set the key in your environment before running `tenet init`.
+and a valid `OPENROUTER_API_KEY`. Set the key in your environment.
 During review, the [models](workspaces/cli/src/reviewer.ts) receive your change, excerpts from files
 your contracts link to and any code they look up through OpenRouter. Model calls cost money.
 
     mise use -g github:macromackie/tenet
     cd your-repository
-    tenet init                       # adds six starter contracts without replacing your files
+    tenet init                       # adds starter contracts without replacing yours
     tenet rules src/mail src/queue   # use the paths you plan to change
     # Edit the code.
     tenet
 
 mise skips releases less than a day old by default. To install this release now, run
-`mise use -g github:macromackie/tenet@2.9.2`. Leave out `-g` to pin it for one repository.
+`mise use -g github:macromackie/tenet@2.10.0`. Leave out `-g` to pin it for one repository.
 Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
 `~/.local/bin`. To build from source, use `bun install --frozen-lockfile`, `bun run build` and `bun link`
 with [Bun](https://bun.sh) 1.5.
 
-Tenet 2 reads rules in `.contracts/*.md`. If you use Tenet 1 with `tenet.toml` and `CONTRACT.md` files,
-write new contracts or pin the version you have.
-
 ## Finish a review
 
-1. **Check what the caller needs.** Use the supplied rule titles or run `tenet rules <path>`.
-   Tenet reads the full contracts. Open a listed file if you need an example or exception.
-   Pick a test that shows the requested behavior.
-2. **Start `tenet` as soon as the edits are ready.** Fix known mistakes first. Tenet takes a
-   snapshot of the whole diff from the merge base with the main branch, including uncommitted work.
-   Run remaining tests alongside it. Keep the diff unchanged and temporary tests outside the checkout.
-3. **Read the whole report**, including `.tenet/issues.txt` if named. Check the scope, uncovered files
-   and exceptions. When the whole change passes and your checks agree, finish. A full pass from
-   `tenet reply` counts. Skip a second manual review of the same rules. Review new edits.
+Use the supplied rule titles or run `tenet rules <path>`. Tenet reads the full contracts.
+Open one if you need an example or exception. If the change already works, leave it alone.
 
-If a test fails, try that case on its own. A longer test can fail at a different step on the
-original code. Check the expected result against the request and fix real failures even after a pass.
+Check what the caller gets. The mail sender should make one request, report failure
+to the queue on HTTP 503 and resolve successfully on HTTP 200. Reuse existing tests
+and fix known failures.
 
-If Tenet finds a problem, try the reported input or check the design rule it names.
-Compare “Done when” with the request and contract. Fix related issues together and run
-`tenet` once. For questions, corrections or exceptions, use `tenet reply` instead. It checks
-edits too. Check both the original case and the reported one. With the loop gone, do both
-failed connections and HTTP 503s reach the queue?
+Start `tenet` when the diff is ready. It reviews a snapshot from the merge base with
+the main branch, including uncommitted work. Run your checks alongside it. Write any
+remaining tests outside the checkout to keep the diff unchanged. If your task runner
+can [launch both jobs](package.json), have it wait for both and fail if either fails.
+
+If several agents contribute, have one review the assembled change while the others
+test it. In `since main@1b96c24`, `1b96c24` identifies the merge base. Reuse a pass
+only if the base, scope and reviewed tree still match.
+
+Read the report, including `.tenet/issues.txt` if named. Check the scope and accepted
+reasons. Verify uncovered files yourself.
+
+- **Exit 0.** Covered files passed. If the whole diff and your tests pass, finish.
+  A reply that clears the whole diff counts. Skip a second manual review of the same rules.
+  Review any later edits.
+- **Exit 1.** Compare “Done when” with the request and contract. Reproduce the reported
+  case and check the closest case that should still work. Fix related issues together.
+  Rerun `tenet` once alongside those checks and the original test.
+  For a question, correction or exception, use `tenet reply` instead. It checks edits too.
+- **Exit 2.** No verdict. If no contract applies, check `tenet rules <path>`. Repeating
+  the same review won't change coverage. If interrupted, fix the cause and resume
+  with the printed command before editing.
+  For access errors, check the key, spending limit and model permissions.
+
+If a test fails, isolate the failing case. Check intended changes against the request
+and other behavior against the original code. Fix real failures even after a pass.
+If advice conflicts, test the disputed case before reversing a fix. Reply with evidence.
+Leave unresolved decisions open for the owner.
+
+### Reply to an issue
 
 Several findings can share one fix and one issue number. Suppose issue 1 says the sender
 retries both HTTP errors and failed connections. You can dispute just the second claim.
@@ -59,13 +75,9 @@ retries both HTTP errors and failed connections. You can dispute just the second
     tenet reply "In 1, send() already reports connection failures on the first attempt."
 
 The checker considers your reason for each finding still open in that issue after edits.
-The report shows the latest decision for each. “Narrowed” means part of the finding still
-stands. Here, remove the extra HTTP retries and keep reporting connection failures.
+“Narrowed” means part of the finding still stands. Here, remove the extra HTTP retries
+and check that both failed connections and HTTP 503s reach the queue.
 An exception lasts while its conditions hold.
-
-If advice conflicts with a test or an earlier review, check the same input against the
-request and original behavior before changing the fix or the test. Reply once with the rule
-and what you observed. If the choice is still unclear, leave the issue open for the owner.
 
 A reply keeps the last review’s paths and comparison on this branch. After `tenet --all src/mail`,
 it checks all of `src/mail` again. Issues elsewhere stay open. After a focused review, run `tenet`
@@ -75,23 +87,16 @@ Upgrading from 2.9.0 or earlier? Tenet keeps earlier findings when it can identi
 If an old filename could mean either `fix/ui` or `fix_ui`, run a fresh review before replying.
 If Tenet names an old file, check its open issues and archive it once you've accounted for them.
 
-- **Exit 0.** The review passed for the covered files. Check that your tests cover the request.
-- **Exit 1.** Fix or explain open issues.
-- **Exit 2.** No verdict. Check the message. If no contract applies, check `tenet rules <path>`.
+### Before landing
 
-If review stopped early, resolve the cause and run the printed command before editing.
-If OpenRouter denied access, check the key, its budget and model permissions first.
-
-Include the summary and accepted reasons in your pull request. The tree ID matches the start of `git rev-parse HEAD^{tree}` if you commit
-exactly what Tenet reviewed.
-
-Use `tenet serve` to inspect prompt sizes, model calls, timing, cost and code measurements on your machine.
-See `tenet --help` for the commands and `tenet --version` for the installed version.
+After committing, compare the reported tree ID with the start of `git rev-parse HEAD^{tree}`.
+Review again if they differ. Include the summary and accepted reasons in the pull request,
+especially any Tenet could not verify.
 
 ## Write a contract
 
-Start with a decision you keep explaining in reviews. For example, save this rule in
-`.contracts/only-the-queue-retries.md`.
+Start with a decision you keep explaining in reviews. Put it in the title so it shows up
+in `tenet rules`. Save this example in `.contracts/only-the-queue-retries.md`.
 
     ---
     applies: src/{queue,mail}/**
@@ -146,6 +151,8 @@ Copy these skills to the directory your agents read. Update those copies separat
 
 ## Read more
 
+- `tenet --help` lists the commands. `tenet --version` prints the installed version.
+- `tenet serve` shows prompt sizes, model calls, timing, cost and code measurements on your machine.
 - [tenet-contracts.com](https://tenet-contracts.com): the same story with pictures.
 - [What Tenet is and why](.context/index.md): goals, principles, flows, design and evidence.
 - [Tenet's own contracts](.contracts): the rules this repository keeps, and a good example of how to write one.
@@ -153,6 +160,8 @@ Copy these skills to the directory your agents read. Update those copies separat
 ## Working on Tenet
 
 Run `bun install --frozen-lockfile` and `bun run check` at the repository root.
+For the final diff, `bun run verify` runs those checks and live review together.
+It waits for both and fails if either fails.
 
 | Folder | What lives here | How to try it from the root |
 | --- | --- | --- |

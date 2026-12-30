@@ -25,7 +25,7 @@ sources:
 # What can follow END?
 
 **When code remembers a value, vary what happens before its next use.**
-In the [SQL review](../../workspaces/evals/README.md#what-got-in-the-way),
+In the [SQL review](../../workspaces/evals/studies/2.8.md#what-got-in-the-way),
 the author taught the splitter to remember `END` so it could recognize
 `END CASE`. Tenet caught a semicolon that should have cleared that memory.
 The author fixed the semicolon. Tenet passed a change that still cut a

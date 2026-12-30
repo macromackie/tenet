@@ -30,7 +30,7 @@ import { sessionReport } from "./report.ts";
 
 type Job = {
   task: Case;
-  source?: Exclude<Parameters<typeof makeDraft>[2], "natural">;
+  source?: Exclude<Parameters<typeof makeDraft>[2], "natural"> | undefined;
   capture?: Capture | undefined;
 };
 type Frozen = Pick<Case, "name" | "repo" | "before" | "request"> & {
@@ -81,6 +81,13 @@ async function prepare({ task, source, capture }: Job): Promise<Start> {
 
 type Follow = NonNullable<Case["next"]>[number];
 
+// Direct reviews of the untouched draft get the same checkout as the assisted author.
+export function reviewCheckout(task: Case, base: Files, follow?: Follow): Files {
+  const request =
+    requestFor(task, follow) + "\n\n## Public example\n\n```python\n" + task.example + "\n```\n";
+  return { ...base, ...contractsFor(task, "session"), "REQUEST.md": request };
+}
+
 // Give both authors the same kind of feedback. Tracebacks can contain hidden assertions.
 function repairRequest(task: Case, { stop, checks }: Awaited<ReturnType<typeof attempt>>["result"]) {
   if (stop !== "finished") return;
@@ -104,9 +111,7 @@ async function sessions(task: Case, start: Start, binary: string, index: number)
       });
 
     async function assisted() {
-      const request =
-        requestFor(task, follow) + "\n\n## Public example\n\n```python\n" + task.example + "\n```\n";
-      const checkout = { ...base, ...contractsFor(task, "session"), "REQUEST.md": request };
+      const checkout = reviewCheckout(task, base, follow);
       return withDraft(checkout, changedFiles({ from: base, to: files }), ({ root }) =>
         run({ review: reviewer(binary, root, files, rounds) }),
       );
@@ -158,12 +163,15 @@ if (import.meta.main) {
       set: { type: "string" },
       partial: { type: "boolean" },
       accepted: { type: "boolean" },
+      starters: { type: "boolean" },
       drafts: { type: "string" },
       capture: { type: "boolean" },
     },
   });
   const path = values.drafts;
   const frozen = path !== undefined;
+  if (values.starters && (values.capture || frozen || values.partial))
+    throw new Error("Use --starters with a PR draft or its --accepted correction.");
   if ([values.partial, values.accepted, frozen, values.capture].filter(Boolean).length > 1)
     throw new Error("Choose one of --partial, --accepted, --capture and --drafts.");
   if (values.save && existsSync(values.save))
@@ -197,8 +205,11 @@ if (import.meta.main) {
     ? frozenDrafts(await Bun.file(path).json(), values.set, positionals)
     : selectIncidents(values.set, positionals, !!values.partial).map((task) => ({
         task,
-        ...(kind && { source: kind }),
+        source: kind ?? (task.review ? "review" : undefined),
       }));
+
+  if (values.starters && jobs.some(({ task }) => !task.review))
+    throw new Error("Use --starters with --set review or named PR cases.");
 
   // Only supplied diffs share an edit. Each author starts fresh on the original source otherwise.
   const drafts = new Map<Job, ReturnType<typeof prepare>>();
@@ -207,15 +218,19 @@ if (import.meta.main) {
     return drafts.get(job)!;
   }
   // Reject a bad draft anywhere in the selection before starting paid work.
-  if (frozen) await inParallel(jobs, shared, { "at-once": values["at-once"] });
+  if (frozen || jobs.some(({ task }) => task.review))
+    await inParallel(jobs, shared, { "at-once": values["at-once"] });
   const rows = await runSessions(jobs, values, async (job, binary, index) => {
-    const { task } = job;
+    // Certify the original fixture. Swap only the rules used for this session.
+    const task = { ...job.task };
+    if (values.starters) delete task.contract;
     const result = await sessions(task, await shared(job), binary, index);
     const { name, repo, before, set, request } = task;
     return {
       name,
       repo,
       before,
+      ...(task.review && !frozen && { review: task.review, after: task.after }),
       set,
       request,
       tests: task.tests,
@@ -224,7 +239,7 @@ if (import.meta.main) {
       budget: sessionBudget,
       partial: kind === "partial",
       accepted: kind === "accepted",
-      frozen,
+      frozen: frozen || job.source === "review",
       captured: !!job.capture,
       followUps: task.next?.length ?? 0,
       ...result,

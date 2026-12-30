@@ -104,8 +104,8 @@ test("count only measured waits and keep failed sessions in the denominator", ()
       reviews: Array.from({ length: calls }, (_, i) => ({
         seconds: 19,
         clear: passed || i === calls - 1,
-        falseGreen: passed && i < calls - 1,
-        unfinished: [],
+        falseGreen: i < calls - 1,
+        unfinished: !passed && i < calls - 1 ? ["The review covered a different tree."] : [],
         correct: !passed || i === calls - 1,
       })),
       steps: [
@@ -125,8 +125,102 @@ test("count only measured waits and keep failed sessions in the denominator", ()
   expect(text).toContain("1/2 measured. Median 3.0s, p90 3.0s");
   expect(text).toContain("2/3 timed. Median 20.5s, p90 31.0s");
   expect(text).toContain("2/2 timed. Median 4.0s, p90 4.0s");
-  expect(text).toContain("False passes 1");
+  expect(text).toContain("1 passed review but failed checks");
+  expect(text).toContain("1 incomplete (1 exited 0)");
   expect(text).toContain("2 submitted next turn, 0 edited again");
+});
+
+test("rank waits after overlap and identify the last answer, even if a canceled copy ended later", () => {
+  const call = { turn: 1, again: false, from: 0, to: 8000 };
+  const reviewer = { model: "model", effort: "low", role: "review", contract: "package", calls: [call] };
+  const trace = {
+    started: "",
+    branch: "",
+    tree: "",
+    files: 1,
+    contracts: [{ id: "callers" }, { id: "package" }],
+    agents: [
+      reviewer,
+      {
+        ...reviewer,
+        role: "check",
+        contract: "callers",
+        promptChars: { shared: 400, question: 50 },
+        calls: [
+          { ...call, to: 9001, error: "Canceled" },
+          { ...call, from: 4000, to: 9000, again: true },
+        ],
+      },
+    ],
+  };
+  const issue = {
+    seconds: 10,
+    clear: false,
+    correct: false,
+    unfinished: [],
+    falseGreen: false,
+    feedback: "3. Missed a caller\n   src/x.py:4\n   > run()",
+    status: 1,
+    trace,
+  };
+  const first = {
+    ...outcome(true),
+    openingWaitSeconds: 8.2,
+    reviews: [
+      {
+        ...issue,
+        seconds: 8.1,
+        trace: {
+          ...trace,
+          files: 3,
+          agents: [
+            { ...reviewer, contract: "callers", files: ["x.py"], calls: [{ ...call, to: 7 }] },
+            {
+              ...reviewer,
+              files: ["x.py", "y.py"],
+              calls: [
+                { ...call, to: 10, error: "Unavailable" },
+                { ...call, from: 11, again: true },
+              ],
+            },
+          ],
+        },
+        feedback: issue.feedback + "\n   callers · package\n   not · a-rule",
+      },
+      { ...issue, cliSeconds: 9.6 },
+      { seconds: 24, clear: true, correct: true, unfinished: [], falseGreen: false },
+    ],
+    steps: [
+      {
+        reviewWaitSeconds: 9,
+        applied: ["x.py"],
+        seconds: 1,
+        independent: false,
+        probe: { ok: true, output: "" },
+      },
+      { reviewWaitSeconds: 4, applied: [], seconds: 20, independent: true, probe: { ok: true, output: "" } },
+      { applied: [], seconds: 1 },
+    ],
+    seconds: 43.2,
+    chargedSeconds: 43.2,
+    clearedRepair: true,
+  };
+  const arm = { first, next: [] };
+  const text = bundleReport([{ name: "stream", trial: 1, alone: arm, tenet: arm }]);
+  expect(text).toContain("Last successful call in 2/3 timed reviews");
+  expect(text).toContain("stream run 2: 9.0s wait, 10.0s review (9.6s CLI)");
+  expect(text).toContain("check callers, turn 1, 450 initial characters");
+  expect(text).toContain("Concurrent copies 1, retries after failure 1");
+  expect(text).toContain("stream: 2/3 files under 2 rules");
+  expect(text).toContain("Uncovered files on first review in 1/1 measured sessions");
+  expect(text).toContain(
+    "Scheduled test writing alongside 1/2 measured reviews. Median remaining wait 4.0s.",
+  );
+  expect(text).toContain("repeated issue 3, next review passed checks");
+  expect(text).toContain("Issues credited to multiple rules: 1.");
+  expect(text).toContain("open, callers + package");
+  expect(text).toContain("stream run 3: 4.0s wait, 24.0s review. Last call unknown");
+  expect(text.indexOf("stream run 2")).toBeLessThan(text.indexOf("stream run 3"));
 });
 
 test("show time spent after a correct pass alongside a failing test, including unfinished work", () => {
@@ -188,6 +282,16 @@ test("a correction adds actual time and spending without overwriting the failed 
   expect(text).toContain("Unaided verified 0/2. Median 300.0s");
   expect(text).toContain("Median 305.0s, p90 600.0s. $0.080");
   expect(text).toContain("Through repair. Tenet slower on 0/1. Median -5.0s");
+
+  const review = { seconds: 1, clear: true, correct: true, unfinished: [], falseGreen: false };
+  const retry = {
+    first: { ...missed, reviews: [{ ...review, correct: false, falseGreen: true }] },
+    repair: { ...passed, reviews: [review] },
+    next: [],
+  };
+  const report = bundleReport([{ trial: 1, alone: firstTry, tenet: retry }]);
+  expect(report).toContain("Verified by run 1/2/3: 0/0/0 of 1");
+  expect(report).toContain("Verified by run 1/2/3: 0/1/1 of 1");
 });
 
 test("count completed repairs, behavioral regressions, timeouts and missing reviews separately", () => {

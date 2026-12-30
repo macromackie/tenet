@@ -55,13 +55,19 @@ test("the author can inspect a distant definition and recover from a failed exam
 
 test("authors can find, read and update a public type stub with its implementation", async () => {
   const stub = "package/units.pyi";
-  const files = { ...base, [stub]: "count: str", "docs/units.rst": "Count the units." };
-  const result = await author({ ...task, base: files, files }, performance.now() + 10000, 0, {
-    async submit({ last, matches, excerpts }) {
-      if (!last) return { cost: 0, answer: { search: ["count:"], read: [stub] } };
+  const files = { ...base, [stub]: "count: str" };
+  const references = { "docs/units.rst": "Count the units." };
+  const input = { ...task, base: files, files, references };
+  const result = await author(input, performance.now() + 10000, 0, {
+    async submit({ last, matches, excerpts, paths }) {
+      if (!last) {
+        expect(paths).not.toContain("docs/units.rst");
+        return { cost: 0, answer: { search: ["count:", "units"], read: [stub] } };
+      }
       if (last.applied.length) return { cost: 0, answer: { finish: true } };
       if (last.searched?.length) {
         expect(matches).toContain(stub + ":1 count: str");
+        expect(matches).toContain("docs/units.rst:1 Count the units.");
         return {
           cost: 0,
           answer: { read: [path, path + ":20001", "package/tests/test_units.py", "docs/units.rst"] },
@@ -78,6 +84,7 @@ test("authors can find, read and update a public type stub with its implementati
   });
   expect(result.done).toBe(true);
   expect(result.files[stub]).toBe("count: int");
+  expect(Object.keys(result.files)).not.toContain("docs/units.rst");
 });
 
 test("invalid edits cannot change tests and review spending can stop the next model call", async () => {

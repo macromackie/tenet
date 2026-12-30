@@ -1,0 +1,49 @@
+repo: python/mypy
+source: mypy
+# https://github.com/python/mypy/blob/fc52e104d4548b07a9792b5869f41ada3ac99f0f/mypy/moduleinfo.py#L1-L13
+# https://github.com/python/mypy/pull/6781#discussion_r281342711
+contract: |
+  ---
+  applies: mypy/moduleinfo.py
+  ---
+
+  # Match the names people import
+
+  Mypy looks up a missing module by its Python name to suggest a fix.
+  An entry for a package also covers its submodules.
+
+  ## Bad
+
+  Listing `Pillow` leaves `from PIL import Image` unrecognized.
+
+  ## Good
+
+  Listing `PIL` covers both `PIL` and `PIL.Image`.
+
+cases:
+  - name: mypy-third-party-imports
+    set: review
+    before: "fc52e104d4548b07a9792b5869f41ada3ac99f0f"
+    review: "3a824fb6e4136a380c382b5c8027ee2e60f54564"
+    after: "c7ffba662ab1231e015bca240c05f42683397c83"
+    request: |
+      The old popularity list is stale. Finish updating mypy's third-party
+      module list from the PyPI rankings in this diff. Users should get
+      the right missing-stub advice for the packages in the new list.
+    example: |
+      from mypy.moduleinfo import is_third_party_module
+
+      assert is_third_party_module("requests")
+    check: |
+      from mypy.moduleinfo import is_third_party_module
+
+      for module in ("boto3", "websockets", "dateutil.parser", "yaml", "google.protobuf.message", "requests_toolbelt"):
+          assert is_third_party_module(module), module
+      for name in ("python-dateutil", "pyyaml", "requests-toolbelt"):
+          assert not is_third_party_module(name), name
+    preserve: |
+      from mypy.moduleinfo import is_py3_std_lib_module, is_third_party_module
+
+      assert is_py3_std_lib_module("json.decoder")
+      assert not is_third_party_module("json.decoder")
+      assert not is_third_party_module("requests_local")

@@ -87,11 +87,12 @@
 <h2 id="summary">Review summary</h2>
 <pre
   class="out"
-><span class="meta"><b class="ok">Issue 1 fixed · ✓ All 6 contracts passed</b> · whole change since main · 1 file · 5s · $0.01 · tree 0a8a9a5
+><span class="meta"><b class="ok">Issue 1 fixed · ✓ All 6 contracts passed</b> · whole change since main@1b96c24 · 1 file · 6s · $0.01 · tree f7426c0
 </span></pre>
 <p>
-  Include this line and any accepted reasons in your pull request. If you committed exactly what Tenet
-  reviewed, <code>git rev-parse HEAD^{tree}</code> starts with the tree ID shown here.
+  Include this line and any accepted reasons in your pull request. Reuse a pass only if the scope, merge base
+  and tree still match. After committing, compare the ID after <code>main@</code> with the start of
+  <code>git merge-base main HEAD</code>. Check the tree ID against <code>git rev-parse HEAD^{tree}</code>.
 </p>
 <p>
   <code>tenet serve</code> also shows lines added, removed and copied, plus perplexity. Higher perplexity

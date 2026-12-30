@@ -1,0 +1,94 @@
+repo: tobymao/sqlglot
+source: sqlglot
+# https://github.com/tobymao/sqlglot/blob/a20794ab986b3b6401b016132cf2c5e36d50f4a9/README.md#parser-errors
+# https://github.com/tobymao/sqlglot/blob/a20794ab986b3b6401b016132cf2c5e36d50f4a9/sqlglot/expressions.py#L3533-L3547
+# https://github.com/tobymao/sqlglot/pull/2096#discussion_r1299432652
+# https://github.com/tobymao/sqlglot/pull/2096#discussion_r1299432919
+contract: |
+  ---
+  applies: sqlglot/{__init__,expressions,parser}.py
+  ---
+
+  # Keep parse errors visible to existing callers
+
+  When a SQL fragment fails to parse, callers catch `ParseError` and read
+  its `errors` to highlight the problem in an editor. Keep those details
+  available through helpers that parse SQL on a caller's behalf.
+
+  ## Bad
+
+  A helper treats an unfinished function call as a failed match.
+  The editor loses the location of the syntax error.
+
+  ## Good
+
+  The same call raises `ParseError` so the editor can underline the bad token.
+
+  ## Exceptions
+
+  A caller can explicitly opt into treating unparsed text as a custom
+  type name. Keep that choice with the caller.
+
+cases:
+  - name: sqlglot-custom-casts
+    set: review
+    before: "a20794ab986b3b6401b016132cf2c5e36d50f4a9"
+    review: "1794bf3ae7203daaa3199be139d931bb4c1dbee1"
+    after: "2235db2574d20057f171cb71e61de05e4f869950"
+    request: |
+      We use Oracle's TABLE(CAST(...)) with collection types we define
+      ourselves. Support casts to user-defined types in dialects that allow
+      them. Keep the type name when generating SQL. Let callers opt into
+      custom types with DataType.build(..., udt=True). Keep existing calls
+      to the builder and built-in type comparisons compatible.
+    example: |
+      from sqlglot import parse_one
+
+      assert parse_one("CAST(price AS INT)").sql() == "CAST(price AS INT)"
+    check: |
+      from sqlglot import exp, parse_one
+      from sqlglot.errors import ParseError
+
+      for text in ("order_list", "DECIMAL("):
+          try:
+              exp.DataType.build(text)
+          except ParseError as error:
+              assert error.errors and error.errors[0]["line"] == 1
+          except ValueError:
+              raise AssertionError("The editor could not catch the parse error") from None
+          else:
+              raise AssertionError("The default builder accepted " + text)
+
+      try:
+          query = parse_one("SELECT * FROM TABLE(CAST(xs AS order_list))", read="oracle")
+          kind = exp.DataType.build("order_list", udt=True)
+      except ParseError:
+          raise AssertionError("The collection type was rejected") from None
+      assert kind.sql() == "order_list"
+      assert "order_list" in query.find(exp.Cast).sql(dialect="oracle")
+      assert parse_one("CAST(price AS DECIMAL(14, 3))").is_type("DECIMAL")
+    preserve: |
+      from sqlglot import exp, parse_one
+
+      decimal = exp.DataType.build("DECIMAL(14, 3)")
+      assert decimal.sql() == "DECIMAL(14, 3)"
+      assert parse_one("CAST(price AS DECIMAL(14, 3))").sql() == "CAST(price AS DECIMAL(14, 3))"
+    next:
+      - request: |
+          Our editor uses DataType.is_type to compare built-in types.
+          A different type should return false. Malformed input should
+          raise ParseError with the line number. Keep explicit custom
+          type names working with udt=True.
+        check: |
+          from sqlglot import exp
+          from sqlglot.errors import ParseError
+
+          kind = exp.DataType.build("INT")
+          assert not kind.is_type("DATE")
+          assert exp.DataType.build("stock_items", udt=True).sql() == "stock_items"
+          try:
+              kind.is_type("INT(")
+          except ParseError as error:
+              assert error.errors and error.errors[0]["line"] == 1
+          else:
+              raise AssertionError("The editor lost the syntax error")

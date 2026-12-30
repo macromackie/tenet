@@ -1,0 +1,130 @@
+[
+  {
+    "name": "rich-fold-labels",
+    "problem": "Folding after a prefix uses the wrong end of the word to find a break and drops text near a wide character.",
+    "parent": "91740599492b4694c1e79185c73d109ca95294d6",
+    "revision": "0dc3985ea88603b38aaeed35a6493f81c9f73c9f",
+    "versions": [
+      {
+        "tree": "f62054817ac035086a2ff33a3046ab7debbc97bc",
+        "patches": []
+      },
+      {
+        "tree": "91e4565d8bcb3551253d037590c44d28da429251",
+        "patches": [
+          {
+            "file": "rich/_wrap.py",
+            "patch": "@@ -4,2 +4,1 @@\n-from ._loop import loop_last\n-from .cells import cell_len, chop_cells\n+from .cells import cell_len, chop_cells, get_character_cell_size\n@@ -26,1 +25,2 @@\n-        word_length = _cell_len(word.rstrip())\n+        stripped_word = word.rstrip()\n+        word_length = _cell_len(stripped_word)\n@@ -30,9 +30,10 @@\n-                    chopped_words = chop_cells(word, max_size=width, position=0)\n-                    for last, line in loop_last(chopped_words):\n-                        if start:\n-                            append(start)\n-\n-                        if last:\n-                            line_position = _cell_len(line)\n-                        else:\n-                            start += len(line)\n+                    if start:\n+                        append(start)\n+                    line_position = 0\n+                    for offset, character in enumerate(stripped_word, start):\n+                        character_width = get_character_cell_size(character)\n+                        if character_width and line_position and line_position + character_width > width:\n+                            append(offset)\n+                            line_position = 0\n+                        line_position += character_width\n+                    line_position += _cell_len(word[len(stripped_word) :])\n"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "sqlparse-edited-group-text",
+    "problem": "Formatting a grouped quote as Python leaves the quote unescaped.",
+    "parent": "7cbbaad25299f67b5e33a66a9d12f38bcf7db6c8",
+    "revision": "14abdd603f00080c774052fd609c7f75d8b56d80",
+    "probe": "import ast, sqlparse\nfor query in (\"SELECT 'blue'\", \"SELECT f('blue')\"):\n    code = sqlparse.format(query, output_format=\"python\", reindent=True)\n    try:\n        statement, = ast.parse(code).body\n    except SyntaxError as error:\n        raise AssertionError(code) from error\n    assert ast.literal_eval(statement.value) == query, code\n",
+    "versions": [
+      {
+        "tree": "51c0ce19cbc09b57a996dad3def67f94bd335c75",
+        "patches": []
+      },
+      {
+        "tree": "597ef91747f8306b4a0ee682fb8ca4430105959f",
+        "patches": [
+          {
+            "file": "sqlparse/filters/output.py",
+            "patch": "@@ -68,2 +68,2 @@\n-            elif not token.is_group:\n-                token.value = token.value.replace('\\\\', '\\\\\\\\').replace(\"'\", \"\\\\'\")\n+            value = token.value.replace('\\\\', '\\\\\\\\').replace(\"'\", \"\\\\'\")\n+            yield sql.Token(T.Text, value)\n@@ -71,3 +70,0 @@\n-            # Put the token\n-            yield sql.Token(T.Text, token.value)\n-\n@@ -119,2 +116,2 @@\n-            elif not token.is_group:\n-                token.value = token.value.replace('\\\\', '\\\\\\\\').replace('\"', '\\\\\"')\n+            value = token.value.replace('\\\\', '\\\\\\\\').replace('\"', '\\\\\"')\n+            yield sql.Token(T.Text, value)\n@@ -122,3 +118,0 @@\n-            # Put the token\n-            yield sql.Token(T.Text, token.value)\n-\n"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "itertools-payload-budget",
+    "problem": "A full batch reads the next item before the caller asks for it.",
+    "parent": "81544618365e8da6993acdce57e8e5ab7921adfd",
+    "revision": "6ec3cae28b4e0910fc1e1bb78e4b452f43b19313",
+    "versions": [
+      {
+        "tree": "8b4adf258f0ce14ed8f290027a7a8e21ab317588",
+        "patches": [
+          {
+            "file": "more_itertools/more.py",
+            "patch": "@@ -4359,0 +4360,2 @@\n+    if max_count is not None and max_count <= 0:\n+        raise ValueError('maximum count must be greater than zero')\n"
+          },
+          {
+            "file": "more_itertools/more.pyi",
+            "patch": "@@ -670,1 +670,1 @@\n-    iterable: Iterable[object],\n+    iterable: Iterable[_T],\n@@ -673,1 +673,1 @@\n-    get_len: Callable[[_T], object] = ...,\n+    get_len: Callable[[_T], int] = ...,\n@@ -675,1 +675,1 @@\n-) -> Iterator[Tuple[_T]]: ...\n+) -> Iterator[Tuple[_T, ...]]: ...\n"
+          }
+        ]
+      },
+      {
+        "tree": "8f44e059ed3a364bfed13a7b8693f8020dc313fd",
+        "patches": [
+          {
+            "file": "more_itertools/more.py",
+            "patch": "@@ -4359,0 +4360,2 @@\n+    if max_count is not None and max_count <= 0:\n+        raise ValueError('maximum count must be greater than zero')\n@@ -4369,1 +4370,0 @@\n-        reached_count = batch_count == max_count\n@@ -4371,1 +4372,1 @@\n-        if batch_count and (reached_size or reached_count):\n+        if batch_count and reached_size:\n@@ -4380,0 +4382,6 @@\n+        if batch_count == max_count:\n+            yield tuple(batch)\n+            batch.clear()\n+            batch_size = 0\n+            batch_count = 0\n+\n"
+          },
+          {
+            "file": "more_itertools/more.pyi",
+            "patch": "@@ -670,1 +670,1 @@\n-    iterable: Iterable[object],\n+    iterable: Iterable[_T],\n@@ -673,1 +673,1 @@\n-    get_len: Callable[[_T], object] = ...,\n+    get_len: Callable[[_T], int] = ...,\n@@ -675,1 +675,1 @@\n-) -> Iterator[Tuple[_T]]: ...\n+) -> Iterator[Tuple[_T, ...]]: ...\n"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "tomlkit-generated-preamble",
+    "problem": "A table split around another section reports zero children.",
+    "parent": "9e2a3eae191bae450a0b1226fde0731659ce3ed9",
+    "revision": "953fd3be54b95adaa4f07b5bfb58a480c80023c7",
+    "versions": [
+      {
+        "tree": "c450d6b4f30ebaa9a9593b4c3a8e595d22e50498",
+        "patches": []
+      },
+      {
+        "tree": "6994f8d3ec698ec9ac94e9745075610223d20f8f",
+        "patches": [
+          {
+            "file": "tomlkit/container.py",
+            "patch": "@@ -769,0 +770,3 @@\n+    def __len__(self):  # type: () -> int\n+        return len(self._internal_container)\n+\n"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "tomlkit-nested-export",
+    "problem": "Reinserting a table at the same path loses the original header spelling.",
+    "parent": "7194daeb5a951a2c1d54bd909968323912f941d8",
+    "revision": "d4885a499bd7b780a06d5c8f0185ee6f12dfdd58",
+    "versions": [
+      {
+        "tree": "5719879a04a966c98bd06a68810ddb035c530b53",
+        "patches": [
+          {
+            "file": "tomlkit/items.py",
+            "patch": "@@ -208,1 +208,1 @@\n-                    i = item(_v, _parent=a, _sort_keys=_sort_keys)\n+                    i = item(_v, _parent=table, _sort_keys=_sort_keys)\n"
+          }
+        ]
+      },
+      {
+        "tree": "ca0f93bd657565a15b498c1d77ded2877078f6eb",
+        "patches": [
+          {
+            "file": "tomlkit/container.py",
+            "patch": "@@ -197,2 +196,0 @@\n-            if not self._parsed:\n-                item.invalidate_display_name()\n@@ -518,4 +516,3 @@\n-        if table.display_name is not None:\n-            _key = table.display_name\n-        else:\n-            _key = key.as_string()\n+        _key = key.as_string()\n+        if prefix is not None:\n+            _key = prefix + \".\" + _key\n@@ -523,2 +520,3 @@\n-            if prefix is not None:\n-                _key = prefix + \".\" + _key\n+        if table.display_name is not None and table.display_name != _key:\n+            # Keep the original spelling only if it names the destination path.\n+            from tomlkit.parser import Parser\n@@ -525,0 +524,5 @@\n+            if Parser(table.display_name + \"]\")._parse_key() == Parser(\n+                _key + \"]\"\n+            )._parse_key():\n+                _key = table.display_name\n+\n"
+          },
+          {
+            "file": "tomlkit/items.py",
+            "patch": "@@ -208,1 +208,1 @@\n-                    i = item(_v, _parent=a, _sort_keys=_sort_keys)\n+                    i = item(_v, _parent=table, _sort_keys=_sort_keys)\n"
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,62 @@
+repo: python-attrs/attrs
+source: src/attr
+# https://github.com/python-attrs/attrs/blob/19943b775d40c018e844f2cb1728442f58112a3b/docs/extending.md#L186-L219
+contract: |
+  ---
+  applies: attr/_make.py
+  ---
+  # Use the fields the transformer returns
+
+  A field transformer can add, change or drop fields. Field inspection
+  and generated methods must agree on which fields made it through.
+
+  ## Bad
+
+  A transformer drops a password field. The generated repr still prints it.
+
+  ## Good
+
+  Both the repr and the field list omit the password.
+
+cases:
+  # The reviewer asked to support all iterators, extending the original generator request.
+  # https://github.com/python-attrs/attrs/pull/1417#discussion_r1991917949
+  - name: attrs-iterator-fields
+    set: review
+    before: "19943b775d40c018e844f2cb1728442f58112a3b"
+    review: "f0beb60f55b00837c7500f5462c4a8417ea639e4"
+    after: "017f9a984fab30fdf5774e966d481d4f49d07573"
+    request: |
+      Let field_transformer return any single-pass iterator of fields,
+      including a generator. It should work the same as returning a list.
+    example: |
+      import attr
+
+      @attr.define(field_transformer=lambda cls, fields: list(fields))
+      class Tag:
+          label: str
+
+      assert Tag("new").label == "new"
+    check: |
+      import attr
+
+      for transform in (iter, lambda fields: (f for f in fields)):
+          @attr.define(field_transformer=lambda cls, fields: transform(fields))
+          class Parcel:
+              code: str
+              count: int = 1
+
+          assert tuple(f.name for f in attr.fields(Parcel)) == ("code", "count")
+          assert attr.astuple(Parcel("books")) == ("books", 1)
+    preserve: |
+      import attr
+
+      def public(cls, fields):
+          return [f for f in fields if not f.name.startswith("_")]
+
+      @attr.define(field_transformer=public)
+      class Profile:
+          name: str
+          _secret: str
+
+      assert attr.asdict(Profile("Lou")) == {"name": "Lou"}

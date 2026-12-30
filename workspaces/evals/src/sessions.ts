@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { issuesFile } from "@tenet/cli/cli";
+import { governed, loadContracts } from "@tenet/cli/contracts";
 import { freeze } from "@tenet/cli/git";
 import { tenetFolder } from "@tenet/cli/memory";
 import { requireAccess } from "@tenet/cli/reviewer";
@@ -9,7 +10,7 @@ import { applyChanges, changedFiles, type Files } from "./cases.ts";
 import { stopIfDenied } from "./model.ts";
 import { inParallel, repeatCount } from "./parallel.ts";
 import { watchTrace } from "./review.ts";
-import { type Attempt, incomplete, type Session, sessionBudget, tenetSkill } from "./turn.ts";
+import { type Attempt, incomplete, sessionBudget, tenetSkill } from "./turn.ts";
 
 export const arms = ["alone", "tenet"] as const;
 export type Arm = (typeof arms)[number];
@@ -27,7 +28,7 @@ export const comparisonOptions = {
   candidate: { type: "string" },
 } as const;
 
-function binaryVersion(path: string) {
+export function binaryVersion(path: string) {
   const { success, stdout } = Bun.spawnSync([path, "--version"]);
   if (!success || !stdout.toString().startsWith("tenet "))
     throw new Error(`Expected a Tenet binary at ${path}`);
@@ -118,12 +119,13 @@ export async function review(
   const readTrace = watchTrace(home);
   const command = [binary];
   if (reply) command.push("reply", "--", reply);
-  const timeout = Math.ceil(stopAt - performance.now());
+  const launch = performance.now();
+  const timeout = Math.ceil(stopAt - launch);
   const child = timeout > 0 ? Bun.spawn(command, { cwd: root, stderr: "pipe", timeout }) : undefined;
   const [stdout, stderr, status] = child
     ? await Promise.all([child.stdout.text(), child.stderr.text(), child.exited])
     : (["", "Review timed out.", 2] as const);
-  const seconds = (performance.now() - started) / 1000;
+  const finished = performance.now();
   // The author gets the printed words but cannot open files in this checkout.
   let feedback = stdout + stderr;
   if (stdout.includes(`Read ${relative(root, issues)} before editing.`) && existsSync(issues))
@@ -133,8 +135,8 @@ export async function review(
   for (const agent of trace?.agents ?? []) if (agent.unfinished) stopIfDenied(agent.unfinished);
   const requests = trace?.agents.flatMap((agent) => agent.calls) ?? [];
   const cost = requests.reduce((sum, call) => sum + (call.cost ?? 0), 0);
-  const retries = requests.filter((call) => call.again).length;
   const unfinished: string[] = [];
+  let noCoverage = false;
   if (trace) {
     if (trace.tree !== tree) unfinished.push("The review covered a different tree.");
     if (trace.unfinished !== 0) unfinished.push("The review did not finish.");
@@ -144,9 +146,16 @@ export async function review(
     )
       unfinished.push("The CLI passed without clearing every contract.");
   } else {
-    // An exact reuse with no model calls writes no trace.
+    // An uncovered change and an exact reuse can both leave no trace.
+    const sameTree = feedback.includes("tree " + tree.slice(0, 7));
     const reused = history.some((r) => r.tree === tree && r.status === status && !r.unfinished.length);
-    if (!reused || !feedback.includes("tree " + tree.slice(0, 7))) unfinished.push("No review of this tree.");
+    noCoverage =
+      status === 2 &&
+      sameTree &&
+      snapshot.changes.length > 0 &&
+      !loadContracts(snapshot).some((contract) => governed(contract, snapshot.changes).length);
+    if (noCoverage) unfinished.push("No contract covers the change.");
+    else if (!reused || !sameTree) unfinished.push("No review of this tree.");
   }
   if (status !== 0 && status !== 1) unfinished.push("No verdict.");
   const clear = status === 0 && !unfinished.length;
@@ -157,25 +166,21 @@ export async function review(
     feedback,
     status,
     cost,
-    seconds,
+    seconds: (finished - started) / 1000,
+    cliSeconds: child ? (finished - launch) / 1000 : 0,
     unfinished,
+    noCoverage,
     clear,
     trace,
     calls: requests.length,
-    retries,
   };
 }
 
 export type Round = Awaited<ReturnType<typeof review>> & { files: Files };
 
-export function reviewer(
-  binary: string,
-  root: string,
-  start: Files,
-  rounds: Round[],
-): NonNullable<Session["review"]> {
+export function reviewer(binary: string, root: string, start: Files, rounds: Round[]) {
   let current = start;
-  return async (files, stopAt, reply) => {
+  return async (files: Files, stopAt: number, reply: string) => {
     applyChanges(root, changedFiles({ from: current, to: files }));
     current = files;
     const result = await review(binary, root, reply, stopAt, rounds);
